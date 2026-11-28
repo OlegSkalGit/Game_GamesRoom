@@ -131,7 +131,6 @@ func _ready() -> void:
 	_menu.visibility_changed.connect(_on_menu_visibility_changed)
 	_menu.new_game_requested.connect(_on_new_game_requested)
 	_menu.resume_requested.connect(_on_resume_requested)
-	_menu.save_game_requested.connect(quick_save)
 	_menu.load_game_requested.connect(quick_load)
 	_menu.weather_changed.connect(_on_weather_changed)
 	_menu.time_settings_changed.connect(_on_time_settings_changed)

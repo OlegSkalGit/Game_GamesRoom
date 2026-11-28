@@ -643,7 +643,7 @@ func _run_checks() -> void:
 
 	main._menu.set_game_started(true)
 	main._menu.open_menu()
-	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
+	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and not ("_btn_save" in main._menu) and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
 	main._menu._open_subtab("controls")
 	if not _check(main._menu._btn_tab_controls != null and main._menu._sub_vbox.get_child_count() >= 20, "Controls settings tab missing full control descriptions"): return
 	main._menu.close_menu()

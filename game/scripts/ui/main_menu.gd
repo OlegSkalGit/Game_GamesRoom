@@ -2,7 +2,6 @@ extends CanvasLayer
 
 signal new_game_requested
 signal resume_requested
-signal save_game_requested
 signal load_game_requested
 signal weather_changed(mode: int)
 signal time_settings_changed
@@ -21,7 +20,6 @@ var _sub_title: Label
 var _btn_game: Button
 var _btn_play: Button
 var _btn_resume: Button
-var _btn_save: Button
 var _btn_load: Button
 var _btn_settings: Button
 var _btn_tab_display: Button
@@ -348,7 +346,6 @@ func _open_subtab(tab: String) -> void:
 		child.queue_free()
 	_btn_play = null
 	_btn_resume = null
-	_btn_save = null
 	_btn_load = null
 	if tab == "game":
 		_build_game_panel()
@@ -372,17 +369,6 @@ func _build_game_panel() -> void:
 			resume_requested.emit()
 		)
 		_sub_vbox.add_child(_btn_resume)
-
-		_btn_save = Button.new()
-		_btn_save.text = ConfigManager.t("menu_save_f5")
-		_style_button(_btn_save, false, false)
-		_btn_save.pressed.connect(func():
-			AudioSfx.play_ui_click()
-			save_game_requested.emit()
-			if visible and _active_tab == "game":
-				_open_subtab("game")
-		)
-		_sub_vbox.add_child(_btn_save)
 
 		if has_save:
 			_btn_load = Button.new()
