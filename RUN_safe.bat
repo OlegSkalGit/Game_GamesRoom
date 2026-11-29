@@ -449,79 +449,79 @@ exit /b 0
 :GET_DEF_MODE
 set "DEF_MODE=1"
 set "HAS_LAUNCHER_CFG=0"
-set "IN_LAUNCHER=0"
-if exist "%CFG_FILE%" for /f "usebackq tokens=1* delims==" %%A in ("%CFG_FILE%") do call :CFG_READ_LINE "%%~A" "%%~B"
+if not exist "%CFG_FILE%" goto :GET_DEF_FALLBACK
+call :WRITE_CFG_JS
+for /f "usebackq delims=" %%M in (`cscript //nologo //E:JScript "%CFG_JS%" get "%CFG_FILE%"`) do (
+    if "%%M"=="1" set "DEF_MODE=1"& set "HAS_LAUNCHER_CFG=1"
+    if "%%M"=="2" set "DEF_MODE=2"& set "HAS_LAUNCHER_CFG=1"
+    if "%%M"=="3" set "DEF_MODE=3"& set "HAS_LAUNCHER_CFG=1"
+)
+if exist "%CFG_JS%" del /f /q "%CFG_JS%" 2>nul
+:GET_DEF_FALLBACK
 if "%HAS_LAUNCHER_CFG%"=="0" if exist "%ROOT%.run_mode" set /p DEF_MODE=<"%ROOT%.run_mode"
 set "DEF_MODE=%DEF_MODE: =%"
 if not "%DEF_MODE%"=="1" if not "%DEF_MODE%"=="2" if not "%DEF_MODE%"=="3" set "DEF_MODE=1"
 exit /b 0
 
-:CFG_READ_LINE
-set "K=%~1"
-set "K=%K: =%"
-if not "%K:~0,1%"=="[" goto :CFG_READ_KV
-if /i "%K%"=="[launcher]" (set "IN_LAUNCHER=1") else (set "IN_LAUNCHER=0")
-exit /b 0
-
-:CFG_READ_KV
-if "%IN_LAUNCHER%"=="1" if /i "%K%"=="renderer_mode" (
-    set "DEF_MODE=%~2"
-    set "HAS_LAUNCHER_CFG=1"
-)
-exit /b 0
-
 :SAVE_MODE
 if not exist "%CFG_FILE%" call :WRITE_DEFAULT_CONFIG
-setlocal EnableDelayedExpansion
-set "NEW_MODE=%~1"
-set "IN_L=0"
-set "WROTE_L=0"
-set "SAW_SEC=0"
-> "%CFG_FILE%.tmp" (
-    for /f "usebackq delims=" %%L in ("%CFG_FILE%") do (
-        set "LINE=%%L"
-        call :CFG_WRITE_LINE
-    )
-    call :CFG_FINISH_LAUNCHER
-)
-move /y "%CFG_FILE%.tmp" "%CFG_FILE%" >nul
-endlocal
+call :WRITE_CFG_JS
+cscript //nologo //E:JScript "%CFG_JS%" set "%CFG_FILE%" "%~1" >nul
+if exist "%CFG_JS%" del /f /q "%CFG_JS%" 2>nul
 if exist "%ROOT%.run_mode" del /f /q "%ROOT%.run_mode" 2>nul
 exit /b 0
 
-:CFG_WRITE_LINE
-set "TRIM=!LINE: =!"
-if "!TRIM:~0,1!"=="[" (
-    if "!IN_L!"=="1" if "!WROTE_L!"=="0" (
-        echo renderer_mode=!NEW_MODE!
-        set "WROTE_L=1"
-    )
-    if "!SAW_SEC!"=="1" echo.
-    set "SAW_SEC=1"
-    if /i "!TRIM!"=="[launcher]" (set "IN_L=1") else (set "IN_L=0")
-    echo !LINE!
-    exit /b 0
-)
-if "!IN_L!"=="1" (
-    for /f "tokens=1 delims==" %%K in ("!TRIM!") do (
-        if /i "%%K"=="renderer_mode" (
-            echo renderer_mode=!NEW_MODE!
-            set "WROTE_L=1"
-            exit /b 0
-        )
-    )
-)
-echo !LINE!
-exit /b 0
-
-:CFG_FINISH_LAUNCHER
-if "!WROTE_L!"=="0" (
-    if "!IN_L!"=="0" (
-        if "!SAW_SEC!"=="1" echo.
-        echo [launcher]
-    )
-    echo renderer_mode=!NEW_MODE!
-)
+:WRITE_CFG_JS
+set "CFG_JS=%TEMP%\gamesroom_cfg_%RANDOM%.js"
+>  "%CFG_JS%" echo var op = WScript.Arguments(0), p = WScript.Arguments(1), nm = WScript.Arguments.length == 3 ? WScript.Arguments(2) : "1";
+>> "%CFG_JS%" echo function readU(f) { var s = new ActiveXObject("ADODB.Stream"); s.Type = 2; s.Charset = "utf-8"; s.Open(); s.LoadFromFile(f); var t = s.ReadText(); s.Close(); return t; }
+>> "%CFG_JS%" echo function writeU(f, t) {
+>> "%CFG_JS%" echo   var st = new ActiveXObject("ADODB.Stream"), out = new ActiveXObject("ADODB.Stream");
+>> "%CFG_JS%" echo   st.Type = 2; st.Charset = "utf-8"; st.Open(); st.WriteText(t); st.Position = 0; st.Type = 1;
+>> "%CFG_JS%" echo   out.Type = 1; out.Open();
+>> "%CFG_JS%" echo   if (t.length != 0) { st.Position = 3; st.CopyTo(out); }
+>> "%CFG_JS%" echo   out.SaveToFile(f, 2); out.Close(); st.Close();
+>> "%CFG_JS%" echo }
+>> "%CFG_JS%" echo function scanQ(s, q) {
+>> "%CFG_JS%" echo   var bs = String.fromCharCode(92), dq = String.fromCharCode(34);
+>> "%CFG_JS%" echo   for (var i = 0; i ^< s.length; i++) {
+>> "%CFG_JS%" echo     var c = s.charAt(i);
+>> "%CFG_JS%" echo     if (c == bs) { i++; continue; }
+>> "%CFG_JS%" echo     if (q == 0) if (c == ";") break;
+>> "%CFG_JS%" echo     if (c == dq) q = 1 - q;
+>> "%CFG_JS%" echo   }
+>> "%CFG_JS%" echo   return q;
+>> "%CFG_JS%" echo }
+>> "%CFG_JS%" echo var txt = readU(p), lcr = txt.indexOf("\r\n") != -1 ? "\r" : "", ls = txt.split("\n");
+>> "%CFG_JS%" echo var inL = 0, inQ = 0, wrote = 0, found = "0", out = [];
+>> "%CFG_JS%" echo for (var i = 0; i ^< ls.length; i++) {
+>> "%CFG_JS%" echo   var raw = ls[i], cr = "";
+>> "%CFG_JS%" echo   if (raw.length != 0) if (raw.charAt(raw.length - 1) == "\r") { cr = "\r"; raw = raw.substr(0, raw.length - 1); }
+>> "%CFG_JS%" echo   if (inQ == 0) if (/^^\s*\[[^^\]]+\]\s*$/.test(raw)) {
+>> "%CFG_JS%" echo     if (op == "set") if (inL == 1) if (wrote == 0) {
+>> "%CFG_JS%" echo       var b = out.length != 0 ? (out[out.length - 1] == "" ? 1 : (out[out.length - 1] == "\r" ? 1 : 0)) : 0;
+>> "%CFG_JS%" echo       var prev = b == 1 ? out.pop() : ""; out.push("renderer_mode=" + nm + lcr); if (b == 1) out.push(prev); wrote = 1;
+>> "%CFG_JS%" echo     }
+>> "%CFG_JS%" echo     inL = /^^\s*\[launcher\]\s*$/i.test(raw) ? 1 : 0; out.push(raw + cr); continue;
+>> "%CFG_JS%" echo   }
+>> "%CFG_JS%" echo   if (inQ == 0) if (inL == 1) {
+>> "%CFG_JS%" echo     if (op == "get") { var m = raw.match(/^^\s*renderer_mode\s*=\s*([123])\b/i); if (m) found = m[1]; }
+>> "%CFG_JS%" echo     else if (/^^\s*renderer_mode\s*=/i.test(raw)) { out.push("renderer_mode=" + nm + cr); wrote = 1; continue; }
+>> "%CFG_JS%" echo   }
+>> "%CFG_JS%" echo   inQ = scanQ(raw, inQ); out.push(raw + cr);
+>> "%CFG_JS%" echo }
+>> "%CFG_JS%" echo if (op == "get") WScript.Echo(found);
+>> "%CFG_JS%" echo else if (op == "set") {
+>> "%CFG_JS%" echo   if (wrote == 0) {
+>> "%CFG_JS%" echo     var tail = out.length != 0 ? out[out.length - 1] : "";
+>> "%CFG_JS%" echo     var hadTrail = out.length != 0 ? (tail == "" ? 1 : (tail == "\r" ? 1 : 0)) : 0;
+>> "%CFG_JS%" echo     if (hadTrail == 1) out.pop();
+>> "%CFG_JS%" echo     if (inL == 0) { if (out.length != 0) if (out[out.length - 1] != "") if (out[out.length - 1] != "\r") out.push(lcr); out.push("[launcher]" + lcr); }
+>> "%CFG_JS%" echo     out.push("renderer_mode=" + nm + lcr);
+>> "%CFG_JS%" echo     if (hadTrail == 1) out.push(lcr);
+>> "%CFG_JS%" echo   }
+>> "%CFG_JS%" echo   writeU(p, out.join("\n"));
+>> "%CFG_JS%" echo }
 exit /b 0
 
 :NO_CURL
