@@ -601,12 +601,13 @@ func _fmt_list_name(v: float, key_prefix: String, fallback_arr: Array[String]) -
 func _build_graphics_panel() -> void:
 	_gfx_slider_updaters.clear()
 	var compat := ConfigManager.is_compatibility_renderer()
-	var info := Label.new()
-	info.text = ConfigManager.t("gfx_compat_note") if compat else (ConfigManager.t("gfx_renderer") % [ConfigManager.get_renderer_display_name(), ""])
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_font_size_override("font_size", 13)
-	info.add_theme_color_override("font_color", Color(0.70, 0.85, 0.76))
-	_sub_vbox.add_child(info)
+	if compat:
+		var info := Label.new()
+		info.text = ConfigManager.t("gfx_compat_note")
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_theme_font_size_override("font_size", 13)
+		info.add_theme_color_override("font_color", Color(0.70, 0.85, 0.76))
+		_sub_vbox.add_child(info)
 
 	_sld_scale = _make_slider("gfx_render_scale", 0.50, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["render_scale"] = v)
 	_sld_aa = _make_slider("gfx_aa", 0.0, float(ConfigManager.AA_NAMES.size() - 1), 1.0,

@@ -644,6 +644,8 @@ func _run_checks() -> void:
 	main._menu._opt_win_mode.item_selected.emit(0)
 	if not _check(not main._menu._opt_res.disabled, "Resolution selector must be enabled in windowed mode"): return
 	main._menu._open_subtab("graphics")
+	var has_gfx_top_lbl: bool = (main._menu._sub_vbox.get_child_count() > 0) and (main._menu._sub_vbox.get_child(0) is Label)
+	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
 	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
 		if not _check(sld != null and sld.get_parent().get_child_count() == 2, "Graphics slider row missing or invalid child count"): return
 	for ch_node in main._menu._sub_vbox.get_children():

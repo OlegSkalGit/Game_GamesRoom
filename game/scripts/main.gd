@@ -60,10 +60,20 @@ var _horror_flash: ColorRect
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var is_headless := (DisplayServer.get_name() == "headless")
+	if not is_headless:
+		AudioSfx.set_boot_muted(true)
 	_intro = IntroSplashScript.new()
 	_intro.name = "IntroSplash"
 	_intro.process_mode = Node.PROCESS_MODE_ALWAYS
 	_intro.set_loading(not is_headless)
+	_intro.reveal_world_requested.connect(func():
+		if is_instance_valid(_world):
+			_world.visible = true
+	)
+	_intro.finished.connect(func():
+		if is_instance_valid(_world):
+			_world.visible = true
+	)
 	add_child(_intro)
 	if not is_headless:
 		await get_tree().process_frame
@@ -164,6 +174,22 @@ func _ready() -> void:
 	if _world.weather:
 		_world.weather.weather_state_changed.connect(_update_status_hud)
 	_update_status_hud("")
+	if not is_headless:
+		# Let initial 3D + UI frames compile pipelines behind the static boot logo
+		var stable_frames := 0
+		for _wi in range(12):
+			var t0 := Time.get_ticks_msec()
+			await get_tree().process_frame
+			var dt_ms := Time.get_ticks_msec() - t0
+			if _wi >= 3 and dt_ms < 95:
+				stable_frames += 1
+				if stable_frames >= 2:
+					break
+			else:
+				stable_frames = 0
+		if is_instance_valid(_world) and is_instance_valid(_intro) and _intro.is_playing():
+			_world.visible = false
+		AudioSfx.set_boot_muted(false)
 	if is_instance_valid(_intro):
 		_intro.set_loading(false)
 

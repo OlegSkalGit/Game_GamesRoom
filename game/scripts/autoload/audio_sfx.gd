@@ -37,6 +37,11 @@ var _music_step: int = 0
 var _music_timer: float = 0.0
 var _music_notes: Array[Dictionary] = []
 var _waka_toggle: bool = false
+var _boot_muted: bool = false
+
+
+func set_boot_muted(muted: bool) -> void:
+	_boot_muted = muted
 
 
 func _ready() -> void:
@@ -390,8 +395,21 @@ func play_intro_fanfare() -> void:
 	play_tone(659.3, 0.90, "sine", 659.3, 0.13, 0.0, 0.62)
 
 
+func _flush_silence(pb: AudioStreamGeneratorPlayback) -> void:
+	if pb == null:
+		return
+	var av := pb.get_frames_available()
+	for _i in range(av):
+		pb.push_frame(Vector2.ZERO)
+
+
 func _process(delta: float) -> void:
 	if _sfx_playback == null:
+		return
+	if _boot_muted:
+		_flush_silence(_sfx_playback)
+		_flush_silence(_ambient_playback)
+		_flush_silence(_music_playback)
 		return
 	_fill_sfx_buffer()
 	_fill_ambient_buffer(delta)
