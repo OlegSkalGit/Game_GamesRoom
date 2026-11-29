@@ -11,10 +11,8 @@ layout(push_constant, std430) uniform Params {
 	vec2 raster_size;
 	vec2 sun_uv;
 	vec4 ray_color; // rgb = tint, a = strength
-	vec4 cfg;       // x = density, y = decay, z = weight, w = pass_mode (0 half-res gather, 1 full-res blend)
+	vec4 cfg;       // x = density, y = decay, z = weight, w = pass_mode (0 fast 8-sample, 1 crisp 16-sample, 2 full-res blend)
 } params;
-
-const int NUM_SAMPLES = 16;
 
 float ign(vec2 p) {
 	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -30,7 +28,7 @@ void main() {
 	vec2 texel = 1.0 / params.raster_size;
 	vec2 uv = (vec2(gid) + 0.5) * texel;
 
-	if (params.cfg.w < 0.5) {
+	if (params.cfg.w < 1.5) {
 		float aspect = params.raster_size.x * texel.y;
 		float sun_dist = length((uv - params.sun_uv) * vec2(aspect, 1.0));
 		float dist_mask = smoothstep(1.18, 0.02, sun_dist);
@@ -39,12 +37,15 @@ void main() {
 			return;
 		}
 
-		vec2 delta = (uv - params.sun_uv) * (params.cfg.x / float(NUM_SAMPLES));
+		int sample_count = (params.cfg.w < 0.5) ? 8 : 16;
+		float step_weight = params.cfg.z * (16.0 / float(sample_count));
+		float decay_step = pow(params.cfg.y, 16.0 / float(sample_count));
+		vec2 delta = (uv - params.sun_uv) * (params.cfg.x / float(sample_count));
 		vec2 cur_uv = uv - delta * ign(vec2(gid));
 		float illum = 1.0;
 		vec3 accum = vec3(0.0);
 
-		for (int i = 0; i < NUM_SAMPLES; i++) {
+		for (int i = 0; i < sample_count; i++) {
 			cur_uv -= delta;
 			if (all(greaterThanEqual(cur_uv, vec2(0.0))) && all(lessThanEqual(cur_uv, vec2(1.0)))) {
 				vec2 suv = clamp(cur_uv, texel, 1.0 - texel);
@@ -53,9 +54,9 @@ void main() {
 				vec3 c = textureLod(src_tex, suv, 0.0).rgb;
 				float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
 				vec3 shaft = min(c, vec3(2.4)) * smoothstep(0.18, 1.15, luma) * sky_mask;
-				accum += shaft * illum * params.cfg.z;
+				accum += shaft * illum * step_weight;
 			}
-			illum *= params.cfg.y;
+			illum *= decay_step;
 		}
 
 		vec3 tinted = accum * params.ray_color.rgb * params.ray_color.a * dist_mask;

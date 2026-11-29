@@ -200,9 +200,9 @@ func on_right_click(pos: Vector2) -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
-	if phys_key == KEY_1: _setup_mode(0); return
-	if phys_key == KEY_2: _setup_mode(1); return
-	if phys_key == KEY_3: _setup_mode(2); return
+	if phys_key == KEY_1: _setup_mode(0); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
+	if phys_key == KEY_2: _setup_mode(1); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
+	if phys_key == KEY_3: _setup_mode(2); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
 	if is_left_key(phys_key): _cursor.x = maxi(0, _cursor.x - 1)
 	elif is_right_key(phys_key): _cursor.x = mini(_cols - 1, _cursor.x + 1)
 	elif is_up_key(phys_key): _cursor.y = maxi(0, _cursor.y - 1)
@@ -213,7 +213,7 @@ func on_key_pressed(phys_key: int) -> void:
 
 
 func _draw() -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.10, 0.12))
 	for i in range(BTN_MODES.size()):
 		draw_ui_btn(self, BTN_MODES[i], MODES[i]["name"], _mode_idx == i)

@@ -53,10 +53,22 @@ var _roulette_ui
 var _roulette_cam: Camera3D
 var _in_roulette: bool = false
 var _active_roulette_bets: Dictionary = {}
+var _labyrinth_entered_once: bool = false
+var _horror_flash: ColorRect
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var is_headless := (DisplayServer.get_name() == "headless")
+	_intro = IntroSplashScript.new()
+	_intro.name = "IntroSplash"
+	_intro.process_mode = Node.PROCESS_MODE_ALWAYS
+	_intro.set_loading(not is_headless)
+	add_child(_intro)
+	if not is_headless:
+		await get_tree().process_frame
+		await get_tree().process_frame
+
 	_world = WorldBuilder.new()
 	_world.name = "WorldBuilder"
 	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -67,7 +79,10 @@ func _ready() -> void:
 	_player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_player)
 
-	_world.build_world(_player)
+	if is_headless:
+		_world.build_world(_player, false)
+	else:
+		await _world.build_world(_player, true)
 	_player.set_casino_room(_world.casino_room)
 	_player.reset_to_casino_spawn()
 	_player.set_controls_active(false)
@@ -86,6 +101,7 @@ func _ready() -> void:
 	_player.interact_painting_requested.connect(_on_interact_painting_requested)
 	_player.target_prop_changed.connect(_on_target_prop_changed)
 	_player.interact_prop_requested.connect(_on_interact_prop_requested)
+	_player.world_boundary_triggered.connect(func(): _show_toast(ConfigManager.t("toast_world_boundary")))
 
 	_quests = QuestMgrScript.new()
 	_quests.state_changed.connect(_refresh_quest_ui)
@@ -104,6 +120,15 @@ func _ready() -> void:
 	if _world and _world.casino_room:
 		_world.casino_room.slot_payout.connect(_on_slot_payout)
 		_world.casino_room.roulette_spin_finished.connect(_on_roulette_spin_finished)
+	if _world and _world.labyrinth:
+		_world.labyrinth.teleport_triggered.connect(func():
+			_flash_horror_overlay(Color(0.55, 0.16, 0.92, 0.65))
+			_show_toast(ConfigManager.t("toast_lab_teleport"))
+		)
+		_world.labyrinth.player_caught.connect(func():
+			_flash_horror_overlay(Color(0.88, 0.04, 0.06, 0.85))
+			_show_toast(ConfigManager.t("toast_lab_caught"))
+		)
 
 	_roulette_ui = RouletteOverlayScript.new()
 	_roulette_ui.name = "RouletteOverlay"
@@ -139,11 +164,8 @@ func _ready() -> void:
 	if _world.weather:
 		_world.weather.weather_state_changed.connect(_update_status_hud)
 	_update_status_hud("")
-
-	_intro = IntroSplashScript.new()
-	_intro.name = "IntroSplash"
-	_intro.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(_intro)
+	if is_instance_valid(_intro):
+		_intro.set_loading(false)
 
 
 func _build_hud() -> void:
@@ -338,6 +360,13 @@ func _build_hud() -> void:
 	_portal_overlay.visible = false
 	portal_layer.add_child(_portal_overlay)
 
+	_horror_flash = ColorRect.new()
+	_horror_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_horror_flash.color = Color(0.8, 0.05, 0.05, 0.0)
+	_horror_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_horror_flash.visible = false
+	portal_layer.add_child(_horror_flash)
+
 	# Lightweight FPS Overlay (layer 60 so visible both in gameplay & Settings menu)
 	var fps_layer := CanvasLayer.new()
 	fps_layer.layer = 60
@@ -432,11 +461,30 @@ func _refresh_quest_ui() -> void:
 		_quest_journal_lbl.text = _quests.format_journal_text()
 
 
+func _is_casino_indoors(p: Vector3) -> bool:
+	var in_main_floors := absf(p.x) < 20.5 and absf(p.z) < 9.5 and p.y >= 1.5 and p.y < 12.8
+	var in_mansard := p.x > -12.0 and p.x < 19.8 and absf(p.z) < 7.8 and p.y >= 12.8 and p.y < 18.6
+	return in_main_floors or in_mansard
+
+
+func _sync_modal_controls(modal_open: bool) -> void:
+	if _player == null or _is_driving or _in_roulette or _in_binoculars or _minigame_host.is_active():
+		return
+	if _menu and _menu.visible:
+		return
+	_player.set_controls_active(not modal_open)
+	if not modal_open and DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func _toggle_quest_journal() -> void:
 	if _quest_journal_panel == null:
 		return
 	_quest_journal_panel.visible = not _quest_journal_panel.visible
+	if _quest_journal_panel.visible and _games_map_panel:
+		_games_map_panel.visible = false
 	_refresh_quest_ui()
+	_sync_modal_controls(_quest_journal_panel.visible)
 	AudioSfx.play_switch()
 
 
@@ -446,9 +494,22 @@ func _toggle_games_map() -> void:
 	if _games_map_lbl and _world and _world.casino_room:
 		_games_map_lbl.text = _world.casino_room.get_games_map_text()
 	_games_map_panel.visible = not _games_map_panel.visible
+	if _games_map_panel.visible and _quest_journal_panel:
+		_quest_journal_panel.visible = false
 	if _quests and _games_map_panel.visible:
 		_quests.record_any("games_map")
+	_sync_modal_controls(_games_map_panel.visible)
 	AudioSfx.play_switch()
+
+
+func _flash_horror_overlay(col: Color) -> void:
+	if _horror_flash == null:
+		return
+	_horror_flash.color = col
+	_horror_flash.visible = true
+	var tw := create_tween()
+	tw.tween_property(_horror_flash, "color:a", 0.0, 0.72)
+	tw.finished.connect(func(): if is_instance_valid(_horror_flash): _horror_flash.visible = false)
 
 
 func _show_toast(msg: String) -> void:
@@ -534,19 +595,35 @@ func _process(delta: float) -> void:
 				if not r_sp.is_empty() and bool(r_sp.get("is_loop", false)):
 					_quests.record_step("stunt_driver", "loop")
 
-		var indoors := 1.0 if (absf(p.x) < 20.5 and absf(p.z) < 9.5 and p.y < 13.0) else 0.0
+		var deep_underground := p.y < -6.0
+		if deep_underground:
+			if not _labyrinth_entered_once:
+				_labyrinth_entered_once = true
+				_show_toast(ConfigManager.t("toast_lab_enter"))
+			if _status_lbl and _world.labyrinth:
+				_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
+		elif _status_lbl and _status_lbl.text.contains("LABYRINTH") or (_status_lbl and _status_lbl.text.contains("ЛАБІРИНТ")):
+			_update_status_hud("")
+		var indoors := 1.0 if (_is_casino_indoors(p) or deep_underground) else 0.0
 		var d_w := Vector2(p.x + 68.0, p.z + 28.0).length() - 36.0
 		var d_e := Vector2(p.x - 72.0, p.z - 34.0).length() - 40.0
-		var d_s := Vector2(p.x - 18.0, p.z - 66.0).length() - 20.0
+		var d_s := Vector2(p.x - 25.5, p.z - 54.0).length() - 18.0
 		var lake_dist := minf(d_w, minf(d_e, d_s))
-		var water_prox := clampf(1.0 - maxf(lake_dist, 0.0) / 36.0, 0.0, 1.0)
-		var roulette_prox := clampf(1.0 - Vector2(p.x, p.z - 0.2).length() / 6.5, 0.0, 1.0) * indoors
+		var water_prox := 0.0 if deep_underground else clampf(1.0 - maxf(lake_dist, 0.0) / 36.0, 0.0, 1.0)
+		var roulette_prox := 0.0 if deep_underground else (clampf(1.0 - Vector2(p.x, p.z - 0.2).length() / 6.5, 0.0, 1.0) * indoors)
 		AudioSfx.set_ambient_state(_world.weather.get_rain_amount(), _world.weather.get_wind_strength(), indoors, water_prox, roulette_prox)
 
 		if _minigame_host and _minigame_host.is_active():
-			AudioSfx.set_music_mode("minigame", _active_painting_id)
+			var music_id := _active_painting_id
+			if _active_painting_id == "python3d":
+				var ag := _minigame_host.get_active_game()
+				if ag != null and "_world_idx" in ag:
+					music_id = "python3d_%d" % int(ag.get("_world_idx"))
+			AudioSfx.set_music_mode("minigame", music_id)
 		elif _menu and _menu.visible:
 			AudioSfx.set_music_mode("menu")
+		elif deep_underground:
+			AudioSfx.set_music_mode("labyrinth")
 		elif indoors > 0.5:
 			AudioSfx.set_music_mode("casino")
 		else:
@@ -554,6 +631,8 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _menu == null or _minigame_host == null or _world == null:
+		return
 	if event is InputEventKey:
 		var hk := event as InputEventKey
 		if hk.pressed and not hk.echo:
@@ -1004,6 +1083,17 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 				if _quests: _quests.record_any("weather_altar")
 				AudioSfx.play_powerup()
 				_show_toast(ConfigManager.t("toast_altar") % _world.weather.get_weather_label())
+		"labyrinth_altar":
+			if _world and _world.labyrinth:
+				if _world.labyrinth.claim_sanctuary():
+					if _quests:
+						_quests.record_step("conqueror_abyss", "labyrinth_altar")
+					AudioSfx.play_fanfare()
+					_show_toast(ConfigManager.t("toast_lab_escaped") % 400)
+			if _player:
+				_player.global_position = Vector3(14.5, 2.08, 0.2)
+				_player.velocity = Vector3.ZERO
+				_flash_horror_overlay(Color(0.95, 0.85, 0.35, 0.55))
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:

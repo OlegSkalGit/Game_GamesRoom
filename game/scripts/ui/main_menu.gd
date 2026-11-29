@@ -29,22 +29,28 @@ var _btn_quit: Button
 
 var _active_tab: String = ""
 
-# Live UI refs for Graphics & Display
-var _opt_preset: OptionButton
+# Live UI refs for Graphics & Display (all graphics controls use sliders)
 var _sld_scale: HSlider
-var _opt_aa: OptionButton
-var _opt_shadows: OptionButton
-var _sld_foliage: HSlider
+var _sld_aa: HSlider
+var _sld_shadows: HSlider
 var _sld_dist: HSlider
-var _chk_sdfgi: CheckButton
-var _chk_ssao: CheckButton
-var _chk_ssr: CheckButton
-var _chk_fog: CheckButton
-var _chk_glow: CheckButton
-var _opt_weather: OptionButton
-var _opt_time: OptionButton
+var _sld_lod_detail: HSlider
+var _sld_trees: HSlider
+var _sld_foliage: HSlider
+var _sld_terrain_detail: HSlider
+var _sld_gi: HSlider
+var _sld_ssao: HSlider
+var _sld_ssil: HSlider
+var _sld_ssr: HSlider
+var _sld_fog: HSlider
+var _sld_glow: HSlider
+var _sld_god_rays: HSlider
+var _sld_clouds: HSlider
+var _sld_weather: HSlider
+var _sld_time: HSlider
 var _sld_day_dur: HSlider
 var _sld_vol: HSlider
+var _gfx_slider_updaters: Array[Callable] = []
 
 var _opt_res: OptionButton
 var _opt_win_mode: OptionButton
@@ -52,10 +58,18 @@ var _opt_vsync: OptionButton
 var _opt_fps: OptionButton
 var _opt_lang: OptionButton
 var _chk_show_fps: CheckButton
+var _settings_footer: VBoxContainer
+var _btn_apply: Button
+var _cfg_path_lbl: Label
 var _lbl_title: Label
 var _lbl_sub: Label
 var _lbl_controls_hint: Label
 var _res_list: Array[Vector2i] = []
+
+var _pending_gfx: Dictionary = {}
+var _pending_disp: Dictionary = {}
+var _pending_audio: Dictionary = {}
+var _pending_active: bool = false
 
 
 func _ready() -> void:
@@ -69,6 +83,8 @@ func _ready() -> void:
 func open_menu() -> void:
 	visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_pending_active = false
+	_sync_pending_from_config()
 	if _active_tab == "" or _active_tab == "game":
 		_open_subtab("game")
 	elif _active_tab == "graphics":
@@ -79,8 +95,15 @@ func open_menu() -> void:
 
 func close_menu() -> void:
 	visible = false
+	_pending_active = false
 	_active_tab = ""
 	_sub_panel.visible = false
+
+
+func _sync_pending_from_config() -> void:
+	_pending_gfx = ConfigManager.graphics.duplicate(true)
+	_pending_disp = ConfigManager.display.duplicate(true)
+	_pending_audio = ConfigManager.audio.duplicate(true)
 
 
 func set_game_started(started: bool) -> void:
@@ -229,7 +252,7 @@ func _build_ui() -> void:
 
 	# Right Settings Sub-panel
 	_sub_panel = PanelContainer.new()
-	_sub_panel.custom_minimum_size = Vector2(580, 620)
+	_sub_panel.custom_minimum_size = Vector2(640, 640)
 	_sub_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sub_panel.visible = false
 	_sub_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.08, 0.07, 0.95), Color(0.84, 0.68, 0.28, 0.75), 16, 2))
@@ -253,6 +276,7 @@ func _build_ui() -> void:
 	_style_button(btn_close_sub)
 	btn_close_sub.pressed.connect(func():
 		AudioSfx.play_ui_click()
+		_pending_active = false
 		_active_tab = ""
 		_sub_panel.visible = false
 	)
@@ -300,6 +324,28 @@ func _build_ui() -> void:
 	_sub_vbox.add_theme_constant_override("separation", 12)
 	_sub_scroll.add_child(_sub_vbox)
 
+	_settings_footer = VBoxContainer.new()
+	_settings_footer.add_theme_constant_override("separation", 8)
+	_settings_footer.visible = false
+	sub_outer.add_child(_settings_footer)
+
+	_settings_footer.add_child(HSeparator.new())
+	_btn_apply = Button.new()
+	_btn_apply.text = ConfigManager.t("disp_apply")
+	_style_button(_btn_apply, true, false)
+	_btn_apply.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_apply_settings()
+	)
+	_settings_footer.add_child(_btn_apply)
+
+	_cfg_path_lbl = Label.new()
+	_cfg_path_lbl.text = ConfigManager.t("disp_cfg_path") % ConfigManager.get_config_path()
+	_cfg_path_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cfg_path_lbl.add_theme_font_size_override("font_size", 12)
+	_cfg_path_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.68))
+	_settings_footer.add_child(_cfg_path_lbl)
+
 
 func _refresh_language_texts() -> void:
 	if _lbl_title: _lbl_title.text = ConfigManager.t("app_title")
@@ -311,12 +357,17 @@ func _refresh_language_texts() -> void:
 	if _btn_tab_display: _btn_tab_display.text = ConfigManager.t("tab_display")
 	if _btn_tab_graphics: _btn_tab_graphics.text = ConfigManager.t("tab_graphics")
 	if _btn_tab_controls: _btn_tab_controls.text = ConfigManager.t("tab_controls")
+	if _btn_apply: _btn_apply.text = ConfigManager.t("disp_apply")
+	if _cfg_path_lbl: _cfg_path_lbl.text = ConfigManager.t("disp_cfg_path") % ConfigManager.get_config_path()
+	if _pending_active:
+		_pending_disp["language"] = ConfigManager.get_current_language()
 	if _sub_panel and _sub_panel.visible and _active_tab != "":
 		_open_subtab(_active_tab)
 
 
 func _toggle_game_panel() -> void:
 	if _sub_panel.visible and _active_tab == "game":
+		_pending_active = false
 		_active_tab = ""
 		_sub_panel.visible = false
 		return
@@ -325,17 +376,36 @@ func _toggle_game_panel() -> void:
 
 func _toggle_settings_panel() -> void:
 	if _sub_panel.visible and _active_tab != "game":
+		_pending_active = false
 		_active_tab = ""
 		_sub_panel.visible = false
 		return
 	_open_subtab("display")
 
 
+func _clear_tab_widget_refs() -> void:
+	_btn_play = null; _btn_resume = null; _btn_load = null
+	_opt_res = null; _opt_win_mode = null; _opt_vsync = null; _opt_fps = null; _opt_lang = null; _chk_show_fps = null
+	_sld_scale = null; _sld_aa = null; _sld_shadows = null; _sld_dist = null; _sld_lod_detail = null
+	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
+	_sld_gi = null; _sld_ssao = null; _sld_ssil = null; _sld_ssr = null; _sld_fog = null
+	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
+	_sld_weather = null; _sld_time = null; _sld_day_dur = null; _sld_vol = null
+	_gfx_slider_updaters.clear()
+
+
 func _open_subtab(tab: String) -> void:
+	var is_game_tab := (tab == "game")
+	if is_game_tab:
+		_pending_active = false
+	elif not _pending_active:
+		_sync_pending_from_config()
+		_pending_active = true
 	_active_tab = tab
 	_sub_panel.visible = true
-	var is_game_tab := (tab == "game")
 	_settings_tabs.visible = not is_game_tab
+	if _settings_footer:
+		_settings_footer.visible = not is_game_tab
 	_sub_title.text = ConfigManager.t("menu_section_game") if is_game_tab else ConfigManager.t("settings_title")
 	_style_button(_btn_game, is_game_tab, false)
 	_style_button(_btn_settings, not is_game_tab, false)
@@ -343,10 +413,9 @@ func _open_subtab(tab: String) -> void:
 	_style_button(_btn_tab_graphics, tab == "graphics", false)
 	_style_button(_btn_tab_controls, tab == "controls", false)
 	for child in _sub_vbox.get_children():
+		_sub_vbox.remove_child(child)
 		child.queue_free()
-	_btn_play = null
-	_btn_resume = null
-	_btn_load = null
+	_clear_tab_widget_refs()
 	if tab == "game":
 		_build_game_panel()
 	elif tab == "graphics":
@@ -489,184 +558,135 @@ func _add_row(label_text: String, control: Control) -> void:
 	var lbl := Label.new()
 	lbl.text = label_text
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_font_size_override("font_size", 15)
 	lbl.add_theme_color_override("font_color", Color(0.92, 0.93, 0.90))
 	row.add_child(lbl)
-	control.custom_minimum_size.x = 260
+	control.custom_minimum_size.x = 240
 	row.add_child(control)
 	_sub_vbox.add_child(row)
 
 
-func _make_slider(label_key: String, min_v: float, max_v: float, step_v: float, on_changed: Callable) -> HSlider:
+func _make_slider(label_key: String, min_v: float, max_v: float, step_v: float, fmt_cb: Callable, on_changed: Callable, disabled: bool = false) -> HSlider:
 	var sld := HSlider.new()
 	sld.min_value = min_v
 	sld.max_value = max_v
 	sld.step = step_v
+	sld.editable = not disabled
+	if disabled:
+		sld.modulate = Color(0.60, 0.64, 0.62)
 	sld.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sld.value_changed.connect(on_changed)
-	_add_row(ConfigManager.t(label_key), sld)
+	var base_title := ConfigManager.t(label_key)
+	_add_row(base_title, sld)
+	var row_lbl := sld.get_parent().get_child(0) as Label
+	var update_lbl := func() -> void:
+		if is_instance_valid(row_lbl):
+			row_lbl.text = "%s: %s" % [base_title, str(fmt_cb.call(sld.value))]
+	_gfx_slider_updaters.append(update_lbl)
+	sld.value_changed.connect(func(v: float):
+		update_lbl.call()
+		on_changed.call(v)
+	)
 	return sld
 
 
+func _fmt_pct(v: float) -> String:
+	return "%d%%" % roundi(v * 100.0)
+
+
+func _fmt_list_name(v: float, key_prefix: String, fallback_arr: Array[String]) -> String:
+	var idx := clampi(roundi(v), 0, fallback_arr.size() - 1)
+	return ConfigManager.t("%s%d" % [key_prefix, idx], fallback_arr[idx])
+
+
 func _build_graphics_panel() -> void:
+	_gfx_slider_updaters.clear()
+	var compat := ConfigManager.is_compatibility_renderer()
 	var info := Label.new()
-	var compat_note := ConfigManager.t("gfx_compat_note") if ConfigManager.is_compatibility_renderer() else ""
-	info.text = ConfigManager.t("gfx_renderer") % [ConfigManager.get_renderer_display_name(), compat_note]
+	info.text = ConfigManager.t("gfx_compat_note") if compat else (ConfigManager.t("gfx_renderer") % [ConfigManager.get_renderer_display_name(), ""])
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_theme_font_size_override("font_size", 13)
 	info.add_theme_color_override("font_color", Color(0.70, 0.85, 0.76))
 	_sub_vbox.add_child(info)
 
-	_opt_preset = OptionButton.new()
-	for i in range(ConfigManager.PRESET_NAMES.size()):
-		_opt_preset.add_item(ConfigManager.t("preset_%d" % i, ConfigManager.PRESET_NAMES[i]))
-	_opt_preset.item_selected.connect(func(idx: int):
-		AudioSfx.play_ui_click()
-		ConfigManager.apply_preset(idx)
-		_sync_graphics_controls()
-	)
-	_add_row(ConfigManager.t("gfx_preset"), _opt_preset)
-
-	_sld_scale = _make_slider("gfx_render_scale", 0.5, 1.5, 0.05, func(v: float):
-		ConfigManager.graphics["render_scale"] = v
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-
-	_opt_aa = OptionButton.new()
-	for i in range(ConfigManager.AA_NAMES.size()):
-		_opt_aa.add_item(ConfigManager.t("aa_%d" % i, ConfigManager.AA_NAMES[i]))
-	_opt_aa.item_selected.connect(func(idx: int):
-		ConfigManager.graphics["antialiasing"] = idx
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_aa"), _opt_aa)
-
-	_opt_shadows = OptionButton.new()
-	for i in range(ConfigManager.SHADOW_NAMES.size()):
-		_opt_shadows.add_item(ConfigManager.t("sh_%d" % i, ConfigManager.SHADOW_NAMES[i]))
-	_opt_shadows.item_selected.connect(func(idx: int):
-		ConfigManager.graphics["shadows"] = idx
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_shadows"), _opt_shadows)
-
-	_sld_foliage = _make_slider("gfx_foliage", 0.15, 1.5, 0.05, func(v: float):
-		ConfigManager.graphics["foliage_density"] = v
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-
-	_sld_dist = _make_slider("gfx_dist", 0.45, 1.6, 0.05, func(v: float):
-		ConfigManager.graphics["view_distance"] = v
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-
-	_chk_sdfgi = CheckButton.new()
-	_chk_sdfgi.text = ConfigManager.t("opt_on")
-	_chk_sdfgi.disabled = ConfigManager.is_compatibility_renderer()
-	_chk_sdfgi.toggled.connect(func(on: bool):
-		ConfigManager.graphics["sdfgi"] = on
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_sdfgi"), _chk_sdfgi)
-
-	_chk_ssao = CheckButton.new()
-	_chk_ssao.text = ConfigManager.t("opt_on")
-	_chk_ssao.disabled = ConfigManager.is_compatibility_renderer()
-	_chk_ssao.toggled.connect(func(on: bool):
-		ConfigManager.graphics["ssao"] = on
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_ssao"), _chk_ssao)
-
-	_chk_ssr = CheckButton.new()
-	_chk_ssr.text = ConfigManager.t("opt_on")
-	_chk_ssr.disabled = ConfigManager.is_compatibility_renderer()
-	_chk_ssr.toggled.connect(func(on: bool):
-		ConfigManager.graphics["ssr"] = on
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_ssr"), _chk_ssr)
-
-	_chk_fog = CheckButton.new()
-	_chk_fog.text = ConfigManager.t("opt_on")
-	_chk_fog.disabled = ConfigManager.is_compatibility_renderer()
-	_chk_fog.toggled.connect(func(on: bool):
-		ConfigManager.graphics["volumetric_fog"] = on
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_fog"), _chk_fog)
-
-	_chk_glow = CheckButton.new()
-	_chk_glow.text = ConfigManager.t("opt_on")
-	_chk_glow.toggled.connect(func(on: bool):
-		ConfigManager.graphics["glow"] = on
-		ConfigManager.apply_graphics()
-		ConfigManager.save_config()
-	)
-	_add_row(ConfigManager.t("gfx_glow"), _chk_glow)
-
-	_opt_weather = OptionButton.new()
-	for i in range(ConfigManager.WEATHER_MODE_NAMES.size()):
-		_opt_weather.add_item(ConfigManager.t("w_%d" % i, ConfigManager.WEATHER_MODE_NAMES[i]))
-	_opt_weather.item_selected.connect(func(idx: int):
-		ConfigManager.graphics["weather_mode"] = idx
-		ConfigManager.save_config()
-		weather_changed.emit(idx)
-	)
-	_add_row(ConfigManager.t("gfx_weather"), _opt_weather)
-
-	_opt_time = OptionButton.new()
-	for i in range(ConfigManager.TIME_MODE_NAMES.size()):
-		_opt_time.add_item(ConfigManager.t("t_%d" % i, ConfigManager.TIME_MODE_NAMES[i]))
-	_opt_time.item_selected.connect(func(idx: int):
-		ConfigManager.graphics["day_time_mode"] = idx
-		ConfigManager.save_config()
-		time_settings_changed.emit()
-	)
-	_add_row(ConfigManager.t("gfx_time"), _opt_time)
-
-	_sld_day_dur = _make_slider("gfx_day_dur", 1.0, 60.0, 1.0, func(v: float):
-		ConfigManager.graphics["day_duration_min"] = v
-		ConfigManager.save_config()
-		time_settings_changed.emit()
-	)
-
-	_sld_vol = _make_slider("gfx_volume", 0.0, 1.0, 0.05, func(v: float):
-		ConfigManager.audio["master_volume"] = v
-		ConfigManager.apply_audio()
-		ConfigManager.save_config()
-	)
+	_sld_scale = _make_slider("gfx_render_scale", 0.50, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["render_scale"] = v)
+	_sld_aa = _make_slider("gfx_aa", 0.0, float(ConfigManager.AA_NAMES.size() - 1), 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "aa_", ConfigManager.AA_NAMES),
+		func(v: float): _pending_gfx["antialiasing"] = roundi(v))
+	_sld_shadows = _make_slider("gfx_shadows", 0.0, float(ConfigManager.SHADOW_NAMES.size() - 1), 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "sh_", ConfigManager.SHADOW_NAMES),
+		func(v: float): _pending_gfx["shadows"] = roundi(v))
+	_sld_trees = _make_slider("gfx_trees", 0.40, 1.60, 0.05, _fmt_pct, func(v: float): _pending_gfx["tree_density"] = v)
+	_sld_foliage = _make_slider("gfx_foliage", 0.40, 1.60, 0.05, _fmt_pct, func(v: float): _pending_gfx["foliage_density"] = v)
+	_sld_dist = _make_slider("gfx_dist", 0.35, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["view_distance"] = v)
+	_sld_lod_detail = _make_slider("gfx_lod_detail", 0.25, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["lod_detail"] = v)
+	_sld_terrain_detail = _make_slider("gfx_terrain_detail", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "td_", ConfigManager.TERRAIN_DETAIL_NAMES),
+		func(v: float): _pending_gfx["terrain_detail"] = roundi(v))
+	_sld_gi = _make_slider("gfx_sdfgi", 0.0, 3.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q3_", ConfigManager.GI_QUALITY_NAMES),
+		func(v: float): _pending_gfx["gi_quality"] = roundi(v), compat)
+	_sld_ssao = _make_slider("gfx_ssao", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["ssao_quality"] = roundi(v), compat)
+	_sld_ssil = _make_slider("gfx_ssil", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["ssil_quality"] = roundi(v), compat)
+	_sld_ssr = _make_slider("gfx_ssr", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["ssr_quality"] = roundi(v), compat)
+	_sld_fog = _make_slider("gfx_fog", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["volumetric_fog"] = roundi(v), compat)
+	_sld_glow = _make_slider("gfx_glow", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["glow_quality"] = roundi(v))
+	_sld_god_rays = _make_slider("gfx_god_rays", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["god_rays"] = roundi(v), compat)
+	_sld_clouds = _make_slider("gfx_clouds", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
+		func(v: float): _pending_gfx["clouds_quality"] = roundi(v))
+	_sld_weather = _make_slider("gfx_weather", 0.0, float(ConfigManager.WEATHER_MODE_NAMES.size() - 1), 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "w_", ConfigManager.WEATHER_MODE_NAMES),
+		func(v: float): _pending_gfx["weather_mode"] = roundi(v))
+	_sld_time = _make_slider("gfx_time", 0.0, float(ConfigManager.TIME_MODE_NAMES.size() - 1), 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "t_", ConfigManager.TIME_MODE_NAMES),
+		func(v: float): _pending_gfx["day_time_mode"] = roundi(v))
+	_sld_day_dur = _make_slider("gfx_day_dur", 1.0, 60.0, 1.0,
+		func(v: float) -> String: return ConfigManager.t("unit_min", "%d min") % roundi(v),
+		func(v: float): _pending_gfx["day_duration_min"] = v)
+	_sld_vol = _make_slider("gfx_volume", 0.0, 1.0, 0.05, _fmt_pct, func(v: float): _pending_audio["master_volume"] = v)
 
 	_sync_graphics_controls()
 
 
 func _sync_graphics_controls() -> void:
-	if _opt_preset == null:
+	if _sld_scale == null:
 		return
-	_opt_preset.selected = clampi(int(ConfigManager.graphics.get("preset", 3)), 0, ConfigManager.PRESET_NAMES.size() - 1)
-	_sld_scale.set_value_no_signal(float(ConfigManager.graphics.get("render_scale", 1.0)))
-	_opt_aa.selected = clampi(int(ConfigManager.graphics.get("antialiasing", 2)), 0, ConfigManager.AA_NAMES.size() - 1)
-	_opt_shadows.selected = clampi(int(ConfigManager.graphics.get("shadows", 3)), 0, ConfigManager.SHADOW_NAMES.size() - 1)
-	_sld_foliage.set_value_no_signal(float(ConfigManager.graphics.get("foliage_density", 1.0)))
-	_sld_dist.set_value_no_signal(float(ConfigManager.graphics.get("view_distance", 1.0)))
-	_chk_sdfgi.set_pressed_no_signal(bool(ConfigManager.graphics.get("sdfgi", false)))
-	_chk_ssao.set_pressed_no_signal(bool(ConfigManager.graphics.get("ssao", true)))
-	_chk_ssr.set_pressed_no_signal(bool(ConfigManager.graphics.get("ssr", true)))
-	_chk_fog.set_pressed_no_signal(bool(ConfigManager.graphics.get("volumetric_fog", true)))
-	_chk_glow.set_pressed_no_signal(bool(ConfigManager.graphics.get("glow", true)))
-	_opt_weather.selected = clampi(int(ConfigManager.graphics.get("weather_mode", 0)), 0, ConfigManager.WEATHER_MODE_NAMES.size() - 1)
-	_opt_time.selected = clampi(int(ConfigManager.graphics.get("day_time_mode", 0)), 0, ConfigManager.TIME_MODE_NAMES.size() - 1)
-	_sld_day_dur.set_value_no_signal(float(ConfigManager.graphics.get("day_duration_min", 28.0)))
-	_sld_vol.set_value_no_signal(float(ConfigManager.audio.get("master_volume", 0.8)))
+	var g := _pending_gfx if not _pending_gfx.is_empty() else ConfigManager.graphics
+	var a := _pending_audio if not _pending_audio.is_empty() else ConfigManager.audio
+	_sld_scale.set_value_no_signal(float(g.get("render_scale", 0.75)))
+	_sld_aa.set_value_no_signal(float(g.get("antialiasing", 1)))
+	_sld_shadows.set_value_no_signal(float(g.get("shadows", 1)))
+	_sld_trees.set_value_no_signal(float(g.get("tree_density", 1.0)))
+	_sld_foliage.set_value_no_signal(float(g.get("foliage_density", 1.0)))
+	_sld_dist.set_value_no_signal(float(g.get("view_distance", 0.65)))
+	_sld_lod_detail.set_value_no_signal(float(g.get("lod_detail", 0.55)))
+	_sld_terrain_detail.set_value_no_signal(float(g.get("terrain_detail", 0)))
+	_sld_gi.set_value_no_signal(float(g.get("gi_quality", 0)))
+	_sld_ssao.set_value_no_signal(float(g.get("ssao_quality", 0)))
+	_sld_ssil.set_value_no_signal(float(g.get("ssil_quality", 0)))
+	_sld_ssr.set_value_no_signal(float(g.get("ssr_quality", 0)))
+	_sld_fog.set_value_no_signal(float(g.get("volumetric_fog", 0)))
+	_sld_glow.set_value_no_signal(float(g.get("glow_quality", 1)))
+	_sld_god_rays.set_value_no_signal(float(g.get("god_rays", 1)))
+	_sld_clouds.set_value_no_signal(float(g.get("clouds_quality", 1)))
+	_sld_weather.set_value_no_signal(float(g.get("weather_mode", 0)))
+	_sld_time.set_value_no_signal(float(g.get("day_time_mode", 0)))
+	_sld_day_dur.set_value_no_signal(float(g.get("day_duration_min", 28.0)))
+	_sld_vol.set_value_no_signal(float(a.get("master_volume", 0.8)))
+	for cb in _gfx_slider_updaters:
+		cb.call()
 
 
 func _build_display_panel() -> void:
@@ -678,8 +698,7 @@ func _build_display_panel() -> void:
 		_opt_lang.set_item_metadata(i, str(entry.get("code", "en")))
 	_opt_lang.item_selected.connect(func(idx: int):
 		AudioSfx.play_ui_click()
-		var lang_code := str(_opt_lang.get_item_metadata(idx))
-		ConfigManager.set_language(lang_code, true)
+		_pending_disp["language"] = str(_opt_lang.get_item_metadata(idx))
 	)
 	_add_row(ConfigManager.t("disp_lang"), _opt_lang)
 
@@ -693,12 +712,20 @@ func _build_display_panel() -> void:
 	_opt_res = OptionButton.new()
 	for r in _res_list:
 		_opt_res.add_item("%d x %d" % [r.x, r.y])
+	_opt_res.item_selected.connect(func(idx: int):
+		var sel_res := _res_list[clampi(idx, 0, _res_list.size() - 1)]
+		_pending_disp["width"] = sel_res.x
+		_pending_disp["height"] = sel_res.y
+	)
 	_add_row(ConfigManager.t("disp_res"), _opt_res)
 
 	_opt_win_mode = OptionButton.new()
 	for i in range(ConfigManager.WINDOW_MODE_NAMES.size()):
 		_opt_win_mode.add_item(ConfigManager.t("win_%d" % i, ConfigManager.WINDOW_MODE_NAMES[i]))
-	_opt_win_mode.item_selected.connect(func(_idx: int): _sync_res_disabled())
+	_opt_win_mode.item_selected.connect(func(idx: int):
+		_sync_res_disabled()
+		_pending_disp["window_mode"] = idx
+	)
 	_add_row(ConfigManager.t("disp_win_mode"), _opt_win_mode)
 
 	_opt_vsync = OptionButton.new()
@@ -706,50 +733,59 @@ func _build_display_panel() -> void:
 	for i in range(ConfigManager.VSYNC_NAMES.size()):
 		var k: String = vsync_keys[i] if i < vsync_keys.size() else "opt_off"
 		_opt_vsync.add_item(ConfigManager.t(k, ConfigManager.VSYNC_NAMES[i]))
+	_opt_vsync.item_selected.connect(func(idx: int): _pending_disp["vsync"] = idx)
 	_add_row(ConfigManager.t("disp_vsync"), _opt_vsync)
 
 	_opt_fps = OptionButton.new()
 	for f in [0, 30, 60, 120, 144, 240]:
 		_opt_fps.add_item(ConfigManager.t("disp_fps_unlimited") if f == 0 else "%d FPS" % f, f)
+	_opt_fps.item_selected.connect(func(_idx: int): _pending_disp["max_fps"] = _opt_fps.get_selected_id())
 	_add_row(ConfigManager.t("disp_max_fps"), _opt_fps)
 
 	_chk_show_fps = CheckButton.new()
 	_chk_show_fps.text = ConfigManager.t("opt_on")
-	_chk_show_fps.toggled.connect(func(on: bool):
-		ConfigManager.display["show_fps"] = on
-		ConfigManager.apply_display()
-		ConfigManager.save_config()
-	)
+	_chk_show_fps.toggled.connect(func(on: bool): _pending_disp["show_fps"] = on)
 	_add_row(ConfigManager.t("disp_show_fps"), _chk_show_fps)
 
-	var apply_btn := Button.new()
-	apply_btn.text = ConfigManager.t("disp_apply")
-	_style_button(apply_btn, true, false)
-	apply_btn.pressed.connect(func():
-		AudioSfx.play_ui_click()
-		if not _opt_res.disabled:
-			var sel_res := _res_list[clampi(_opt_res.selected, 0, _res_list.size() - 1)]
-			ConfigManager.display["width"] = sel_res.x
-			ConfigManager.display["height"] = sel_res.y
-		ConfigManager.display["window_mode"] = _opt_win_mode.selected
-		ConfigManager.display["vsync"] = _opt_vsync.selected
-		ConfigManager.display["max_fps"] = _opt_fps.get_selected_id()
-		ConfigManager.display["show_fps"] = _chk_show_fps.button_pressed
-		if _opt_lang and _opt_lang.selected >= 0 and _opt_lang.selected < _opt_lang.item_count:
-			ConfigManager.display["language"] = str(_opt_lang.get_item_metadata(_opt_lang.selected))
-		ConfigManager.apply_display()
-		ConfigManager.save_config()
-	)
-	_sub_vbox.add_child(apply_btn)
-
-	var cfg_lbl := Label.new()
-	cfg_lbl.text = ConfigManager.t("disp_cfg_path") % ConfigManager.get_config_path()
-	cfg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cfg_lbl.add_theme_font_size_override("font_size", 12)
-	cfg_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.68))
-	_sub_vbox.add_child(cfg_lbl)
-
 	_sync_display_controls()
+
+
+func _apply_settings() -> void:
+	if _opt_res != null and not _opt_res.disabled:
+		var sel_res := _res_list[clampi(_opt_res.selected, 0, _res_list.size() - 1)]
+		_pending_disp["width"] = sel_res.x
+		_pending_disp["height"] = sel_res.y
+	if _opt_win_mode != null: _pending_disp["window_mode"] = _opt_win_mode.selected
+	if _opt_vsync != null: _pending_disp["vsync"] = _opt_vsync.selected
+	if _opt_fps != null: _pending_disp["max_fps"] = _opt_fps.get_selected_id()
+	if _chk_show_fps != null: _pending_disp["show_fps"] = _chk_show_fps.button_pressed
+	if _opt_lang != null and _opt_lang.selected >= 0 and _opt_lang.selected < _opt_lang.item_count:
+		_pending_disp["language"] = str(_opt_lang.get_item_metadata(_opt_lang.selected))
+
+	var prev_weather := int(ConfigManager.graphics.get("weather_mode", 0))
+	var prev_time := int(ConfigManager.graphics.get("day_time_mode", 0))
+	var prev_dur := float(ConfigManager.graphics.get("day_duration_min", 28.0))
+	var prev_lang := ConfigManager.get_current_language()
+
+	for k in _pending_gfx.keys():
+		ConfigManager.graphics[k] = _pending_gfx[k]
+	for k in _pending_disp.keys():
+		ConfigManager.display[k] = _pending_disp[k]
+	for k in _pending_audio.keys():
+		ConfigManager.audio[k] = _pending_audio[k]
+
+	var new_lang := str(ConfigManager.display.get("language", prev_lang))
+	ConfigManager.apply_all()
+	var new_weather := int(ConfigManager.graphics.get("weather_mode", 0))
+	if new_weather != prev_weather:
+		weather_changed.emit(new_weather)
+	if int(ConfigManager.graphics.get("day_time_mode", 0)) != prev_time or not is_equal_approx(float(ConfigManager.graphics.get("day_duration_min", 28.0)), prev_dur):
+		time_settings_changed.emit()
+
+	_sync_pending_from_config()
+	ConfigManager.save_config()
+	if new_lang != prev_lang:
+		ConfigManager.set_language(new_lang, false)
 
 
 func _sync_res_disabled() -> void:
@@ -760,23 +796,24 @@ func _sync_res_disabled() -> void:
 func _sync_display_controls() -> void:
 	if _opt_res == null:
 		return
-	var cur := Vector2i(int(ConfigManager.display.get("width", 1920)), int(ConfigManager.display.get("height", 1080)))
+	var d := _pending_disp if not _pending_disp.is_empty() else ConfigManager.display
+	var cur := Vector2i(int(d.get("width", 1920)), int(d.get("height", 1080)))
 	var idx := _res_list.find(cur)
 	if idx < 0:
 		idx = 0
 	_opt_res.selected = idx
-	_opt_win_mode.selected = clampi(int(ConfigManager.display.get("window_mode", 0)), 0, ConfigManager.WINDOW_MODE_NAMES.size() - 1)
+	_opt_win_mode.selected = clampi(int(d.get("window_mode", 0)), 0, ConfigManager.WINDOW_MODE_NAMES.size() - 1)
 	_sync_res_disabled()
-	_opt_vsync.selected = clampi(int(ConfigManager.display.get("vsync", 1)), 0, ConfigManager.VSYNC_NAMES.size() - 1)
-	var fps_target := int(ConfigManager.display.get("max_fps", 0))
+	_opt_vsync.selected = clampi(int(d.get("vsync", 1)), 0, ConfigManager.VSYNC_NAMES.size() - 1)
+	var fps_target := int(d.get("max_fps", 0))
 	for i in range(_opt_fps.item_count):
 		if _opt_fps.get_item_id(i) == fps_target:
 			_opt_fps.selected = i
 			break
 	if _chk_show_fps:
-		_chk_show_fps.set_pressed_no_signal(bool(ConfigManager.display.get("show_fps", false)))
+		_chk_show_fps.set_pressed_no_signal(bool(d.get("show_fps", false)))
 	if _opt_lang:
-		var cur_lang := ConfigManager.get_current_language()
+		var cur_lang := str(d.get("language", ConfigManager.get_current_language()))
 		for i in range(_opt_lang.item_count):
 			if str(_opt_lang.get_item_metadata(i)) == cur_lang:
 				_opt_lang.selected = i

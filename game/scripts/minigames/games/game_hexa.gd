@@ -288,7 +288,7 @@ func on_mouse_release(pos: Vector2) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.11))
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for k: Vector2i in _cells:
 		var c := _hex_to_px(k.x, k.y)
 		var v := int(_board[k])

@@ -410,17 +410,22 @@ exit /b 0
 
 :WRITE_DEFAULT_CONFIG
 >  "%GAME_DIR%\config.cfg" echo [graphics]
->> "%GAME_DIR%\config.cfg" echo preset=3
->> "%GAME_DIR%\config.cfg" echo render_scale=1.0
->> "%GAME_DIR%\config.cfg" echo antialiasing=3
->> "%GAME_DIR%\config.cfg" echo shadows=3
->> "%GAME_DIR%\config.cfg" echo sdfgi=false
->> "%GAME_DIR%\config.cfg" echo ssao=true
->> "%GAME_DIR%\config.cfg" echo ssr=true
->> "%GAME_DIR%\config.cfg" echo volumetric_fog=true
->> "%GAME_DIR%\config.cfg" echo glow=true
+>> "%GAME_DIR%\config.cfg" echo render_scale=0.75
+>> "%GAME_DIR%\config.cfg" echo antialiasing=1
+>> "%GAME_DIR%\config.cfg" echo shadows=1
+>> "%GAME_DIR%\config.cfg" echo view_distance=0.65
+>> "%GAME_DIR%\config.cfg" echo lod_detail=0.55
+>> "%GAME_DIR%\config.cfg" echo tree_density=1.0
 >> "%GAME_DIR%\config.cfg" echo foliage_density=1.0
->> "%GAME_DIR%\config.cfg" echo view_distance=1.0
+>> "%GAME_DIR%\config.cfg" echo terrain_detail=0
+>> "%GAME_DIR%\config.cfg" echo gi_quality=0
+>> "%GAME_DIR%\config.cfg" echo ssr_quality=0
+>> "%GAME_DIR%\config.cfg" echo ssao_quality=0
+>> "%GAME_DIR%\config.cfg" echo ssil_quality=0
+>> "%GAME_DIR%\config.cfg" echo volumetric_fog=0
+>> "%GAME_DIR%\config.cfg" echo glow_quality=1
+>> "%GAME_DIR%\config.cfg" echo god_rays=1
+>> "%GAME_DIR%\config.cfg" echo clouds_quality=1
 >> "%GAME_DIR%\config.cfg" echo weather_mode=0
 >> "%GAME_DIR%\config.cfg" echo day_time_mode=0
 >> "%GAME_DIR%\config.cfg" echo day_duration_min=28.0

@@ -243,7 +243,7 @@ func _draw() -> void:
 				_draw_bevel_block(BOARD_ORIGIN + Vector2(gx * CELL, gy * CELL), CELL, _cur_color)
 
 	# Centered Next Piece & Stats Panel strictly inside 640x400
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(385, 32, 160, 118), Color(0.07, 0.09, 0.14))
 	draw_rect(Rect2(385, 32, 160, 118), Color(0.75, 0.60, 0.25), false, 2.0)
 	draw_string(f, Vector2(400, 56), "Наступна:", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.90, 0.82))

@@ -160,7 +160,7 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func _do_undo() -> void:
-	if _undo.is_empty():
+	if _won or _undo.is_empty():
 		return
 	var u: Dictionary = _undo.pop_back()
 	_player = u["p"]

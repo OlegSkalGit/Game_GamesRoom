@@ -141,8 +141,8 @@ func step_game(delta: float) -> void:
 
 func on_mouse_click(pos: Vector2) -> void:
 	if game_over or _turn != 1: return
-	var gc := int((pos.x - OX) / CELL)
-	var gr := int((pos.y - OY) / CELL)
+	var gc := floori((pos.x - OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
 	if not _in_b(gr, gc): return
 	var clicked := Vector2i(gc, gr)
 	if _reachable.has(clicked) and _selected.x >= 0:
@@ -181,10 +181,11 @@ func _draw() -> void:
 		var ctr := Vector2(OX + dp.x * CELL + CELL * 0.5, OY + dp.y * CELL + CELL * 0.5)
 		draw_circle(ctr, 6.5, Color(0.24, 0.92, 0.40, 0.85))
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.06, 0.08, 0.07))
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
 	draw_string(f, Vector2(446, 56), "УГОЛКИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
 	draw_string(f, Vector2(446, 98), "Ходів: %d" % _turns_count, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.86, 0.94, 0.86))
-	draw_string(f, Vector2(446, 138), "Ваша ціль:\nверхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
+	draw_string(f, Vector2(446, 138), "Ваша ціль:", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
+	draw_string(f, Vector2(446, 155), "верхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
 	draw_game_over_banner(_banner + " — [R] Знову")

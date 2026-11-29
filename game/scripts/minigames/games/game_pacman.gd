@@ -21,7 +21,7 @@ const MAPS := [
 		"#o...#.........#...o#",
 		"#.##.#.#######.#.##.#",
 		"#...................#",
-		"#.##.##..###..##.##.#",
+		"#.##.##..#.#..##.##.#",
 		"#.......#...#.......#",
 		"###.###.#...#.###.###",
 		"........#...#........",
@@ -204,7 +204,8 @@ func step_game(delta: float) -> void:
 			_level += 1
 			_load_maze()
 
-	status_changed.emit("Лабіринт %d  |  Життів: %d  |  Точок: %d" % [_level, _lives, _dots.size() + _pills.size()])
+	if not game_over:
+		status_changed.emit("Лабіринт %d  |  Життів: %d  |  Точок: %d" % [_level, _lives, _dots.size() + _pills.size()])
 	queue_redraw()
 
 

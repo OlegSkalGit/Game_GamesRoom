@@ -150,8 +150,8 @@ func on_mouse_click(pos: Vector2) -> void:
 		queue_redraw()
 		return
 	if not _player_turn: return
-	var gc := int((pos.x - E_OX) / CELL)
-	var gr := int((pos.y - OY) / CELL)
+	var gc := floori((pos.x - E_OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
 	if gc < 0 or gc >= 10 or gr < 0 or gr >= 10 or int(_p_shots[gr][gc]) != 0:
 		return
 	_started = true
@@ -178,7 +178,7 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func _draw_radar_grid(ox: float, show_ships: bool, grid: Array, shots: Array, ships: Array) -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for i in range(10):
 		draw_string(f, Vector2(ox + i * CELL + 8, OY - 8), char(65 + i), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.70, 0.85, 0.98))
 		draw_string(f, Vector2(ox - 18, OY + i * CELL + 17), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.70, 0.85, 0.98))
@@ -205,7 +205,7 @@ func _draw_radar_grid(ox: float, show_ships: bool, grid: Array, shots: Array, sh
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.03, 0.08, 0.15))
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(P_OX, 42), "ВАШ ФЛОТ", HORIZONTAL_ALIGNMENT_CENTER, CELL * 10, 16, Color(0.86, 0.95, 1.0))
 	draw_string(f, Vector2(E_OX, 42), "АКВАТОРІЯ ВОРОГА", HORIZONTAL_ALIGNMENT_CENTER, CELL * 10, 16, Color(1.0, 0.78, 0.45))
 

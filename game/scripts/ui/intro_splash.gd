@@ -8,6 +8,15 @@ var _t: float = 0.0
 var _fading_out: bool = false
 var _fade_a: float = 1.0
 var _done: bool = false
+var _loading: bool = false
+var _skip_after_load: bool = false
+
+
+func set_loading(active: bool) -> void:
+	_loading = active
+	if not _loading and _skip_after_load:
+		_skip_after_load = false
+		skip(false)
 
 
 func _ready() -> void:
@@ -25,8 +34,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _done:
 		return
-	_t += delta
-	if _fading_out:
+	_t += minf(delta, 0.05)
+	if _loading:
+		_fade_a = 1.0
+	elif _fading_out:
 		_fade_a = maxf(0.0, _fade_a - delta * 3.8)
 		if _fade_a <= 0.0:
 			_finish_now()
@@ -61,6 +72,9 @@ func _input(event: InputEvent) -> void:
 
 func skip(immediate: bool = false) -> void:
 	if _done:
+		return
+	if _loading and not immediate:
+		_skip_after_load = true
 		return
 	if immediate:
 		_finish_now()
@@ -114,10 +128,10 @@ class _IntroDraw extends Control:
 		var a := master_alpha
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.008, 0.028, 0.02, a))
 
-		# Animated dual golden searchlights sweeping behind the crest
+		# Keep emblem & title visible immediately on frame 1 across DX12/Vulkan/OpenGL
 		var cx := sz.x * 0.5
 		var cy := sz.y * 0.44
-		var glow_in := clampf(anim_t / 0.55, 0.0, 1.0)
+		var glow_in := 0.90 + 0.10 * clampf(anim_t / 0.45, 0.0, 1.0)
 		for side: float in [-1.0, 1.0]:
 			var base_pt := Vector2(cx + side * sz.x * 0.28, sz.y * 0.98)
 			var sway := sin(anim_t * 1.45 + side * 0.9) * sz.x * 0.16
@@ -131,7 +145,7 @@ class _IntroDraw extends Control:
 
 		# Emblem backdrop texture (seamless #080D0A vignette)
 		if _logo_tex:
-			var sc := lerpf(0.92, 1.02, clampf(anim_t / 3.2, 0.0, 1.0))
+			var sc := lerpf(0.95, 1.02, clampf(anim_t / 3.2, 0.0, 1.0))
 			var tex_sz := _logo_tex.get_size()
 			var fit := minf(sz.x * 0.68 / maxf(tex_sz.x, 1.0), sz.y * 0.56 / maxf(tex_sz.y, 1.0)) * sc
 			var draw_w := tex_sz.x * fit
@@ -149,16 +163,16 @@ class _IntroDraw extends Control:
 			draw_circle(Vector2(sx * sz.x, sy * sz.y), float(sp["r"]), Color(1.0, 0.86, 0.42, 0.52 * twk * glow_in * a))
 
 		# Animated Title & Shimmer Rule
-		var txt_in := clampf((anim_t - 0.25) / 0.55, 0.0, 1.0)
+		var txt_in := clampf(0.80 + anim_t * 0.6, 0.0, 1.0)
 		var f := ConfigManager.get_ui_font()
 		var title_y := minf(sz.y * 0.77, cy + sz.y * 0.30)
-		var slide_y := (1.0 - txt_in) * 18.0
+		var slide_y := (1.0 - txt_in) * 14.0
 		draw_string(f, Vector2(0, title_y + slide_y), ConfigManager.t("splash_title"), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 44, Color(0.98, 0.84, 0.36, txt_in * a))
 
-		var bar_w := clampf((anim_t - 0.35) / 0.50, 0.0, 1.0) * minf(sz.x * 0.42, 460.0)
+		var bar_w := clampf(0.45 + anim_t * 1.1, 0.0, 1.0) * minf(sz.x * 0.42, 460.0)
 		draw_line(Vector2(cx - bar_w * 0.5, title_y + 14.0), Vector2(cx + bar_w * 0.5, title_y + 14.0), Color(0.95, 0.78, 0.32, 0.85 * a), 2.2)
 
-		var sub_in := clampf((anim_t - 0.50) / 0.55, 0.0, 1.0)
+		var sub_in := clampf(0.70 + anim_t * 0.6, 0.0, 1.0)
 		draw_string(f, Vector2(0, title_y + 42.0), ConfigManager.t("splash_sub"), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 18, Color(0.88, 0.92, 0.86, sub_in * a))
 
 		var hint_pulse := (0.60 + 0.30 * sin(anim_t * 3.5)) * txt_in * a

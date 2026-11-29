@@ -112,7 +112,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.11))
 	draw_rect(Rect2(24, 18, 344, 304), Color(0.11, 0.13, 0.18))
 	draw_rect(Rect2(24, 18, 344, 304), Color(0.32, 0.38, 0.48), false, 1.5)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 
 	for ri: int in range(MAX_TRIES):
 		var y := 44.0 + float(ri) * 28.0

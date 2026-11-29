@@ -44,6 +44,8 @@ func _serve(to_right: bool) -> void:
 
 
 func on_mouse_move(pos: Vector2) -> void:
+	if game_over:
+		return
 	_p_y = clampf(pos.y, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
 
 
@@ -128,5 +130,5 @@ func _draw() -> void:
 	draw_circle(_ball, BALL_R, Color.WHITE)
 	draw_rect(Rect2(32.0, _p_y - PADDLE_H * 0.5, PADDLE_W, PADDLE_H), Color(0.22, 0.78, 0.98))
 	draw_rect(Rect2(594.0, _ai_y - PADDLE_H * 0.5, PADDLE_W, PADDLE_H), Color(0.96, 0.34, 0.30))
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(210, 56), "%d   :   %d" % [_p_pts, _ai_pts], HORIZONTAL_ALIGNMENT_CENTER, 220, 34, Color(0.98, 0.92, 0.56))

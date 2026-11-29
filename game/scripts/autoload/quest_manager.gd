@@ -59,15 +59,28 @@ var quests: Array[Dictionary] = [
 		"targets": ["binoculars", "weather_altar", "bounce_shroom"],
 		"done_steps": {},
 		"completed": false
+	},
+	{
+		"id": "conqueror_abyss",
+		"title": "Підкорювач лабіринту",
+		"desc": "Пройдіть темний лабіринт під сходами, уникніть монстрів і пасток та дістаньтеся Святилища Виходу",
+		"reward": 400,
+		"targets": ["labyrinth_altar"],
+		"done_steps": {},
+		"completed": false
 	}
 ]
 
 
 func _quest_title(q: Dictionary) -> String:
+	if str(q["id"]) == "conqueror_abyss":
+		return ConfigManager.t("quest_labyrinth_title", str(q["title"]))
 	return ConfigManager.t("q_%s_t" % q["id"], str(q["title"]))
 
 
 func _quest_desc(q: Dictionary) -> String:
+	if str(q["id"]) == "conqueror_abyss":
+		return ConfigManager.t("quest_labyrinth_desc", str(q["desc"]))
 	return ConfigManager.t("q_%s_d" % q["id"], str(q["desc"]))
 
 

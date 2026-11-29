@@ -5,10 +5,106 @@ signal score_changed(new_score: int)
 signal status_changed(text: String)
 
 const CANVAS_SIZE := Vector2(640.0, 400.0)
+const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
+const _PROGRESS_KEYS: Array[String] = ["_best", "_best_score", "_wins_p", "_wins_ai", "_draws", "_solved_lvls"]
 
 var score: int = 0
 var game_over: bool = false
 var _keys_held: Dictionary = {}
+
+
+static func _sanitize_state_val(v: Variant) -> Variant:
+	if v is Object:
+		return null
+	if v is Dictionary:
+		var out := {}
+		for k in (v as Dictionary).keys():
+			if k is Object:
+				continue
+			var raw_v: Variant = v[k]
+			var sv: Variant = _sanitize_state_val(raw_v)
+			if sv != null or raw_v == null:
+				out[_sanitize_state_val(k)] = sv
+		return out
+	if v is Array:
+		var out := []
+		for item in (v as Array):
+			if item is Object:
+				continue
+			out.append(_sanitize_state_val(item))
+		return out
+	return v
+
+
+func _collect_valid_prop_names() -> Dictionary:
+	var valid := {}
+	for p: Dictionary in get_property_list():
+		if (int(p["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0:
+			continue
+		var pname := str(p["name"])
+		if _SKIP_STATE_KEYS.has(pname):
+			continue
+		var hs := str(p.get("hint_string", ""))
+		if hs.begins_with("Node") or hs.contains("Material") or hs.contains("Texture") or hs.contains("Viewport") or hs.contains("Control") or hs.begins_with("Object"):
+			continue
+		valid[pname] = true
+	return valid
+
+
+func export_state() -> Dictionary:
+	var valid := _collect_valid_prop_names()
+	if game_over:
+		var prog := {}
+		for pk in _PROGRESS_KEYS:
+			if valid.has(pk):
+				var pval: Variant = _sanitize_state_val(get(pk))
+				if pval != null:
+					prog[pk] = pval
+		if prog.is_empty():
+			return {}
+		prog["_progress_only"] = true
+		return prog
+	var out := {}
+	for pname in valid.keys():
+		var val: Variant = get(pname)
+		if val is Object:
+			continue
+		out[pname] = _sanitize_state_val(val)
+	out["score"] = score
+	out["game_over"] = game_over
+	return out
+
+
+func _apply_saved_props(data: Dictionary) -> void:
+	var valid := _collect_valid_prop_names()
+	valid["score"] = true
+	valid["game_over"] = true
+	for k in data.keys():
+		var ks := str(k)
+		if ks == "_progress_only" or not valid.has(ks):
+			continue
+		var cur: Variant = get(ks)
+		var v: Variant = data[k]
+		if cur is Array and v is Array:
+			(cur as Array).assign((v as Array).duplicate(true))
+		elif cur is Dictionary and v is Dictionary:
+			set(ks, (v as Dictionary).duplicate(true))
+		else:
+			set(ks, v)
+
+
+func import_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	_apply_saved_props(data)
+	_keys_held.clear()
+	_on_state_restored()
+	score_changed.emit(score)
+	queue_redraw()
+
+
+func _on_state_restored() -> void:
+	pass
 
 
 func get_game_title() -> String:
@@ -85,7 +181,7 @@ static func draw_ui_btn(ci: CanvasItem, rect: Rect2, label: String, active: bool
 	var bd := accent if active else Color(0.35, 0.38, 0.42)
 	ci.draw_rect(rect, bg)
 	ci.draw_rect(rect, bd, false, 1.8)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	var tc := Color(0.98, 0.94, 0.82) if active else Color(0.55, 0.58, 0.62)
 	ci.draw_string(f, Vector2(rect.position.x + 4, rect.position.y + rect.size.y * 0.64), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 13, tc)
 
@@ -122,7 +218,7 @@ static func draw_playing_card(ci: CanvasItem, pos: Vector2, card_size: Vector2, 
 	ci.draw_rect(r, Color(0.98, 0.97, 0.94))
 	ci.draw_rect(r, Color(0.96, 0.80, 0.22) if highlighted else Color(0.25, 0.24, 0.22), false, 2.5 if highlighted else 1.4)
 	var col := Color(0.82, 0.12, 0.14) if (suit == 1 or suit == 2) else Color(0.12, 0.12, 0.15)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	ci.draw_string(f, pos + Vector2(5, 16), rank_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
 	draw_suit_pip(ci, pos + Vector2(card_size.x - 10, 12), suit, 4.5, col)
 	draw_suit_pip(ci, pos + card_size * 0.52, suit, minf(card_size.x, card_size.y) * 0.22, col)

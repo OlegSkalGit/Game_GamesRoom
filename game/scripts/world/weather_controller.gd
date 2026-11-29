@@ -38,6 +38,16 @@ var _casino_room
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
 var _last_hud_min: int = -1
+var _was_underground: bool = false
+var _saved_bg_mode: int = -1
+var _saved_ambient_src: int = -1
+var _saved_ambient_energy: float = 1.0
+var _saved_fog_enabled: bool = false
+var _saved_fog_color: Color = Color.BLACK
+var _saved_fog_density: float = 0.0
+var _saved_sun_light_e: float = 1.0
+var _saved_moon_light_e: float = 0.25
+var _vis_step: int = 0
 var god_rays_effect: GodRaysEffect
 
 
@@ -319,7 +329,53 @@ func _apply_visual_state(rate: float) -> void:
 		_cloud_cov = lerpf(_cloud_cov, t_cloud, rate)
 		_fog_dens = lerpf(_fog_dens, t_fog, rate)
 
-	if sky3d.sky:
+	var deep_underground := (player_node != null and player_node.global_position.y < -6.0)
+	var env: Environment = sky3d.environment if sky3d else null
+	if deep_underground != _was_underground and env != null:
+		_was_underground = deep_underground
+		var sl := sky3d.get_node_or_null("SunLight") as DirectionalLight3D
+		var ml := sky3d.get_node_or_null("MoonLight") as DirectionalLight3D
+		if deep_underground:
+			_saved_bg_mode = env.background_mode
+			_saved_ambient_src = env.ambient_light_source
+			_saved_ambient_energy = env.ambient_light_energy
+			_saved_fog_enabled = env.fog_enabled
+			_saved_fog_color = env.fog_light_color
+			_saved_fog_density = env.fog_density
+			if sl:
+				_saved_sun_light_e = sl.light_energy
+				sl.light_energy = 0.0
+				sl.visible = false
+			if ml:
+				_saved_moon_light_e = ml.light_energy
+				ml.light_energy = 0.0
+				ml.visible = false
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0.008, 0.008, 0.012)
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.ambient_light_color = Color(0.024, 0.020, 0.028)
+			env.ambient_light_energy = 0.055
+			env.fog_enabled = true
+			env.fog_light_color = Color(0.012, 0.010, 0.015)
+			env.fog_density = 0.026
+		else:
+			if _saved_bg_mode >= 0:
+				env.background_mode = _saved_bg_mode
+				env.ambient_light_source = _saved_ambient_src
+				env.ambient_light_energy = _saved_ambient_energy
+				env.fog_enabled = _saved_fog_enabled
+				env.fog_light_color = _saved_fog_color
+				env.fog_density = _saved_fog_density
+			if sl:
+				sl.visible = true
+				sl.light_energy = _saved_sun_light_e
+			if ml:
+				ml.visible = true
+				ml.light_energy = _saved_moon_light_e
+
+	if sky3d.sky and not deep_underground:
+		var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
+		sky3d.clouds_enabled = clouds_tier > 0
 		var want_fog := _target_weather != WeatherType.CLEAR or _rain_amount > 0.05
 		if sky3d.sky.fog_visible != want_fog:
 			sky3d.sky.fog_visible = want_fog
@@ -334,34 +390,34 @@ func _apply_visual_state(rate: float) -> void:
 		elif rate > 0.0 and absf(sky3d.sun_energy - t_sun) > 0.01:
 			sky3d.sun_energy = lerpf(sky3d.sun_energy, t_sun, rate)
 
-	var sg_singleton := get_node_or_null("/root/SimpleGrass")
-	if sg_singleton:
-		sg_singleton.call("set_wind_strength", 0.08 + _wind_strength * 0.22)
-
 	if sky3d.environment and not ConfigManager.is_compatibility_renderer():
-		if sky3d.environment.volumetric_fog_enabled:
+		if sky3d.environment.volumetric_fog_enabled and not deep_underground:
 			var clear_vf := 0.00040 if _target_weather == WeatherType.CLEAR else clampf(_fog_dens * 2.0, 0.0010, 0.028)
 			if rate >= 0.999 or absf(sky3d.environment.volumetric_fog_density - clear_vf) > 0.00005:
 				sky3d.environment.volumetric_fog_density = clear_vf
 	_update_god_rays()
 
-	if water_material:
-		water_material.set_shader_parameter("wind_strength", _wind_strength)
-	for fm in foliage_materials:
-		if fm:
-			fm.set_shader_parameter("wind_strength", 0.14 + _wind_strength * 0.24)
-			fm.set_shader_parameter("wind_speed", 1.4 + _wind_strength * 1.8)
+	_vis_step = (_vis_step + 1) % 3
+	if not deep_underground and (rate >= 0.999 or _vis_step == 0):
+		var sg_singleton := get_node_or_null("/root/SimpleGrass")
+		if sg_singleton:
+			sg_singleton.call("set_wind_strength", 0.08 + _wind_strength * 0.22)
+		if water_material:
+			water_material.set_shader_parameter("wind_strength", _wind_strength)
+		for fm in foliage_materials:
+			if fm:
+				fm.set_shader_parameter("wind_strength", 0.14 + _wind_strength * 0.24)
+				fm.set_shader_parameter("wind_speed", 1.4 + _wind_strength * 1.8)
 
-	# Keep rain centered around player and suppress drops directly inside Casino Pavilion roof!
 	var in_casino := false
 	if player_node:
 		var p := player_node.global_position
 		_rain_particles.global_position = Vector3(p.x, p.y + 16.0, p.z)
 		var in_ground_floors := absf(p.x) < 20.5 and absf(p.z) < 9.5 and p.y < 12.8
 		var in_mansard := p.x > -12.0 and p.x < 19.8 and absf(p.z) < 7.8 and p.y >= 12.8 and p.y < 18.6
-		in_casino = in_ground_floors or in_mansard
+		in_casino = in_ground_floors or in_mansard or deep_underground
 
-	var should_rain := _rain_amount > 0.12 and not in_casino
+	var should_rain := _rain_amount > 0.12 and not in_casino and not deep_underground
 	var was_emitting := _rain_particles.emitting
 	_rain_particles.emitting = should_rain
 	if should_rain:
@@ -369,10 +425,10 @@ func _apply_visual_state(rate: float) -> void:
 		_rain_particles.amount_ratio = clampf(_rain_amount, 0.15, 1.0)
 		if not was_emitting and rate >= 0.999:
 			_rain_particles.restart()
-	elif rate >= 0.999 or (get_tree() != null and get_tree().paused):
+	elif rate >= 0.999 or deep_underground or (get_tree() != null and get_tree().paused):
 		_rain_particles.visible = false
 
-	if rate >= 0.999 and _target_weather != WeatherType.STORM:
+	if deep_underground or (rate >= 0.999 and _target_weather != WeatherType.STORM):
 		_lightning_flash = 0.0
 		_lightning_light.light_energy = 0.0
 
@@ -381,7 +437,9 @@ func _update_god_rays() -> void:
 	if god_rays_effect == null or sky3d == null or sky3d.sky == null:
 		return
 	var compat := ConfigManager.is_compatibility_renderer()
-	if compat or not bool(ConfigManager.graphics.get("glow", true)) or int(ConfigManager.graphics.get("preset", 3)) <= 0:
+	var rays_tier := clampi(int(ConfigManager.graphics.get("god_rays", 1)), 0, 2)
+	god_rays_effect.quality_tier = rays_tier
+	if compat or rays_tier <= 0:
 		god_rays_effect.ray_strength = 0.0
 		return
 	var vp := get_viewport()

@@ -352,6 +352,33 @@ func play_puzzle_snap() -> void:
 	play_tone(880.0, 0.11, "sine", 1174.6, 0.18, 0.0, 0.06)
 
 
+func play_horror_drip(pan: float = 0.0) -> void:
+	play_tone(920.0, 0.07, "sine", 1420.0, 0.14, pan)
+	play_tone(640.0, 0.09, "sine", 420.0, 0.06, pan, 0.06)
+
+
+func play_horror_flicker(pan: float = 0.0) -> void:
+	play_tone(120.0, 0.055, "saw", 60.0, 0.12, pan)
+	play_tone(2400.0, 0.03, "noise", 900.0, 0.09, pan, 0.01)
+
+
+func play_horror_monster(pan: float = 0.0, intensity: float = 0.6) -> void:
+	var v := clampf(intensity, 0.2, 1.0)
+	play_tone(112.0, 0.42, "saw", 58.0, 0.20 * v, pan)
+	play_tone(168.0, 0.34, "noise", 90.0, 0.14 * v, pan, 0.04)
+
+
+func play_horror_teleport() -> void:
+	play_tone(140.0, 0.38, "saw", 520.0, 0.22, -0.3)
+	play_tone(480.0, 0.42, "sine", 95.0, 0.22, 0.3, 0.04)
+
+
+func play_horror_scare() -> void:
+	play_tone(88.0, 0.55, "saw", 48.0, 0.32, 0.0)
+	play_tone(622.2, 0.45, "square", 311.1, 0.22, -0.4, 0.01)
+	play_tone(659.3, 0.45, "saw", 293.7, 0.22, 0.4, 0.01)
+
+
 func play_intro_fanfare() -> void:
 	# Warm Emerald-Gold Casino Lounge Chord + Shimmer Arpeggio
 	play_tone(130.8, 1.35, "triangle", 130.8, 0.18, 0.0, 0.02)
@@ -479,7 +506,21 @@ func _fill_music_buffer(delta: float) -> void:
 
 	_music_timer -= delta
 	if _music_timer <= 0.0:
-		if _music_mode == "casino":
+		if _music_mode == "labyrinth":
+			_music_timer = 1.85
+			var horror_clusters := [
+				[73.4, 110.0, 116.5],
+				[65.4, 98.0, 103.8],
+				[61.7, 92.5, 138.6],
+				[69.3, 103.8, 155.6]
+			]
+			var hc: Array = horror_clusters[_music_step % horror_clusters.size()]
+			_music_step += 1
+			_music_notes.append({"freq": float(hc[0]), "t": 0.0, "dur": 1.80, "phase": 0.0, "wave": "triangle", "vol": 0.085})
+			_music_notes.append({"freq": float(hc[1]), "t": 0.0, "dur": 1.65, "phase": 0.0, "wave": "sine", "vol": 0.055})
+			if _music_step % 2 == 0:
+				_music_notes.append({"freq": float(hc[2]), "t": 0.0, "dur": 0.90, "phase": 0.0, "wave": "sine", "vol": 0.032})
+		elif _music_mode == "casino":
 			_music_timer = 1.45
 			var chords := [
 				[261.6, 329.6, 392.0, 493.9], # Cmaj7

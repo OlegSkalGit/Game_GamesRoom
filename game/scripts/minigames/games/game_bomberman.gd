@@ -178,7 +178,7 @@ func step_game(delta: float) -> void:
 			AudioSfx.play_hit()
 			status_changed.emit("Ворог торкнувся!")
 
-	if _enemies.is_empty():
+	if _enemies.is_empty() and not game_over:
 		add_score(400)
 		AudioSfx.play_fanfare()
 		_stage += 1
@@ -214,7 +214,7 @@ func _draw() -> void:
 	for pu in _powerups:
 		var pp := _cell_pt(Vector2(pu["pos"]))
 		draw_rect(Rect2(pp - Vector2(10, 10), Vector2(20, 20)), Color(0.95, 0.80, 0.18) if pu["kind"] == "range" else Color(0.28, 0.78, 0.96))
-		draw_string(ThemeDB.fallback_font, pp + Vector2(-4, 5), "F" if pu["kind"] == "range" else "B", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		draw_string(ConfigManager.get_ui_font(), pp + Vector2(-4, 5), "F" if pu["kind"] == "range" else "B", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 
 	for b in _bombs:
 		var bp := _cell_pt(Vector2(b["pos"]))

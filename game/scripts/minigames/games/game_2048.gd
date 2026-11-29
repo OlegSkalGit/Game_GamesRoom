@@ -215,6 +215,15 @@ func on_key_pressed(phys_key: int) -> void:
 		score = _prev_score
 		score_changed.emit(score)
 		_can_undo = false
+		_slide_t = 0.0
+		_moves.clear()
+		_pop_cells.clear()
+		_won_2048 = false
+		_keep_playing = false
+		for r in range(_n):
+			for c in range(_n):
+				if int(_grid[r][c]) >= 2048:
+					_won_2048 = true
 		game_over = false
 		AudioSfx.play_switch()
 		queue_redraw()
@@ -292,7 +301,7 @@ func _draw_gloss_tile(center: Vector2, sz: float, val: int) -> void:
 	draw_rect(rect, col.lightened(0.40), false, 2.0)
 	if val >= 128:
 		draw_rect(rect.grow(2.0), Color(col.r, col.g, col.b, 0.32), false, 3.0)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	var tc := Color(0.24, 0.20, 0.17) if val <= 4 else Color(0.99, 0.98, 0.94)
 	var digits := str(val).length()
 	var fs := int(sz * (0.44 if digits <= 2 else (0.34 if digits == 3 else 0.27)))
@@ -300,7 +309,7 @@ func _draw_gloss_tile(center: Vector2, sz: float, val: int) -> void:
 
 
 func _draw() -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.06, 0.05))
 	# Ambient warm bokeh aura
 	draw_circle(Vector2(220, 195), 220.0, Color(0.28, 0.18, 0.09, 0.25))

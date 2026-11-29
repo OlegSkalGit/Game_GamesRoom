@@ -269,7 +269,7 @@ func _finish_game() -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.09, 0.12))
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for r: int in range(5):
 		for c: int in range(5):
 			var idx := r * 5 + c

@@ -194,7 +194,8 @@ func step_game(delta: float) -> void:
 		_build_level()
 		_spawn_ball()
 
-	status_changed.emit("Рівень %d  |  Життів: %d" % [_level, _lives])
+	if not game_over:
+		status_changed.emit("Рівень %d  |  Життів: %d" % [_level, _lives])
 	queue_redraw()
 
 
@@ -219,7 +220,7 @@ func _draw() -> void:
 		if int(br["max_hp"]) > 1:
 			draw_rect(r.grow(-2.5), Color(0.95, 0.96, 1.0, 0.55), false, 1.0)
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for d in _drops:
 		var dp: Vector2 = d["pos"]
 		var knd := str(d["kind"])

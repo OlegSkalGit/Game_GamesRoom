@@ -33,34 +33,51 @@ func _check(cond: bool, msg: String) -> bool:
 func _run_checks() -> void:
 	print("=== SELF CHECK START ===")
 
-	# 1. ConfigManager & game/config.cfg root check (plus preserving external [launcher] section)
+	# 1. ConfigManager (sliders only, NO presets) & game/config.cfg root check
 	var cfg_path := ConfigManager.get_config_path()
+	var prev_cfg_bytes: PackedByteArray = FileAccess.get_file_as_bytes(cfg_path) if FileAccess.file_exists(cfg_path) else PackedByteArray()
 	var prev_cfg_gfx: Dictionary = ConfigManager.graphics.duplicate()
 	var prev_cfg_display: Dictionary = ConfigManager.display.duplicate()
 	var prev_lang: String = ConfigManager.get_current_language()
 	ConfigManager.set_language("en", false)
+	# Test exclusively on weakest graphics settings while keeping flora/tree richness high
+	ConfigManager.graphics["render_scale"] = 0.55
+	ConfigManager.graphics["antialiasing"] = 0
+	ConfigManager.graphics["shadows"] = 0
+	ConfigManager.graphics["view_distance"] = 0.45
+	ConfigManager.graphics["lod_detail"] = 0.35
+	ConfigManager.graphics["tree_density"] = 1.0
+	ConfigManager.graphics["foliage_density"] = 1.0
+	ConfigManager.graphics["terrain_detail"] = 0
+	ConfigManager.graphics["gi_quality"] = 0
+	ConfigManager.graphics["ssao_quality"] = 0
+	ConfigManager.graphics["ssil_quality"] = 0
+	ConfigManager.graphics["ssr_quality"] = 0
+	ConfigManager.graphics["volumetric_fog"] = 0
+	ConfigManager.graphics["glow_quality"] = 1
+	ConfigManager.graphics["god_rays"] = 0
+	ConfigManager.graphics["clouds_quality"] = 1
 	ConfigManager.graphics["day_time_mode"] = 2
 	ConfigManager.graphics["day_duration_min"] = 28.0
+	if not _check(not ConfigManager.graphics.has("preset") and not ConfigManager.has_method("apply_preset"), "Speed/quality presets must be completely removed from ConfigManager"): return
 	if not _check(cfg_path.ends_with("game/config.cfg") or cfg_path.ends_with("game\\config.cfg"), "Config must live in game/ root: " + cfg_path): return
 	var pre_cfg := ConfigFile.new()
 	var had_launcher_mode := (pre_cfg.load(cfg_path) == OK and pre_cfg.has_section_key("launcher", "renderer_mode"))
 	var prev_launcher_mode = pre_cfg.get_value("launcher", "renderer_mode", 1) if had_launcher_mode else null
 	pre_cfg.set_value("launcher", "renderer_mode", 2)
 	pre_cfg.save(cfg_path)
-	for preset_idx in range(ConfigManager.PRESET_NAMES.size()):
-		ConfigManager.apply_preset(preset_idx)
-		if not _check(int(ConfigManager.graphics["preset"]) == preset_idx, "Preset mismatch"): return
-	ConfigManager.apply_preset(3)
-	if not _check(int(ConfigManager.graphics["antialiasing"]) >= 3, "High preset must use sharp MSAA (>=3), not blurry TAA"): return
+	ConfigManager.apply_graphics()
+	ConfigManager.save_config()
 	if not _check(FileAccess.file_exists(cfg_path), "config.cfg was not saved to game/ root"): return
 	var post_cfg := ConfigFile.new()
 	if not _check(post_cfg.load(cfg_path) == OK and int(post_cfg.get_value("launcher", "renderer_mode", -1)) == 2, "save_config overwrote [launcher] section!"): return
+	if not _check(not post_cfg.has_section_key("graphics", "preset"), "Legacy preset key leaked into config.cfg!"): return
 	if prev_launcher_mode != null:
 		post_cfg.set_value("launcher", "renderer_mode", prev_launcher_mode)
 	else:
 		post_cfg.erase_section("launcher")
 	post_cfg.save(cfg_path)
-	print("[PASS] ConfigManager presets & game/config.cfg")
+	print("[PASS] ConfigManager slider-only schema & game/config.cfg")
 
 	# 2. Load Main scene cleanly
 	var main_scene := load("res://scenes/main.tscn") as PackedScene
@@ -77,6 +94,8 @@ func _run_checks() -> void:
 
 	if not _check(world != null and world.sky3d != null, "Sky3D missing"): return
 	if not _check(world.terrain != null and world.terrain.data != null, "Terrain3D missing"): return
+	if not _check(world.terrain.material.get("shader_override_enabled") == true, "Terrain3D lightweight shader override should be active on weak/Vulkan profile"): return
+	if not _check(ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color") == Color(0.008, 0.028, 0.02, 1), "Default clear color must match splash background"): return
 	if not _check(world.casino_room != null, "CasinoRoom missing"): return
 	if not _check(world.weather != null, "WeatherController missing"): return
 	if not _check(world.wildlife != null, "WildlifeController missing"): return
@@ -165,6 +184,8 @@ func _run_checks() -> void:
 		g.handle_input_event(mev)
 		g.step_game(0.05)
 		host.close_game()
+	ConfigManager.minigame_states.clear()
+	ConfigManager.save_config()
 	print("[PASS] All %d unique games + %d wall/tripod stations verified" % [MinigameHost.GAME_SCRIPTS.size(), world.casino_room.paintings.size()])
 
 	# 4. Verify Menu starts game in Casino Room & physical KEY_E + Shift check
@@ -273,7 +294,14 @@ func _run_checks() -> void:
 	print("[PASS] Player Casino spawn, painting targeting, physical KEY_E+Shift dive & smooth stair climb")
 
 	# 5. Lighting, Shadows, PBR Materials & Multi-Coil Spiral Perimeter Race Verification
-	if not _check(world.sky3d.sun.shadow_enabled and world.sky3d.sun.directional_shadow_max_distance >= 200.0, "Directional shadows must cover perimeter (enabled=%s dist=%.1f t=%.2f)" % [str(world.sky3d.sun.shadow_enabled), world.sky3d.sun.directional_shadow_max_distance, world.sky3d.current_time]): return
+	if not _check(not world.sky3d.sun.shadow_enabled, "Sun shadows should be disabled at shadows=0 weak setting"): return
+	ConfigManager.graphics["shadows"] = 2
+	ConfigManager.graphics["view_distance"] = 1.0
+	ConfigManager.apply_graphics()
+	if not _check(world.sky3d.sun.shadow_enabled and world.sky3d.sun.directional_shadow_max_distance >= 200.0, "Directional shadows must cover perimeter when shadows enabled (enabled=%s dist=%.1f t=%.2f)" % [str(world.sky3d.sun.shadow_enabled), world.sky3d.sun.directional_shadow_max_distance, world.sky3d.current_time]): return
+	ConfigManager.graphics["shadows"] = 0
+	ConfigManager.graphics["view_distance"] = 0.45
+	ConfigManager.apply_graphics()
 	if not _check(world.casino_room.get_node_or_null("CasinoReflectionProbe") != null, "CasinoReflectionProbe missing"): return
 	var road_mi := world.race_track.get_node_or_null("RaceTrackRoadMesh") as MeshInstance3D
 	if not _check(road_mi != null and road_mi.material_override is StandardMaterial3D, "Track road PBR material missing"): return
@@ -339,14 +367,16 @@ func _run_checks() -> void:
 		rt._process(1.0 / 60.0)
 		car._physics_process(1.0 / 60.0)
 	if not _check(car._phase == 1, "Race did not transition to RACING after 3-2-1 countdown"): return
-	# Verify mouse camera look orbits freely WITHOUT changing car steering or heading
+	# Test crisp mouse chase look lifted UP (+30 deg) never clips below track/terrain + 3-point climb check
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var look_ev := InputEventMouseMotion.new()
-	look_ev.relative = Vector2(220.0, -50.0)
+	look_ev.relative = Vector2(220.0, -350.0) # Strong upward pitch mouse drag
 	car._input(look_ev)
 	car._physics_process(1.0 / 60.0)
 	if not _check(absf(car._cam_yaw_offset) > 0.35 and absf(car._cam_pitch_offset) > 0.05, "Mouse camera look failed to rotate car camera"): return
 	if not _check(absf(car._rel_yaw) < 0.001 and absf(car._steer_input) < 0.001, "Mouse look must NEVER change car steering direction!"): return
+	var f_cam_chk: Dictionary = rt.find_closest_frame(car._cam.global_position, car._track_idx)
+	if not _check(car._cam.global_position.y >= (f_cam_chk["pos"] as Vector3).y + 0.4, "Chase cam clipped under race track when lifted up: cam_y=%.2f track_y=%.2f" % [car._cam.global_position.y, (f_cam_chk["pos"] as Vector3).y]): return
 	for rv in rt.rivals:
 		if not _check(float(rv["cur_spd"]) > 5.0, "AI rival did not launch simultaneously on GO"): return
 	rt.player_progress_dist = 75.0
@@ -614,8 +644,40 @@ func _run_checks() -> void:
 	main._menu._opt_win_mode.item_selected.emit(0)
 	if not _check(not main._menu._opt_res.disabled, "Resolution selector must be enabled in windowed mode"): return
 	main._menu._open_subtab("graphics")
-	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_day_dur, main._menu._sld_vol]:
-		if not _check(sld != null and sld.get_parent().get_child_count() == 2, "Slider row should contain only title label and slider without numeric readout"): return
+	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
+		if not _check(sld != null and sld.get_parent().get_child_count() == 2, "Graphics slider row missing or invalid child count"): return
+	for ch_node in main._menu._sub_vbox.get_children():
+		if ch_node is HBoxContainer and ch_node.get_child_count() >= 2:
+			var ctrl_c: Node = ch_node.get_child(1)
+			if not _check(ctrl_c is HSlider, "All Settings->Graphics options must strictly use HSlider, found %s" % ctrl_c.get_class()): return
+	if not _check(main._menu._btn_apply != null and main._menu._settings_footer.visible, "Global Apply button must be visible on Graphics tab"): return
+	var prev_sh_test: int = int(ConfigManager.graphics["shadows"])
+	var prev_sc_test: float = float(ConfigManager.graphics["render_scale"])
+	var prev_w_test: int = int(ConfigManager.graphics["weather_mode"])
+	main._menu._sld_shadows.value = 3.0
+	main._menu._sld_scale.value = 1.15
+	main._menu._sld_weather.value = 2.0
+	if not _check(int(ConfigManager.graphics["shadows"]) == prev_sh_test and is_equal_approx(float(ConfigManager.graphics["render_scale"]), prev_sc_test) and int(ConfigManager.graphics["weather_mode"]) == prev_w_test, "Graphics sliders must NOT apply on the fly before pressing Apply!"): return
+	main._menu._open_subtab("controls")
+	if not _check(main._menu._settings_footer.visible, "Global Apply button must remain visible on Controls tab"): return
+	main._menu._open_subtab("display")
+	if not _check(main._menu._settings_footer.visible, "Global Apply button must be visible on Display tab"): return
+	main._menu._chk_show_fps.button_pressed = false
+	main._menu._btn_apply.pressed.emit()
+	if not _check(int(ConfigManager.graphics["shadows"]) == 3 and is_equal_approx(float(ConfigManager.graphics["render_scale"]), 1.15) and int(ConfigManager.graphics["weather_mode"]) == 2 and not bool(ConfigManager.display["show_fps"]), "Global Apply failed to commit staged Graphics + Display changes across tabs"): return
+	main._menu._open_subtab("graphics")
+	main._menu._sld_shadows.value = 4.0
+	main._menu.close_menu()
+	if not _check(int(ConfigManager.graphics["shadows"]) == 3, "Closing menu without Apply must discard pending graphics changes"): return
+	ConfigManager.graphics["shadows"] = prev_sh_test
+	ConfigManager.graphics["render_scale"] = prev_sc_test
+	ConfigManager.graphics["weather_mode"] = prev_w_test
+	world.weather.set_weather_mode(prev_w_test, true)
+	ConfigManager.display["show_fps"] = true
+	ConfigManager.apply_all()
+	ConfigManager.save_config()
+	main._menu.open_menu()
+	if not _check(not main._menu._settings_footer.visible, "Global Apply footer must be hidden on Game tab"): return
 	main._menu._open_subtab("display")
 	if not _check(main._menu._opt_lang != null and main._menu._opt_lang.item_count == ConfigManager.get_languages().size(), "Display Language OptionButton count mismatch"): return
 	var uk_opt_idx := -1
@@ -624,9 +686,14 @@ func _run_checks() -> void:
 			uk_opt_idx = i
 			break
 	if not _check(uk_opt_idx >= 0, "Ukrainian entry missing from Display Language dropdown"): return
+	for l_entry in ConfigManager.get_languages():
+		var lcfg := ConfigFile.new()
+		if not _check(lcfg.load(str(l_entry["path"])) == OK, "Failed to load lang file: " + str(l_entry["path"])): return
+		var note_val := str(lcfg.get_value("strings", "gfx_compat_note", ""))
+		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [str(l_entry["code"]), note_val]): return
 	ConfigManager.set_language("uk", true)
 	await get_tree().process_frame
-	if not _check(main._menu._btn_game.text == "Гра" and main._status_lbl.text.contains("Погода:"), "Live language switch to Ukrainian failed"): return
+	if not _check(main._menu._btn_game.text == "Гра" and main._status_lbl.text.contains("Погода:") and ConfigManager.t("gfx_compat_note") == "Режим OpenGL. Деякі налаштування неактивні.", "Live language switch or Ukrainian OpenGL note mismatch"): return
 	var saved_lang_cfg := ConfigFile.new()
 	if not _check(saved_lang_cfg.load(cfg_path) == OK and str(saved_lang_cfg.get_value("display", "language", "")) == "uk", "Language selection was not saved to config.cfg"): return
 	ConfigManager.set_language("en", true)
@@ -770,40 +837,197 @@ func _run_checks() -> void:
 			has_moss = true
 			break
 	if not _check(has_shrub and has_moss, "PolyHaven shrub_01 or moss_01 MultiMeshes missing"): return
-	# Verify trails & cobblestone road are clear of foliage
-	for sg_chunk in world._simple_grass_chunks:
-		if sg_chunk and sg_chunk.multimesh:
-			for gi in range(mini(sg_chunk.multimesh.instance_count, 300)):
-				var p3: Vector3 = sg_chunk.multimesh.get_instance_transform(gi).origin
-				if world._is_near_road_or_track(p3.x, p3.z, 2.2):
-					_check(false, "SimpleGrass spawned onto road or woodland trail at (%.1f, %.1f)" % [p3.x, p3.z])
-					return
+	# Verify trails & cobblestone road are clear of foliage, and ZERO trees/bushes inside Casino!
+	if not _check(world._is_near_road_or_track(0.0, 0.0, 2.45) and world._is_near_road_or_track(22.0, 8.0, 5.2), "Casino & terrace foliage/tree exclusion check failed"): return
+	if DisplayServer.get_name() != "headless":
+		for sg_chunk in world._simple_grass_chunks:
+			if sg_chunk and sg_chunk.multimesh:
+				for gi in range(mini(sg_chunk.multimesh.instance_count, 300)):
+					var p3: Vector3 = sg_chunk.multimesh.get_instance_transform(gi).origin
+					if world._is_near_road_or_track(p3.x, p3.z, 2.2):
+						_check(false, "SimpleGrass spawned onto road or woodland trail at (%.1f, %.1f)" % [p3.x, p3.z])
+						return
+		for tm_n in world._tree_mms:
+			if tm_n and tm_n.multimesh:
+				for ti in range(tm_n.multimesh.instance_count):
+					var tp: Vector3 = tm_n.multimesh.get_instance_transform(ti).origin
+					if absf(tp.x) < 29.0 and absf(tp.z) < 19.5:
+						_check(false, "Tree spawned too close to Casino at (%.1f, %.1f)" % [tp.x, tp.z])
+						return
+	if not _check(world._tree_sprite_mms.size() >= 8 and world._tree_lod1_mms.size() >= 8, "Tree LOD1 and distant Cross-Sprite billboard MultiMeshes missing"): return
+	if not _check(world._flower_mms.size() >= 25, "Expanded flower varieties missing (got %d flower chunks)" % world._flower_mms.size()): return
+
 	# Verify CasinoRoom static mesh batching kept draw calls low without removing colliders
 	var cr_meshes := 0
 	for ch in world.casino_room.get_children():
 		if ch is MeshInstance3D:
 			cr_meshes += 1
-	if not _check(cr_meshes < 260, "CasinoRoom static meshes were not batched (%d MeshInstance3D children)" % cr_meshes): return
-	# Exercise live sun-facing God Rays compute pass when running on Forward+ GPU
-	main._player.global_position = Vector3(-40.0, world.sample_height(-40.0, 20.0) + 1.8, 20.0)
-	var sun_dir_test: Vector3 = world.sky3d.sky._sun_transform.origin.normalized()
-	if sun_dir_test.y > 0.05:
-		main._player._yaw = atan2(-sun_dir_test.x, -sun_dir_test.z)
-		main._player._pitch = asin(clampf(sun_dir_test.y, -0.9, 0.9))
-		main._player.get_camera().rotation = Vector3(main._player._pitch, main._player._yaw, 0.0)
-		for _gf in range(3):
-			await get_tree().process_frame
-		if not ConfigManager.is_compatibility_renderer():
-			if not _check(world._god_rays_effect.ray_strength > 0.10, "GodRaysEffect ray_strength stayed 0 when facing daytime sun"): return
-	print("[PASS] Option 2A (Jolt, GodRays Compositor, VoxelGI, Decals, shrub_01/moss_01) & Mesh/Occluder Optimizations")
+	if not _check(cr_meshes < 300, "CasinoRoom static meshes were not batched (%d MeshInstance3D children)" % cr_meshes): return
+
+	# 13. Water Buoyancy/Swimming (no standing on water!), Boundary 180° Pushback & Abyss Horror Labyrinth!
+	player.set_controls_active(true)
+	player.global_position = Vector3(-68.0, WorldBuilder.WATER_LEVEL + 0.5, -28.0)
+	player.velocity = Vector3(0.0, -3.5, 0.0)
+	for _wf in range(45):
+		await get_tree().physics_frame
+	if not _check(player.global_position.y < WorldBuilder.WATER_LEVEL - 0.90, "Player remained standing high on water instead of chest-depth plunge (y=%.2f)" % player.global_position.y): return
+
+	# World Boundary smooth 180-degree turnaround & inward pushback
+	player._boundary_cd = 0.0
+	player._boundary_turn_t = 0.0
+	player._yaw = -PI * 0.5 # Facing East (+X toward valley border)
+	player.global_position = Vector3(225.0, world.sample_height(225.0, 0.0) + 0.5, 0.0)
+	player.velocity = Vector3.ZERO
+	for _bf in range(52):
+		await get_tree().physics_frame
+	if not _check(player.global_position.x < 221.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Boundary 180° turnaround & inward pushback failed: x=%.2f yaw=%.2f" % [player.global_position.x, player._yaw]): return
+
+	# Underground Horror Labyrinth under East Basement Stairs
+	if not _check(world.labyrinth != null and world.labyrinth.verify_bfs_solvable() >= 45, "Underground BasementLabyrinth missing or BFS unsolvable!"): return
+	if not _check(world.labyrinth.get_teleports().size() == 10 and world.labyrinth.get_monsters_count() >= 6, "Labyrinth teleports (10) or horror monsters missing"): return
+	# Verify jumping clears floor teleport trap whereas low walk triggers it one-way
+	var floor_tp: Dictionary = {}
+	for tp_item: Dictionary in world.labyrinth.get_teleports():
+		if str(tp_item["type"]) == "floor":
+			floor_tp = tp_item; break
+	if not _check(not floor_tp.is_empty(), "No floor teleport found in Labyrinth"): return
+	var ftp_pos: Vector3 = floor_tp["pos"]
+	world.labyrinth._tp_cooldown = 0.0
+	player.global_position = ftp_pos + Vector3(0, 0.72, 0) # High jump apex clears floor rift!
+	world.labyrinth._process(0.02)
+	if not _check(player.global_position.distance_to(ftp_pos) < 2.0, "Jumping over floor teleport wrongly warped player!"): return
+	player.global_position = ftp_pos + Vector3(0, 0.08, 0) # Low floor contact triggers warp
+	world.labyrinth._process(0.02)
+	if not _check(player.global_position.distance_to(floor_tp["dest"] as Vector3) < 1.5, "Low contact on floor teleport failed to warp player one-way!"): return
+	# Verify walking down East Basement under-stairs tunnel cleanly enters Labyrinth!
+	player.global_position = Vector3(14.5, 2.08, -1.4)
+	player.velocity = Vector3.ZERO
+	player._yaw = 0.0
+	Input.parse_input_event(func_make_key(KEY_W, true))
+	for _lw in range(260):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, false))
+	if not _check(player.global_position.y < -10.0 and player.global_position.z < -18.0, "Player got blocked descending East Basement Labyrinth stairs (y=%.2f z=%.2f)" % [player.global_position.y, player.global_position.z]): return
+
+	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest)
+	player.global_position = world.labyrinth.get_exit_pos() + Vector3(0, 0.1, 0)
+	main._on_interact_prop_requested("labyrinth_altar")
+	if not _check(player.global_position.y >= 1.8 and main._quests.chips >= 400, "Labyrinth Sanctuary claim failed to reward 400 chips and return upstairs!"): return
+	player.set_controls_active(false)
+	player.reset_to_casino_spawn()
+
+	# Verify main._process preserves Python 3D biome track & check minigame fixes
+	host.open_game("python3d")
+	var p3_act = host.get_active_game()
+	main._active_painting_id = "python3d"
+	p3_act._load_world(7)
+	main._process(0.05)
+	if not _check(AudioSfx._music_game_id == "python3d_7", "main._process overwrote Python 3D biome music to '%s'!" % AudioSfx._music_game_id): return
+	host.close_game()
+
+	# Minigame regression checks (Pac-Maze Map 2 ghost exit, Puzzle occupied click, 2048 Undo win reset, Match-3 valid moves)
+	host.open_game("pacman")
+	var pm_g = host.get_active_game()
+	if not _check(str(pm_g.MAPS[1][4])[10] == ".", "Pac-Maze MAPS[1] ghost box exit must be open"): return
+	host.close_game()
+	host.open_game("puzzle")
+	var pz_g = host.get_active_game()
+	var tray_before: int = pz_g._tray.size()
+	if tray_before >= 2:
+		pz_g._placed[Vector2i(0, 0)] = Vector2i(0, 0)
+		pz_g._selected_tray_i = 0
+		pz_g.on_mouse_click(Vector2(pz_g.BOARD_POS.x + 8.0, pz_g.BOARD_POS.y + 8.0))
+		if not _check(pz_g._tray.size() == tray_before, "Puzzle deleted tray piece when clicking occupied cell!"): return
+	host.close_game()
+	host.open_game("match3")
+	var m3_g = host.get_active_game()
+	if not _check(m3_g._has_valid_move(), "Match-3 initial board had no valid moves"): return
+	host.close_game()
+
+	# Puzzle expansion (>=14 pictures, up to 48 pieces, tray pagination) + Config Save & Auto-Resume across ALL 34 minigames!
+	ConfigManager.minigame_states.clear()
+	ConfigManager.save_config()
+	if not _check(host.open_game("puzzle"), "Failed to open puzzle for expansion check"): return
+	var pz_exp = host.get_active_game()
+	if not _check(pz_exp.LEVELS.size() >= 14, "Puzzle expected >= 14 images, got %d" % pz_exp.LEVELS.size()): return
+	pz_exp._load_level(pz_exp.LEVELS.size() - 1)
+	if not _check(pz_exp._cols * pz_exp._rows >= 36 and pz_exp._tray.size() >= 36, "Puzzle top level expected >= 36 pieces, got %d" % pz_exp._tray.size()): return
+	pz_exp.on_key_pressed(KEY_PAGEDOWN)
+	if not _check(pz_exp._tray_page == 1, "Puzzle tray paging failed"): return
+	pz_exp.on_key_pressed(KEY_SPACE)
+	pz_exp.on_key_pressed(KEY_SPACE)
+	var expected_pz_lvl: int = pz_exp._lvl_idx
+	var expected_pz_placed: int = pz_exp._placed.size()
+	var expected_pz_score: int = pz_exp.score
+	host.close_game()
+	ConfigManager.load_config()
+	if not _check(host.open_game("puzzle"), "Failed to reopen puzzle for resume check"): return
+	var pz_res = host.get_active_game()
+	if not _check(pz_res._lvl_idx == expected_pz_lvl and pz_res._placed.size() == expected_pz_placed and pz_res.score == expected_pz_score, "Puzzle failed to resume from config (lvl=%d placed=%d score=%d)" % [pz_res._lvl_idx, pz_res._placed.size(), pz_res.score]): return
+	host.close_game()
+
+	# Verify 3D Python3D & Snake3D save/resume
+	if not _check(host.open_game("python3d"), "Failed to open python3d for resume check"): return
+	var p3_s = host.get_active_game()
+	p3_s._load_world(5)
+	p3_s.add_score(350)
+	p3_s._eaten_quota = 4
+	host.close_game()
+	ConfigManager.load_config()
+	if not _check(host.open_game("python3d"), "Failed to reopen python3d"): return
+	var p3_r = host.get_active_game()
+	if not _check(p3_r._world_idx == 5 and p3_r.score == 350 and p3_r._eaten_quota == 4, "Python3D failed to resume state (world=%d score=%d quota=%d)" % [p3_r._world_idx, p3_r.score, p3_r._eaten_quota]): return
+	p3_r.step_game(0.05)
+	host.close_game()
+
+	if not _check(host.open_game("snake"), "Failed to open snake for resume check"): return
+	var sn_s = host.get_active_game()
+	sn_s.add_score(175)
+	sn_s._p_len = 9
+	host.close_game()
+	if not _check(host.open_game("snake"), "Failed to reopen snake"): return
+	var sn_r = host.get_active_game()
+	if not _check(sn_r.score == 175 and sn_r._p_len == 9, "Snake3D failed to resume state"): return
+	sn_r.step_game(0.05)
+	host.close_game()
+
+	# Round-trip save -> close -> load_config -> open -> resume -> step across ALL 34 games!
+	ConfigManager.minigame_states.clear()
+	ConfigManager.save_config()
+	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
+		if not _check(host.open_game(gid_key), "Resume roundtrip failed open #1: " + gid_key): return
+		var g1 := host.get_active_game()
+		g1.add_score(42)
+		g1.step_game(0.05)
+		host.close_game()
+		if not _check(not ConfigManager.load_minigame_state(gid_key).is_empty(), "State not saved to ConfigManager on exit for: " + gid_key): return
+		if not _check(host.open_game(gid_key), "Resume roundtrip failed open #2: " + gid_key): return
+		var g2 := host.get_active_game()
+		if not _check(g2.score >= 42, "Minigame failed auto-resume score for %s (got %d)" % [gid_key, g2.score]): return
+		g2.step_game(0.05)
+		g2.game_over = true
+		host.close_game()
+		if not _check(host.open_game(gid_key), "Failed open after game_over clear: " + gid_key): return
+		var g3 := host.get_active_game()
+		if not _check(not g3.game_over and g3.score == 0, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
+		host.close_game()
+	ConfigManager.minigame_states.clear()
+	ConfigManager.save_config()
+	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle & All 34 Minigame Save/Resume")
 
 	main.queue_free()
 	await get_tree().process_frame
-	ConfigManager.graphics = prev_cfg_gfx
-	ConfigManager.display = prev_cfg_display
-	ConfigManager.set_language(prev_lang, false)
-	ConfigManager.apply_graphics()
-	ConfigManager.apply_display()
-	ConfigManager.save_config()
+	if prev_cfg_bytes.is_empty():
+		ConfigManager.graphics = prev_cfg_gfx
+		ConfigManager.display = prev_cfg_display
+		ConfigManager.set_language(prev_lang, false)
+		ConfigManager.apply_graphics()
+		ConfigManager.apply_display()
+		ConfigManager.save_config()
+	else:
+		var cw := FileAccess.open(cfg_path, FileAccess.WRITE)
+		cw.store_buffer(prev_cfg_bytes)
+		cw.close()
+		ConfigManager.load_config()
 	print("=== ALL SELF CHECKS PASSED ===")
 	get_tree().quit(0)

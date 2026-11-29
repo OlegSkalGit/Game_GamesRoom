@@ -108,14 +108,17 @@ static func _right2(yaw: float) -> Vector2:
 
 func _build_3d() -> void:
 	_sv = SubViewport.new()
+	var r_scale := clampf(float(ConfigManager.graphics.get("render_scale", 0.75)), 0.50, 1.35)
+	var aa_tier := int(ConfigManager.graphics.get("antialiasing", 1))
 	if DisplayServer.get_name() == "headless":
 		_sv.size = Vector2i(640, 400)
 	else:
 		var win_sz := DisplayServer.window_get_size()
-		var target_h := clampi(int(float(maxi(win_sz.y, 1080)) * 0.88), 1200, 1600)
+		var base_h := clampi(win_sz.y, 640, 1080)
+		var target_h := clampi(int(round(float(base_h) * 0.75 * r_scale)), 420, 960)
 		_sv.size = Vector2i(int(round(float(target_h) * 1.6)), target_h)
 	_sv.own_world_3d = true
-	_sv.msaa_3d = Viewport.MSAA_4X
+	_sv.msaa_3d = Viewport.MSAA_4X if (DisplayServer.get_name() == "headless" or aa_tier >= 3) else (Viewport.MSAA_2X if aa_tier >= 1 else Viewport.MSAA_DISABLED)
 	_sv.use_taa = false
 	_sv.use_debanding = true
 	_sv.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
@@ -255,7 +258,152 @@ func _load_world(idx: int) -> void:
 	_cam_yaw = _p_angle
 	_snap_camera()
 	_notify("СВІТ %d/18: %s" % [_world_idx + 1, str(spec["name"]).to_upper()])
-	status_changed.emit("Світ %d/18: %s | Мета: 0/%d" % [_world_idx + 1, spec["name"], _target_quota])
+	var world_spec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
+	status_changed.emit("Світ %d/18: %s | Мета: %d/%d" % [_world_idx + 1, world_spec["name"], _eaten_quota, _target_quota])
+
+
+func export_state() -> Dictionary:
+	if game_over:
+		return {"_progress_only": true, "_best_score": maxi(_best_score, score)}
+	var es: Array = []
+	for e in _enemies:
+		var enodes: Array = e.get("nodes", [])
+		es.append({
+			"pos": e["pos"], "last_pos": e["last_pos"], "yaw": float(e["yaw"]),
+			"turn": float(e["turn"]), "bank": float(e["bank"]), "total_dist": float(e["total_dist"]),
+			"trail": (e["trail"] as Array).duplicate(true), "seg_cnt": enodes.size(),
+			"wander_t": float(e["wander_t"]), "wander_turn": float(e["wander_turn"]),
+			"t_turbo": float(e["t_turbo"]), "t_slow": float(e["t_slow"])
+		})
+	var fs: Array = []
+	for f in _foods:
+		fs.append({
+			"pos": f["pos"], "kind": str(f["kind"]), "name": str(f["name"]),
+			"pts": int(f["pts"]), "grow": int(f["grow"]), "quota": int(f["quota"]),
+			"col": f["col"], "is_pw": bool(f.get("is_pw", false)),
+			"life": float(f.get("life", -1.0)), "phase": float(f.get("phase", 0.0))
+		})
+	return {
+		"score": score, "_world_idx": _world_idx, "_lives": _lives,
+		"_best_score": _best_score, "_eaten_quota": _eaten_quota,
+		"_cam_mode": _cam_mode, "_zoom": _zoom, "_cam_yaw": _cam_yaw, "_elapsed": _elapsed,
+		"_p_pos": _p_pos, "_p_angle": _p_angle, "_p_turn": _p_turn, "_p_bank": _p_bank,
+		"_p_boost_energy": _p_boost_energy, "_p_total_dist": _p_total_dist, "_p_last_pos": _p_last_pos,
+		"_p_seg_cnt": _p_nodes.size(), "_p_trail": _p_trail.duplicate(true),
+		"_t_shield": _t_shield, "_t_magnet": _t_magnet, "_t_turbo": _t_turbo,
+		"_t_slow": _t_slow, "_t_immune": _t_immune, "_t_golden": _t_golden, "_t_powerup": _t_powerup,
+		"_enemies": es, "_foods": fs
+	}
+
+
+func import_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	if bool(data.get("_progress_only", false)):
+		_best_score = maxi(_best_score, int(data.get("_best_score", 0)))
+		if is_instance_valid(_hud):
+			_hud.queue_redraw()
+		return
+	if _world3d == null:
+		return
+	_load_world(int(data.get("_world_idx", 0)))
+	for e in _enemies:
+		var eh: Node3D = e.get("head")
+		if is_instance_valid(eh): eh.queue_free()
+		for n: Node3D in e["nodes"]:
+			if is_instance_valid(n): n.queue_free()
+	_enemies.clear()
+	for f in _foods:
+		var fn: Node3D = f.get("node")
+		if is_instance_valid(fn): fn.queue_free()
+	_foods.clear()
+	for n: Node3D in _p_nodes:
+		if is_instance_valid(n): n.queue_free()
+	_p_nodes.clear()
+
+	score = int(data.get("score", 0))
+	game_over = false
+	_lives = clampi(int(data.get("_lives", 3)), 1, MAX_LIVES)
+	_best_score = maxi(_best_score, int(data.get("_best_score", 0)))
+	_eaten_quota = int(data.get("_eaten_quota", 0))
+	_cam_mode = int(data.get("_cam_mode", 0))
+	_zoom = float(data.get("_zoom", 1.25))
+	_cam_yaw = float(data.get("_cam_yaw", 0.0))
+	_elapsed = float(data.get("_elapsed", 0.0))
+	_p_pos = data.get("_p_pos", Vector2.ZERO)
+	_p_angle = float(data.get("_p_angle", 0.0))
+	_p_turn = float(data.get("_p_turn", 0.0))
+	_p_bank = float(data.get("_p_bank", 0.0))
+	_p_boost_energy = float(data.get("_p_boost_energy", 100.0))
+	_p_total_dist = float(data.get("_p_total_dist", 0.0))
+	_p_last_pos = data.get("_p_last_pos", _p_pos)
+	_t_shield = float(data.get("_t_shield", 0.0))
+	_t_magnet = float(data.get("_t_magnet", 0.0))
+	_t_turbo = float(data.get("_t_turbo", 0.0))
+	_t_slow = float(data.get("_t_slow", 0.0))
+	_t_immune = float(data.get("_t_immune", 0.5))
+	_t_golden = float(data.get("_t_golden", 12.0))
+	_t_powerup = float(data.get("_t_powerup", 9.0))
+	var pt: Variant = data.get("_p_trail", [])
+	if pt is Array:
+		_p_trail.assign((pt as Array).duplicate(true))
+	var seg_cnt := maxi(3, int(data.get("_p_seg_cnt", 6)))
+	for _i in range(seg_cnt):
+		_add_player_seg()
+	_rescale_segments(_p_nodes, true)
+	_update_segments(_p_nodes, _p_trail, _p_total_dist)
+	if is_instance_valid(_p_head_node):
+		_p_head_node.position = Vector3(_p_pos.x, 0.45, _p_pos.y)
+		_p_head_node.rotation = Vector3(0.0, -_p_angle, _p_bank)
+
+	for se in (data.get("_enemies", []) as Array):
+		if not (se is Dictionary):
+			continue
+		var sd := se as Dictionary
+		var epos: Vector2 = sd.get("pos", Vector2.ZERO)
+		var eyaw := float(sd.get("yaw", 0.0))
+		var etot := float(sd.get("total_dist", 0.0))
+		var e_head := _build_snake_head(false)
+		e_head.position = Vector3(epos.x, 0.45, epos.y)
+		e_head.rotation.y = -eyaw
+		_world3d.add_child(e_head)
+		var tr: Array[Dictionary] = []
+		if sd.get("trail") is Array:
+			tr.assign((sd["trail"] as Array).duplicate(true))
+		var enodes: Array[Node3D] = []
+		var ecnt := maxi(3, int(sd.get("seg_cnt", 6)))
+		for si in range(ecnt):
+			var eseg := _build_snake_seg(si, false)
+			_world3d.add_child(eseg)
+			enodes.append(eseg)
+		_rescale_segments(enodes, false)
+		_update_segments(enodes, tr, etot)
+		_enemies.append({
+			"pos": epos, "last_pos": sd.get("last_pos", epos), "yaw": eyaw,
+			"turn": float(sd.get("turn", 0.0)), "bank": float(sd.get("bank", 0.0)),
+			"total_dist": etot, "trail": tr, "head": e_head, "nodes": enodes,
+			"wander_t": float(sd.get("wander_t", 0.0)), "wander_turn": float(sd.get("wander_turn", 0.0)),
+			"t_turbo": float(sd.get("t_turbo", 0.0)), "t_slow": float(sd.get("t_slow", 0.0))
+		})
+
+	for sf in (data.get("_foods", []) as Array):
+		if not (sf is Dictionary):
+			continue
+		var fd := (sf as Dictionary).duplicate(true)
+		var fp: Vector2 = fd.get("pos", Vector2.ZERO)
+		var is_pw := bool(fd.get("is_pw", false))
+		var node := _make_collectible_node(str(fd.get("kind", "apple")), fd.get("col", Color.RED))
+		node.position = Vector3(fp.x, 0.65 if is_pw else 0.55, fp.y)
+		_world3d.add_child(node)
+		fd["node"] = node
+		_foods.append(fd)
+
+	_snap_camera()
+	var wspec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
+	status_changed.emit("Світ %d/18: %s | Мета: %d/%d" % [_world_idx + 1, wspec["name"], _eaten_quota, _target_quota])
+	score_changed.emit(score)
+	if is_instance_valid(_hud):
+		_hud.queue_redraw()
 
 
 func _respawn_player_pose() -> void:
@@ -657,6 +805,8 @@ func handle_input_event(event: InputEvent) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if game_over:
+		return
 	if BTN_PREV_WORLD.has_point(pos):
 		AudioSfx.play_ui_click()
 		_load_world((_world_idx - 1 + Arenas.WORLD_SPECS.size()) % Arenas.WORLD_SPECS.size())
@@ -666,6 +816,8 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if game_over:
+		return
 	match phys_key:
 		KEY_C:
 			_cam_mode = (_cam_mode + 1) % 3
@@ -854,7 +1006,8 @@ func _step_foods_and_bursts(dt: float) -> void:
 		for k in range(bnodes.size()):
 			bvels[k].y -= 14.0 * dt
 			(bnodes[k] as Node3D).position += (bvels[k] as Vector3) * dt
-			(bnodes[k] as Node3D).scale *= maxf(0.0, 1.0 - dt * 4.2)
+			var sc_b := maxf(0.05, 1.0 - float(b["t"]) / 0.42)
+			(bnodes[k] as Node3D).scale = Vector3(sc_b, sc_b, sc_b)
 
 
 func _collect_item(f: Dictionary, fi: int, by_player: bool, enemy: Dictionary = {}) -> void:
@@ -1082,7 +1235,7 @@ func _update_camera(dt: float) -> void:
 
 
 func _draw_hud() -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	var spec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
 	_hud.draw_rect(Rect2(0, 0, 640, 42), Color(0.04, 0.06, 0.10, 0.84))
 	draw_ui_btn(_hud, BTN_PREV_WORLD, "◀")
@@ -1128,4 +1281,6 @@ func _draw_hud() -> void:
 	_hud.draw_string(f, Vector2(220, 377), "ТУРБО [SPACE / SHIFT]", HORIZONTAL_ALIGNMENT_CENTER, 200, 10, Color(0.76, 0.94, 1.0))
 
 	if game_over:
-		draw_game_over_banner("ФІНІШ! Рахунок: %d — [R] Заново" % score)
+		_hud.draw_rect(Rect2(120, 150, 400, 96), Color(0.05, 0.06, 0.08, 0.90))
+		_hud.draw_rect(Rect2(120, 150, 400, 96), Color(0.95, 0.78, 0.25), false, 2.5)
+		_hud.draw_string(f, Vector2(130, 204), "ФІНІШ! Рахунок: %d — [R] Заново" % score, HORIZONTAL_ALIGNMENT_CENTER, 380, 18, Color(1.0, 0.92, 0.48))

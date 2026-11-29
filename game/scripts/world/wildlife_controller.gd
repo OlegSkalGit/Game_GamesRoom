@@ -12,6 +12,7 @@ var _flying_birds: Array[Dictionary] = []
 var _bird_sound_t: float = 2.4
 var _duck_sound_t: float = 4.5
 var _rustle_cd: float = 0.0
+var _frame_tick: int = 0
 
 
 func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
@@ -24,6 +25,41 @@ func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
 	_spawn_waterbirds()
 	_spawn_fish()
 	_spawn_flying_birds()
+	apply_graphics_lod()
+	if not ConfigManager.graphics_changed.is_connected(apply_graphics_lod):
+		ConfigManager.graphics_changed.connect(apply_graphics_lod)
+
+
+func apply_graphics_lod() -> void:
+	var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
+	var lod_detail := clampf(float(ConfigManager.graphics.get("lod_detail", 0.55)), 0.25, 1.50)
+	var shadows_on := int(ConfigManager.graphics.get("shadows", 1)) >= 2
+	var ground_range := 95.0 * dist_scale
+	var bird_range := 125.0 * dist_scale
+	var fish_range := 28.0 * dist_scale
+	_set_group_lod(_ground_animals, ground_range, shadows_on and lod_detail >= 0.55)
+	_set_group_lod(_water_birds, ground_range * 0.85, shadows_on and lod_detail >= 0.70)
+	_set_group_lod(_flying_birds, bird_range, false)
+	_set_group_lod(_fish, fish_range, false)
+
+
+func _set_group_lod(arr: Array[Dictionary], vis_end: float, cast_shadow: bool) -> void:
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for entry in arr:
+		var root: Node3D = entry.get("node") as Node3D
+		if root == null or not is_instance_valid(root):
+			continue
+		var stack: Array[Node] = [root]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			if n is GeometryInstance3D:
+				var gi := n as GeometryInstance3D
+				gi.visibility_range_end = vis_end
+				gi.visibility_range_end_margin = 6.0
+				gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+				gi.cast_shadow = mode
+			for c in n.get_children():
+				stack.append(c)
 
 
 func _find_dry_spot(rng: RandomNumberGenerator, min_r: float, max_r: float) -> Vector3:
@@ -356,7 +392,13 @@ func _spawn_flying_birds() -> void:
 
 
 func _process(delta: float) -> void:
+	if _player and _player.global_position.y < -6.0:
+		return
+	_frame_tick = (_frame_tick + 1) % 60
 	var t := Time.get_ticks_msec() * 0.001
+	var p_pos := _player.global_position if _player else Vector3.ZERO
+	var lod_detail := clampf(float(ConfigManager.graphics.get("lod_detail", 0.55)), 0.25, 1.50)
+	var anim_cutoff_sq := pow(lerpf(30.0, 88.0, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0)), 2.0)
 
 	for a in _ground_animals:
 		var node: Node3D = a["node"]
@@ -364,11 +406,16 @@ func _process(delta: float) -> void:
 		var dir: Vector3 = a["dir"]
 		var speed: float = float(a["speed"])
 
+		var d_sq := node.global_position.distance_squared_to(p_pos) if _player else 0.0
+		var near_anim := d_sq <= anim_cutoff_sq
+		if ap:
+			ap.active = near_anim
+
 		var fleeing := false
-		if _player:
-			var to_me := node.global_position - _player.global_position
+		if _player and d_sq < 110.25:
+			var to_me := node.global_position - p_pos
 			to_me.y = 0.0
-			var d := to_me.length()
+			var d := sqrt(to_me.length_squared())
 			if d < 10.5 and d > 0.1:
 				fleeing = true
 				if float(a["pause_t"]) > 0.0 and _rustle_cd <= 0.0:
@@ -381,11 +428,12 @@ func _process(delta: float) -> void:
 		var pause_t := float(a["pause_t"])
 		if pause_t > 0.0 and float(a.get("max_pause", 0.0)) > 0.0:
 			a["pause_t"] = pause_t - delta
-			var idle_anim := str(a["idle_anim"])
-			_play_loop_anim(ap, idle_anim, 1.0)
+			if near_anim:
+				_play_loop_anim(ap, str(a["idle_anim"]), 1.0)
 			continue
 
-		_play_loop_anim(ap, str(a["run_anim"] if fleeing else a["walk_anim"]), 1.25 if fleeing else 0.72 if str(a["walk_anim"]) == "horse_A_" else 1.05)
+		if near_anim:
+			_play_loop_anim(ap, str(a["run_anim"] if fleeing else a["walk_anim"]), 1.25 if fleeing else 0.72 if str(a["walk_anim"]) == "horse_A_" else 1.05)
 
 		var next_pos := node.position + dir * speed * delta
 		var next_h := float(_height_fn.call(next_pos.x, next_pos.z))
@@ -431,8 +479,14 @@ func _process(delta: float) -> void:
 		if look_dir.length_squared() > 0.00001:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(look_dir.x, look_dir.z), delta * 4.0)
 
-	for fk in _fish:
+	for fi in range(_fish.size()):
+		var fk: Dictionary = _fish[fi]
 		var node: Node3D = fk["node"]
+		var fish_d_sq := node.global_position.distance_squared_to(p_pos) if _player else 0.0
+		if fish_d_sq > 1024.0:
+			node.visible = false
+			continue
+		node.visible = true
 		var tail: Node3D = fk["tail"]
 		var yaw := float(fk["yaw"])
 		var spd := float(fk["speed"])
@@ -440,7 +494,7 @@ func _process(delta: float) -> void:
 		if float(fk["turn_t"]) <= 0.0:
 			fk["turn_t"] = randf_range(1.2, 3.2)
 			fk["turn_bias"] = randf_range(-0.65, 0.65)
-		if _player and node.global_position.distance_to(_player.global_position) < 6.0:
+		if _player and fish_d_sq < 36.0:
 			spd *= 1.65
 		var nx := node.position.x + sin(yaw) * spd * delta
 		var nz := node.position.z + cos(yaw) * spd * delta
@@ -457,7 +511,7 @@ func _process(delta: float) -> void:
 		var fy := clampf(_water_level - float(fk["depth"]) + sin(t * 1.9 + float(fk["phase"])) * 0.06, th + 0.16, _water_level - 0.22)
 		node.position = Vector3(nx, fy, nz)
 		node.rotation.y = yaw
-		if tail:
+		if tail and fish_d_sq < 256.0:
 			tail.rotation.y = sin(t * spd * 8.5 + float(fk["phase"])) * 0.45
 
 	for fb in _flying_birds:
@@ -470,7 +524,7 @@ func _process(delta: float) -> void:
 		var next_p := Vector3(c.x + cos(ang) * r, c.y + bob, c.z + sin(ang) * r)
 		var vel := next_p - node.position
 		node.position = next_p
-		if vel.length_squared() > 0.0001:
+		if vel.length_squared() > 0.0001 and node.global_position.distance_squared_to(p_pos) < 8100.0:
 			node.look_at(next_p + vel.normalized(), Vector3.UP)
 			node.rotate_object_local(Vector3.UP, PI)
 
@@ -492,7 +546,7 @@ func _process_wildlife_audio(delta: float) -> void:
 		return
 	_rustle_cd = maxf(0.0, _rustle_cd - delta)
 	var p := _player.global_position
-	var indoors := absf(p.x) < 8.5 and absf(p.z) < 8.5
+	var indoors := (absf(p.x) < 20.5 and absf(p.z) < 9.5 and p.y < 18.6) or p.y < -6.0
 
 	_bird_sound_t -= delta
 	if _bird_sound_t <= 0.0:

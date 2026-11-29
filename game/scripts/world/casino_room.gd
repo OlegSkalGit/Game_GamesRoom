@@ -87,6 +87,8 @@ var _casino_probe: ReflectionProbe
 var _casino_voxel_gi: VoxelGI
 var _occluders: Array[OccluderInstance3D] = []
 var _preview_drawer_nodes: Array[Dictionary] = []
+var _painting_lamps: Array[OmniLight3D] = []
+var _interior_lights_visible: bool = true
 var _searchlights: Array[Dictionary] = []
 var _searchlights_active: bool = false
 var _preview_time: float = 0.0
@@ -558,6 +560,84 @@ func _add_stair_ramp_collider(node_name: String, x_pos: float, width: float, p_a
 	add_child(br_sb)
 
 
+func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Material) -> void:
+	# Carved underground stone stairwell directly underneath East Wing stairs (X:12.5..16.5, Z:-2.2 -> -27.0)
+	var damp_stone := _mat(Color(0.14, 0.13, 0.14), 0.90, 0.06)
+	var iron_mat := _mat(Color(0.18, 0.14, 0.13), 0.55, 0.72)
+
+	# Rusted iron catacomb gateway & skull warning plaque at Z = -2.2 (local Y = -4.0)
+	for rx: float in [12.55, 16.45]:
+		_add_box_body(self, Vector3(0.24, 3.1, 0.24), Vector3(rx, -2.45, -2.2), iron_mat, true)
+		_add_box_body(self, Vector3(0.10, 0.92, 5.2), Vector3(rx, -3.54, -4.8), bronze_mat, true)
+	_add_box_body(self, Vector3(4.2, 0.26, 0.30), Vector3(14.5, -0.92, -2.2), iron_mat, false)
+
+	var sign_lbl := Label3D.new()
+	_reg_sign(sign_lbl, "lab_sign_entrance")
+	sign_lbl.position = Vector3(14.5, -1.25, -2.0)
+	sign_lbl.pixel_size = 0.0040
+	sign_lbl.font_size = 32
+	sign_lbl.modulate = Color(0.98, 0.36, 0.28)
+	add_child(sign_lbl)
+
+	var arch_l := OmniLight3D.new()
+	arch_l.position = Vector3(14.5, -1.4, -1.8)
+	arch_l.light_color = Color(0.98, 0.28, 0.18)
+	arch_l.light_energy = 1.65
+	arch_l.omni_range = 8.5
+	arch_l.shadow_enabled = false
+	add_child(arch_l)
+
+	# 32 wet granite steps from local (Y=-4.0, Z=-2.2) down to (Y=-20.05, Z=-24.2) + flat entry landing
+	var step_count := 32
+	var run_z := 22.0 / float(step_count)
+	var drop_y := 16.05 / float(step_count)
+	for i in range(step_count):
+		var sy := -4.0 - (float(i) + 0.5) * drop_y
+		var sz := -2.2 - (float(i) + 0.5) * run_z
+		_add_box_body(self, Vector3(3.8, drop_y + 0.22, run_z + 0.08), Vector3(14.5, sy - 0.10, sz), damp_stone, false)
+
+	_add_box_body(self, Vector3(4.0, 0.40, 4.0), Vector3(14.5, -20.25, -26.0), damp_stone, true)
+	_add_stair_ramp_collider("LabEntranceRamp", 14.5, 3.8, Vector2(-2.22, -4.00), Vector2(-24.20, -20.05))
+
+	# Enclosing sloped stone tunnel walls & vault roof starting cleanly below basement floor (Y<-4.0)
+	_add_box_body(self, Vector3(0.32, 16.8, 25.0), Vector3(12.44, -12.42, -14.6), damp_stone, true)
+	_add_box_body(self, Vector3(0.32, 16.8, 25.0), Vector3(16.56, -12.42, -14.6), damp_stone, true)
+	var roof_p0 := Vector2(-7.4, -4.36)
+	var roof_p1 := Vector2(-25.2, -15.70)
+	var r_dz := roof_p1.x - roof_p0.x
+	var r_dy := roof_p0.y - roof_p1.y
+	var r_len := sqrt(r_dz * r_dz + r_dy * r_dy)
+	var r_rot_x := -atan2(r_dy, -r_dz)
+	var r_normal := Vector3(0.0, cos(r_rot_x), sin(r_rot_x))
+	var r_mid := Vector3(14.5, (roof_p0.y + roof_p1.y) * 0.5, (roof_p0.x + roof_p1.x) * 0.5) + r_normal * 0.18
+	var roof_node := StaticBody3D.new()
+	roof_node.name = "LabTunnelRoof"
+	roof_node.position = r_mid
+	roof_node.rotation.x = r_rot_x
+	var roof_cs := CollisionShape3D.new()
+	var roof_box := BoxShape3D.new()
+	roof_box.size = Vector3(4.4, 0.36, r_len)
+	roof_cs.shape = roof_box
+	roof_node.add_child(roof_cs)
+	var roof_mi := MeshInstance3D.new()
+	var roof_bm := BoxMesh.new()
+	roof_bm.size = Vector3(4.4, 0.36, r_len)
+	roof_mi.mesh = roof_bm
+	roof_mi.material_override = damp_stone
+	roof_node.add_child(roof_mi)
+	add_child(roof_node)
+
+	# 2 dim sconce lights halfway down the dark tunnel
+	for s_i in [10, 22]:
+		var sl := OmniLight3D.new()
+		sl.position = Vector3(14.5, -4.0 - float(s_i) * drop_y + 2.3, -2.2 - float(s_i) * run_z)
+		sl.light_color = Color(0.95, 0.45, 0.22)
+		sl.light_energy = 1.2
+		sl.omni_range = 9.0
+		sl.shadow_enabled = false
+		add_child(sl)
+
+
 func _build_basement_vault() -> void:
 	# Expanded 4-Room Underground Complex (Y = -4.0 .. -0.35, X: -19.5 .. +19.0, Z: -8.5 .. +8.5):
 	# 1) East Card Club (X:+5.2..+19.0)  2) Central Exhibition Hall with Tripods (X:-6.8..+5.2)
@@ -578,8 +658,11 @@ func _build_basement_vault() -> void:
 	var leather_mat := _pbr_mat("fabric_leather_02", Color(0.28, 0.12, 0.10), Vector3(4.0, 2.0, 1.0), 0.52)
 	var runner_mat := _textile_mat(null, Color(0.30, 0.04, 0.06), Vector3(4.0, 4.0, 1.0), 0.92)
 
-	# Full Continuous Basement Floor & Non-Overlapping Ceiling (cutout strictly for East Wing stairwell!)
-	_add_box_body(self, Vector3(39.2, 0.4, 17.6), Vector3(-0.25, -4.2, 0.0), stone_floor, true)
+	# Full Continuous Basement Floor & Non-Overlapping Ceiling (cutout strictly for East Wing stairwell + Under-Stairs Labyrinth Shaft!)
+	_add_box_body(self, Vector3(32.35, 0.4, 17.6), Vector3(-3.675, -4.2, 0.0), stone_floor, true)
+	_add_box_body(self, Vector3(2.85, 0.4, 17.6), Vector3(17.925, -4.2, 0.0), stone_floor, true)
+	_add_box_body(self, Vector3(4.0, 0.4, 1.4), Vector3(14.5, -4.2, -8.1), stone_floor, true)
+	_add_box_body(self, Vector3(4.0, 0.4, 11.0), Vector3(14.5, -4.2, 3.3), stone_floor, true)
 	_add_box_body(self, Vector3(12.0, 0.02, 16.8), Vector3(-0.8, -3.99, 0.0), gallery_floor, false)
 	_add_box_body(self, Vector3(12.4, 0.02, 8.2), Vector3(-13.1, -3.99, 4.2), vault_floor, false)
 	_add_box_body(self, Vector3(31.2, 0.30, 17.4), Vector3(-4.0, -0.25, 0.0), dark_walnut, true)
@@ -590,6 +673,7 @@ func _build_basement_vault() -> void:
 	_add_occluder(Vector3(7.4, 0.22, 6.3), Vector3(15.4, -0.25, -5.45))
 	_add_occluder(Vector3(7.4, 0.22, 2.1), Vector3(15.4, -0.25, 7.55))
 	_add_occluder(Vector3(1.6, 0.22, 8.4), Vector3(18.3, -0.25, 2.1))
+	_build_labyrinth_stair_entrance(bronze_mat, stone_floor)
 
 	# Outer Underground Perimeter Walls
 	_add_box_body(self, Vector3(39.2, 3.8, 0.4), Vector3(-0.25, -2.1, -8.5), plaster_dark, true)
@@ -1336,15 +1420,15 @@ func _build_all_paintings() -> void:
 		_add_box_body(p_node, Vector3(0.95, 0.045, 0.06), Vector3(0, frame_h * 0.5 + 0.18, 0.24), bronze_mat, false)
 
 		var vp := SubViewport.new()
-		vp.size = Vector2i(256, 160)
+		vp.size = Vector2i(192, 120)
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		vp.transparent_bg = false
 		p_node.add_child(vp)
 
 		var drawer := PaintingCanvasDrawer.new()
 		drawer.game_id = str(spec["id"])
-		drawer.custom_minimum_size = Vector2(256, 160)
-		drawer.size = Vector2(256, 160)
+		drawer.custom_minimum_size = Vector2(192, 120)
+		drawer.size = Vector2(192, 120)
 		vp.add_child(drawer)
 
 		var canvas_mat := ShaderMaterial.new()
@@ -1382,6 +1466,7 @@ func _build_all_paintings() -> void:
 		lamp.distance_fade_begin = 11.0
 		lamp.distance_fade_length = 4.0
 		p_node.add_child(lamp)
+		_painting_lamps.append(lamp)
 
 		var area := StaticBody3D.new()
 		area.collision_layer = 2
@@ -1424,7 +1509,7 @@ func _build_all_paintings() -> void:
 			"viewport": vp,
 			"plaque_lbl": lbl3d
 		})
-		_preview_drawer_nodes.append({"drawer": drawer, "vp": vp})
+		_preview_drawer_nodes.append({"drawer": drawer, "vp": vp, "y": float(spec["pos"].y)})
 
 
 func _build_roof_searchlights() -> void:
@@ -1540,7 +1625,7 @@ func _build_interior_reflection_probe() -> void:
 func _is_dynamic_subtree(node: Node) -> bool:
 	if not (node is Node3D):
 		return false
-	return node == _roulette_wheel or node == _roulette_ball or node == _roulette_chips_root or _slot_levers.has(node) or node.name.begins_with("Searchlight")
+	return node == _roulette_wheel or node == _roulette_ball or node == _roulette_chips_root or _slot_levers.has(node) or node.name.begins_with("RoofSearchlight")
 
 
 func _collect_batch_candidates(node: Node, out: Array[MeshInstance3D]) -> void:
@@ -1651,8 +1736,8 @@ func _build_interior_gi_and_decals() -> void:
 
 
 func _apply_lighting_quality() -> void:
-	var shadow_tier := int(ConfigManager.graphics.get("shadows", 3))
-	var preset_idx := int(ConfigManager.graphics.get("preset", 3))
+	var shadow_tier := int(ConfigManager.graphics.get("shadows", 1))
+	var gi_tier := int(ConfigManager.graphics.get("gi_quality", 0))
 	var enable_arch_shadows := (shadow_tier >= 2)
 	for l: OmniLight3D in _arch_shadow_lights:
 		if is_instance_valid(l):
@@ -1660,7 +1745,7 @@ func _apply_lighting_quality() -> void:
 	if is_instance_valid(_casino_probe):
 		_casino_probe.enable_shadows = enable_arch_shadows
 	if is_instance_valid(_casino_voxel_gi):
-		_casino_voxel_gi.visible = (not ConfigManager.is_compatibility_renderer()) and (preset_idx >= 2)
+		_casino_voxel_gi.visible = (not ConfigManager.is_compatibility_renderer()) and (gi_tier >= 1)
 
 
 func set_highlighted_painting(painting_id: String) -> void:
@@ -1955,15 +2040,33 @@ func _process(delta: float) -> void:
 
 	_frame_counter += 1
 	var cam := get_viewport().get_camera_3d()
-	if cam and cam.global_position.distance_to(global_position) < 34.0 and not _preview_drawer_nodes.is_empty():
-		if _frame_counter % 2 == 0:
-			var idx := (_frame_counter / 2) % _preview_drawer_nodes.size()
-			var item: Dictionary = _preview_drawer_nodes[idx]
-			var d: PaintingCanvasDrawer = item["drawer"]
-			var vp: SubViewport = item["vp"]
-			d.anim_t = _preview_time
-			d.queue_redraw()
-			vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var want_interior_lights := true
+	if cam:
+		var cp := cam.global_position
+		want_interior_lights = (cp.y > -6.0) and (cp.distance_squared_to(global_position) < 2500.0)
+	if want_interior_lights != _interior_lights_visible:
+		_interior_lights_visible = want_interior_lights
+		for pl: OmniLight3D in _painting_lamps:
+			if is_instance_valid(pl):
+				pl.visible = want_interior_lights
+		for dl: OmniLight3D in _disco_lights:
+			if is_instance_valid(dl):
+				dl.visible = want_interior_lights
+	if cam and not _preview_drawer_nodes.is_empty():
+		var local_cam := cam.global_position - global_position
+		var inside_hall := absf(local_cam.x) < 22.0 and absf(local_cam.z) < 12.0 and local_cam.y > -5.0 and local_cam.y < 14.0
+		if inside_hall and _frame_counter % 3 == 0:
+			var count := _preview_drawer_nodes.size()
+			var start_i := (_frame_counter / 3) % count
+			for step_i: int in range(mini(4, count)):
+				var item: Dictionary = _preview_drawer_nodes[(start_i + step_i) % count]
+				if absf(local_cam.y - float(item.get("y", 2.0))) < 5.2:
+					var d: PaintingCanvasDrawer = item["drawer"]
+					var vp: SubViewport = item["vp"]
+					d.anim_t = _preview_time
+					d.queue_redraw()
+					vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+					break
 
 
 class PaintingCanvasDrawer extends Control:
@@ -2317,7 +2420,8 @@ func get_games_map_text() -> String:
 		+ ConfigManager.t("map_z2") + ":\n"
 		+ "  " + ConfigManager.t("map_b_vip") + ": " + _gnames(["durak", "blackjack", "poker", "solitaire"]) + "\n"
 		+ "  " + ConfigManager.t("map_b_ex") + ": " + _gnames(["tetris", "2048", "hexa", "match3", "zuma", "puzzle"]) + "\n"
-		+ "  " + ConfigManager.t("map_b_cellar") + ": " + _gnames(["sudoku", "codelock"]) + "\n\n"
+		+ "  " + ConfigManager.t("map_b_cellar") + ": " + _gnames(["sudoku", "codelock"]) + "\n"
+		+ "  " + ConfigManager.t("map_b_labyrinth") + "\n\n"
 		+ ConfigManager.t("map_z3") + ":\n"
 		+ "  " + ConfigManager.t("map_attic_line") + ": " + _gnames(["snake", "python3d", "flappy", "sokoban", "fifteen", "minesweeper", "memory", "bullscows", "balda"]) + "\n\n"
 		+ ConfigManager.t("map_z4") + ":\n"
@@ -2368,7 +2472,8 @@ class GamesMapDrawer extends Control:
 					ConfigManager.t("map_b_ex") + ":",
 					"  " + _gn(["tetris", "2048", "hexa"]) + ",",
 					"  " + _gn(["match3", "zuma", "puzzle"]),
-					ConfigManager.t("map_b_cellar") + ": " + _gn(["sudoku", "codelock"])
+					ConfigManager.t("map_b_cellar") + ": " + _gn(["sudoku", "codelock"]),
+					ConfigManager.t("map_b_labyrinth")
 				]
 			},
 			{
@@ -2503,7 +2608,7 @@ class RouletteWheelDrawer extends Control:
 		var inner_r := outer_r * 0.58
 		draw_circle(c, outer_r, Color(0.46, 0.34, 0.14))
 		var half_w := PI / 37.0
-		var f := ThemeDB.fallback_font
+		var f := ConfigManager.get_ui_font()
 		draw_set_transform(Vector2.ZERO, 0.0)
 		for p_idx in range(37):
 			var pa := float(p_idx) * TAU / 37.0

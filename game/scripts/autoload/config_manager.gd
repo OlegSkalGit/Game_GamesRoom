@@ -22,15 +22,6 @@ const _LATIN_FOLD_GROUPS := [
 	["źżž", "z"]
 ]
 
-const PRESET_NAMES: Array[String] = [
-	"Мінімальна (Слабкий ПК)",
-	"Низька",
-	"Середня",
-	"Висока",
-	"Ультра (Потужний ПК)",
-	"Кінематографічна (Максимум)"
-]
-
 const AA_NAMES: Array[String] = [
 	"Вимкнено",
 	"FXAA",
@@ -47,6 +38,27 @@ const SHADOW_NAMES: Array[String] = [
 	"Високі (4096)",
 	"Ультра (6144)"
 ]
+
+const TERRAIN_DETAIL_NAMES: Array[String] = [
+	"Низька (5 LOD)",
+	"Середня (Macro)",
+	"Ультра (Dual-Scale)"
+]
+
+const GI_QUALITY_NAMES: Array[String] = [
+	"Вимкнено",
+	"Низька",
+	"Висока",
+	"Ультра"
+]
+
+const QUALITY_2_NAMES: Array[String] = [
+	"Вимкнено",
+	"Швидка",
+	"Висока"
+]
+
+const LEGACY_GRAPHICS_KEYS: Array[String] = ["preset", "sdfgi", "ssao", "ssr", "glow"]
 
 const WINDOW_MODE_NAMES: Array[String] = [
 	"Віконний",
@@ -86,17 +98,22 @@ const RESOLUTIONS: Array[Vector2i] = [
 ]
 
 var graphics: Dictionary = {
-	"preset": 3,
-	"render_scale": 1.0,
-	"antialiasing": 3,
-	"shadows": 3,
-	"sdfgi": false,
-	"ssao": true,
-	"ssr": true,
-	"volumetric_fog": true,
-	"glow": true,
+	"render_scale": 0.75,
+	"antialiasing": 1,
+	"shadows": 1,
+	"view_distance": 0.65,
+	"lod_detail": 0.55,
+	"tree_density": 1.0,
 	"foliage_density": 1.0,
-	"view_distance": 1.0,
+	"terrain_detail": 0,
+	"gi_quality": 0,
+	"ssao_quality": 0,
+	"ssil_quality": 0,
+	"ssr_quality": 0,
+	"volumetric_fog": 0,
+	"glow_quality": 1,
+	"god_rays": 1,
+	"clouds_quality": 1,
 	"weather_mode": 0,
 	"day_time_mode": 0,
 	"day_duration_min": 28.0
@@ -120,6 +137,7 @@ var _ui_font: FontVariation
 var _languages: Array[Dictionary] = []
 var _strings: Dictionary = {}
 var _fallback_strings: Dictionary = {}
+var minigame_states: Dictionary = {}
 
 
 func _ready() -> void:
@@ -317,18 +335,83 @@ func load_game_state() -> Dictionary:
 func load_config() -> void:
 	var cfg := ConfigFile.new()
 	var path := get_config_path()
+	minigame_states.clear()
 	if cfg.load(path) != OK:
+		_clamp_graphics()
 		save_config()
 		return
 	for key in graphics.keys():
 		if cfg.has_section_key("graphics", key):
 			graphics[key] = cfg.get_value("graphics", key, graphics[key])
+	_migrate_legacy_graphics(cfg)
+	_clamp_graphics()
 	for key in display.keys():
 		if cfg.has_section_key("display", key):
 			display[key] = cfg.get_value("display", key, display[key])
 	for key in audio.keys():
 		if cfg.has_section_key("audio", key):
 			audio[key] = cfg.get_value("audio", key, audio[key])
+	if cfg.has_section("minigame_states"):
+		for gid in cfg.get_section_keys("minigame_states"):
+			var raw: Variant = cfg.get_value("minigame_states", gid, "")
+			if raw is Dictionary:
+				minigame_states[str(gid)] = (raw as Dictionary).duplicate(true)
+			elif raw is String and raw != "":
+				var decoded: Variant = str_to_var(raw as String)
+				if decoded is Dictionary:
+					minigame_states[str(gid)] = (decoded as Dictionary).duplicate(true)
+
+
+func _migrate_legacy_graphics(cfg: ConfigFile) -> void:
+	if cfg.has_section_key("graphics", "preset"):
+		var old_p := clampi(int(cfg.get_value("graphics", "preset", 1)), 0, 5)
+		if not cfg.has_section_key("graphics", "terrain_detail"):
+			graphics["terrain_detail"] = 0 if old_p <= 1 else (1 if old_p == 2 else 2)
+		if not cfg.has_section_key("graphics", "ssil_quality"):
+			graphics["ssil_quality"] = 0 if old_p <= 2 else (1 if old_p == 3 else 2)
+		if not cfg.has_section_key("graphics", "clouds_quality"):
+			graphics["clouds_quality"] = 1 if old_p <= 2 else 2
+		if not cfg.has_section_key("graphics", "lod_detail"):
+			graphics["lod_detail"] = clampf(0.45 + float(old_p) * 0.14, 0.35, 1.30)
+		if not cfg.has_section_key("graphics", "god_rays"):
+			graphics["god_rays"] = 0 if old_p == 0 else (1 if old_p <= 2 else 2)
+		if not cfg.has_section_key("graphics", "tree_density"):
+			graphics["tree_density"] = 1.0
+		if float(graphics.get("foliage_density", 1.0)) <= 0.36:
+			graphics["foliage_density"] = 1.0
+	if cfg.has_section_key("graphics", "sdfgi") and not cfg.has_section_key("graphics", "gi_quality"):
+		graphics["gi_quality"] = 2 if bool(cfg.get_value("graphics", "sdfgi", false)) else 0
+	if cfg.has_section_key("graphics", "ssao") and not cfg.has_section_key("graphics", "ssao_quality"):
+		graphics["ssao_quality"] = 1 if bool(cfg.get_value("graphics", "ssao", false)) else 0
+	if cfg.has_section_key("graphics", "ssr") and not cfg.has_section_key("graphics", "ssr_quality"):
+		graphics["ssr_quality"] = 1 if bool(cfg.get_value("graphics", "ssr", false)) else 0
+	if cfg.has_section_key("graphics", "glow") and not cfg.has_section_key("graphics", "glow_quality"):
+		graphics["glow_quality"] = 1 if bool(cfg.get_value("graphics", "glow", false)) else 0
+	var raw_fog = graphics.get("volumetric_fog", 0)
+	if raw_fog is bool:
+		graphics["volumetric_fog"] = 1 if raw_fog else 0
+
+
+func _clamp_graphics() -> void:
+	graphics["render_scale"] = clampf(float(graphics.get("render_scale", 0.75)), 0.50, 1.50)
+	graphics["antialiasing"] = clampi(int(graphics.get("antialiasing", 1)), 0, AA_NAMES.size() - 1)
+	graphics["shadows"] = clampi(int(graphics.get("shadows", 1)), 0, SHADOW_NAMES.size() - 1)
+	graphics["view_distance"] = clampf(float(graphics.get("view_distance", 0.65)), 0.35, 1.50)
+	graphics["lod_detail"] = clampf(float(graphics.get("lod_detail", 0.55)), 0.25, 1.50)
+	graphics["tree_density"] = clampf(float(graphics.get("tree_density", 1.0)), 0.40, 1.60)
+	graphics["foliage_density"] = clampf(float(graphics.get("foliage_density", 1.0)), 0.40, 1.60)
+	graphics["terrain_detail"] = clampi(int(graphics.get("terrain_detail", 0)), 0, 2)
+	graphics["gi_quality"] = clampi(int(graphics.get("gi_quality", 0)), 0, 3)
+	graphics["ssao_quality"] = clampi(int(graphics.get("ssao_quality", 0)), 0, 2)
+	graphics["ssil_quality"] = clampi(int(graphics.get("ssil_quality", 0)), 0, 2)
+	graphics["ssr_quality"] = clampi(int(graphics.get("ssr_quality", 0)), 0, 2)
+	graphics["volumetric_fog"] = clampi(int(graphics.get("volumetric_fog", 0)), 0, 2)
+	graphics["glow_quality"] = clampi(int(graphics.get("glow_quality", 1)), 0, 2)
+	graphics["god_rays"] = clampi(int(graphics.get("god_rays", 1)), 0, 2)
+	graphics["clouds_quality"] = clampi(int(graphics.get("clouds_quality", 1)), 0, 2)
+	graphics["weather_mode"] = clampi(int(graphics.get("weather_mode", 0)), 0, WEATHER_MODE_NAMES.size() - 1)
+	graphics["day_time_mode"] = clampi(int(graphics.get("day_time_mode", 0)), 0, TIME_MODE_NAMES.size() - 1)
+	graphics["day_duration_min"] = clampf(float(graphics.get("day_duration_min", 28.0)), 1.0, 60.0)
 
 
 func save_config() -> void:
@@ -336,15 +419,48 @@ func save_config() -> void:
 	var cfg := ConfigFile.new()
 	if FileAccess.file_exists(path):
 		cfg.load(path)
+	for lk in LEGACY_GRAPHICS_KEYS:
+		if cfg.has_section_key("graphics", lk):
+			cfg.erase_section_key("graphics", lk)
 	for key in graphics.keys():
 		cfg.set_value("graphics", key, graphics[key])
 	for key in display.keys():
 		cfg.set_value("display", key, display[key])
 	for key in audio.keys():
 		cfg.set_value("audio", key, audio[key])
+	if cfg.has_section("minigame_states"):
+		cfg.erase_section("minigame_states")
+	for gid in minigame_states.keys():
+		var st: Variant = minigame_states[gid]
+		if st is Dictionary and not (st as Dictionary).is_empty():
+			cfg.set_value("minigame_states", str(gid), var_to_str(st))
 	var err := cfg.save(path)
 	if err != OK and path != "user://config.cfg":
 		cfg.save("user://config.cfg")
+
+
+func save_minigame_state(game_id: String, state: Dictionary) -> void:
+	if game_id == "":
+		return
+	if state.is_empty():
+		minigame_states.erase(game_id)
+	else:
+		minigame_states[game_id] = state.duplicate(true)
+	save_config()
+
+
+func load_minigame_state(game_id: String) -> Dictionary:
+	if not minigame_states.has(game_id):
+		return {}
+	var st: Variant = minigame_states[game_id]
+	return (st as Dictionary).duplicate(true) if st is Dictionary else {}
+
+
+func clear_minigame_state(game_id: String) -> void:
+	if game_id == "":
+		return
+	if minigame_states.erase(game_id):
+		save_config()
 
 
 func is_compatibility_renderer() -> bool:
@@ -357,80 +473,6 @@ func get_renderer_display_name() -> String:
 	if method == "gl_compatibility":
 		return "OpenGL 3 (%s)" % adapter
 	return "%s (%s)" % [method.to_upper(), adapter]
-
-
-func apply_preset(preset_idx: int) -> void:
-	preset_idx = clampi(preset_idx, 0, PRESET_NAMES.size() - 1)
-	graphics["preset"] = preset_idx
-	match preset_idx:
-		0: # Мінімальна (Слабкий ПК)
-			graphics["render_scale"] = 0.55
-			graphics["antialiasing"] = 0
-			graphics["shadows"] = 0
-			graphics["sdfgi"] = false
-			graphics["ssao"] = false
-			graphics["ssr"] = false
-			graphics["volumetric_fog"] = false
-			graphics["glow"] = false
-			graphics["foliage_density"] = 0.15
-			graphics["view_distance"] = 0.40
-		1: # Низька
-			graphics["render_scale"] = 0.75
-			graphics["antialiasing"] = 1
-			graphics["shadows"] = 1
-			graphics["sdfgi"] = false
-			graphics["ssao"] = false
-			graphics["ssr"] = false
-			graphics["volumetric_fog"] = false
-			graphics["glow"] = false
-			graphics["foliage_density"] = 0.35
-			graphics["view_distance"] = 0.60
-		2: # Середня
-			graphics["render_scale"] = 0.90
-			graphics["antialiasing"] = 2
-			graphics["shadows"] = 2
-			graphics["sdfgi"] = false
-			graphics["ssao"] = true
-			graphics["ssr"] = false
-			graphics["volumetric_fog"] = false
-			graphics["glow"] = true
-			graphics["foliage_density"] = 0.70
-			graphics["view_distance"] = 0.82
-		3: # Висока
-			graphics["render_scale"] = 1.0
-			graphics["antialiasing"] = 3
-			graphics["shadows"] = 3
-			graphics["sdfgi"] = false
-			graphics["ssao"] = true
-			graphics["ssr"] = true
-			graphics["volumetric_fog"] = true
-			graphics["glow"] = true
-			graphics["foliage_density"] = 1.0
-			graphics["view_distance"] = 1.0
-		4: # Ультра (Потужний ПК)
-			graphics["render_scale"] = 1.0
-			graphics["antialiasing"] = 3
-			graphics["shadows"] = 3
-			graphics["sdfgi"] = true
-			graphics["ssao"] = true
-			graphics["ssr"] = true
-			graphics["volumetric_fog"] = true
-			graphics["glow"] = true
-			graphics["foliage_density"] = 1.25
-			graphics["view_distance"] = 1.25
-		5: # Кінематографічна (Максимум)
-			graphics["render_scale"] = 1.0
-			graphics["antialiasing"] = 4
-			graphics["shadows"] = 4
-			graphics["sdfgi"] = true
-			graphics["ssao"] = true
-			graphics["ssr"] = true
-			graphics["volumetric_fog"] = true
-			graphics["glow"] = true
-			graphics["foliage_density"] = 1.5
-			graphics["view_distance"] = 1.45
-	apply_graphics()
-	save_config()
 
 
 func apply_all() -> void:
@@ -470,8 +512,8 @@ func apply_display() -> void:
 			DisplayServer.window_set_size(win_size)
 			var centered := screen_pos + (screen_size - win_size) / 2
 			DisplayServer.window_set_position(centered)
-		1: # Повноекранний
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		1: # Повноекранний (безрамковий — миттєве перемикання без збою OpenGL/Vulkan свапчейна)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 	match vsync:
 		0:
@@ -488,17 +530,19 @@ func apply_display() -> void:
 func apply_graphics() -> void:
 	var vp := get_viewport()
 	if vp != null:
-		var scale := clampf(float(graphics.get("render_scale", 1.0)), 0.5, 1.5)
+		var scale := clampf(float(graphics.get("render_scale", 0.75)), 0.5, 1.5)
+		var lod_detail := clampf(float(graphics.get("lod_detail", 0.55)), 0.25, 1.5)
 		var compat := is_compatibility_renderer()
 		vp.use_taa = false
 		vp.use_debanding = true
 		vp.scaling_3d_scale = scale
+		vp.mesh_lod_threshold = lerpf(4.5, 0.5, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
 		if not compat and scale < 0.99:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 		else:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
-		var aa := int(graphics.get("antialiasing", 2))
+		var aa := int(graphics.get("antialiasing", 1))
 		var fsr2_active := (vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		vp.msaa_3d = Viewport.MSAA_DISABLED
@@ -521,9 +565,9 @@ func apply_graphics() -> void:
 					if not fsr2_active:
 						vp.use_taa = true
 
-	var shadow_tier := int(graphics.get("shadows", 3))
+	var shadow_tier := clampi(int(graphics.get("shadows", 1)), 0, SHADOW_NAMES.size() - 1)
 	var shadow_sizes := [512, 1024, 2048, 4096, 6144]
-	var s_size: int = shadow_sizes[clampi(shadow_tier, 0, shadow_sizes.size() - 1)]
+	var s_size: int = shadow_sizes[shadow_tier]
 	RenderingServer.directional_shadow_atlas_set_size(s_size, true)
 	if vp != null:
 		vp.positional_shadow_atlas_size = 2048 if shadow_tier >= 2 else 512
@@ -548,21 +592,26 @@ func apply_to_environment(env: Environment) -> void:
 	if env == null:
 		return
 	var compat := is_compatibility_renderer()
-	var preset_idx := int(graphics.get("preset", 3))
+	var glow_tier := clampi(int(graphics.get("glow_quality", 1)), 0, 2)
+	var gi_tier := clampi(int(graphics.get("gi_quality", 0)), 0, 3)
+	var ssao_tier := clampi(int(graphics.get("ssao_quality", 0)), 0, 2)
+	var ssil_tier := clampi(int(graphics.get("ssil_quality", 0)), 0, 2)
+	var ssr_tier := clampi(int(graphics.get("ssr_quality", 0)), 0, 2)
+	var fog_tier := clampi(int(graphics.get("volumetric_fog", 0)), 0, 2)
+
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.96
 	env.tonemap_white = 6.5
 
-	env.adjustment_enabled = preset_idx >= 2
+	env.adjustment_enabled = glow_tier >= 1
 	env.adjustment_brightness = 1.0
 	env.adjustment_contrast = 1.09
 	env.adjustment_saturation = 1.06
 
-	var use_glow := bool(graphics.get("glow", true))
-	env.glow_enabled = use_glow
-	if use_glow:
-		env.glow_intensity = 0.30
-		env.glow_bloom = 0.035
+	env.glow_enabled = glow_tier > 0
+	if env.glow_enabled:
+		env.glow_intensity = 0.22 if glow_tier == 1 else 0.34
+		env.glow_bloom = 0.020 if glow_tier == 1 else 0.042
 		env.glow_hdr_threshold = 1.24
 
 	if compat:
@@ -572,31 +621,30 @@ func apply_to_environment(env: Environment) -> void:
 		env.ssr_enabled = false
 		env.volumetric_fog_enabled = false
 	else:
-		var use_gi := bool(graphics.get("sdfgi", false))
-		env.sdfgi_enabled = use_gi
+		env.sdfgi_enabled = gi_tier > 0
 		env.sdfgi_use_occlusion = true
 		env.sdfgi_read_sky_light = true
 		env.sdfgi_bounce_feedback = 0.45
-		env.sdfgi_cascades = 2 if preset_idx <= 4 else 3
-		env.sdfgi_min_cell_size = 0.65 if preset_idx <= 4 else 0.45
+		env.sdfgi_cascades = 1 if gi_tier <= 1 else (2 if gi_tier == 2 else 3)
+		env.sdfgi_min_cell_size = 1.05 if gi_tier <= 1 else (0.65 if gi_tier == 2 else 0.45)
 
-		env.ssao_enabled = bool(graphics.get("ssao", true))
-		env.ssao_radius = 1.10
-		env.ssao_intensity = 1.0
+		env.ssao_enabled = ssao_tier > 0
+		env.ssao_radius = 0.85 if ssao_tier <= 1 else 1.10
+		env.ssao_intensity = 0.78 if ssao_tier <= 1 else 1.0
 
-		env.ssil_enabled = (preset_idx >= 3)
-		env.ssil_radius = 2.6
-		env.ssil_intensity = 0.42
+		env.ssil_enabled = ssil_tier > 0
+		env.ssil_radius = 1.9 if ssil_tier <= 1 else 2.6
+		env.ssil_intensity = 0.30 if ssil_tier <= 1 else 0.42
 		env.ssil_sharpness = 0.96
 		env.ssil_normal_rejection = 1.0
 
-		env.ssr_enabled = bool(graphics.get("ssr", true))
-		env.ssr_max_steps = 16 if preset_idx <= 4 else 24
+		env.ssr_enabled = ssr_tier > 0
+		env.ssr_max_steps = 12 if ssr_tier <= 1 else 24
 		env.ssr_fade_in = 0.14
 		env.ssr_fade_out = 2.2
 		env.ssr_depth_tolerance = 0.28
 
-		env.volumetric_fog_enabled = bool(graphics.get("volumetric_fog", true))
-		env.volumetric_fog_density = 0.0014
+		env.volumetric_fog_enabled = fog_tier > 0
+		env.volumetric_fog_density = 0.0010 if fog_tier <= 1 else 0.0015
 		env.volumetric_fog_anisotropy = 0.55
-		env.volumetric_fog_length = 95.0 * float(graphics.get("view_distance", 1.0))
+		env.volumetric_fog_length = 95.0 * clampf(float(graphics.get("view_distance", 0.65)), 0.35, 1.50)

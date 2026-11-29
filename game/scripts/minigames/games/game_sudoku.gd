@@ -77,6 +77,9 @@ func _build_puzzle(d_idx: int) -> void:
 	queue_redraw()
 
 
+var _scored_cells: Dictionary = {}
+
+
 func _put_digit(d: int) -> void:
 	if _won or bool(_fixed[_sel.y][_sel.x]):
 		return
@@ -84,7 +87,9 @@ func _put_digit(d: int) -> void:
 	if d == 0:
 		AudioSfx.play_switch()
 	elif d == int(_sol[_sel.y][_sel.x]):
-		add_score(35)
+		if not _scored_cells.has(_sel):
+			_scored_cells[_sel] = true
+			add_score(35)
 		AudioSfx.play_puzzle_snap()
 		_check_win()
 	else:
@@ -127,6 +132,7 @@ func _check_win() -> void:
 func on_mouse_click(pos: Vector2) -> void:
 	for i in range(DIFFS.size()):
 		if Rect2(424.0 + float(i) * 62.0, 92.0, 58.0, 32.0).has_point(pos):
+			_scored_cells.clear()
 			_build_puzzle(i); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
 
 	# Keypad 1..9
@@ -155,13 +161,14 @@ func on_key_pressed(phys_key: int) -> void:
 	elif is_up_key(phys_key): _sel.y = maxi(0, _sel.y - 1)
 	elif is_down_key(phys_key): _sel.y = mini(8, _sel.y + 1)
 	elif phys_key == KEY_H or is_action_key(phys_key): _use_hint(); return
-	elif phys_key == KEY_BACKSPACE or phys_key == KEY_DELETE or phys_key == KEY_0: _put_digit(0); return
+	elif phys_key == KEY_BACKSPACE or phys_key == KEY_DELETE or phys_key == KEY_0 or phys_key == KEY_KP_0: _put_digit(0); return
 	elif phys_key >= KEY_1 and phys_key <= KEY_9: _put_digit(phys_key - KEY_0); return
+	elif phys_key >= KEY_KP_1 and phys_key <= KEY_KP_9: _put_digit(phys_key - KEY_KP_0); return
 	queue_redraw()
 
 
 func _draw() -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.12))
 	var bw := CELL * 9.0
 	draw_rect(Rect2(BOARD_POS - Vector2(4, 4), Vector2(bw + 8, bw + 8)), Color(0.84, 0.68, 0.28), false, 2.5)

@@ -145,6 +145,7 @@ func step_game(delta: float) -> void:
 		elif _enemy_shots[i].distance_to(Vector2(_ship_x, 364)) < 16.0:
 			_enemy_shots.remove_at(i)
 			_damage_player()
+			if game_over: break
 		elif _enemy_shots[i].y > CANVAS_SIZE.y + 12:
 			_enemy_shots.remove_at(i)
 
@@ -173,6 +174,7 @@ func step_game(delta: float) -> void:
 		if ep.distance_to(Vector2(_ship_x, 364)) < 18.0:
 			_enemies.remove_at(ei)
 			_damage_player()
+			if game_over: break
 		elif not bool(e["dive"]) and ep.y > 350.0:
 			swarm_breached = true
 
@@ -190,7 +192,8 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_goal()
 		_spawn_wave()
 
-	status_changed.emit("Хвиля %d  |  Життів: %d" % [_wave, _lives])
+	if not game_over:
+		status_changed.emit("Хвиля %d  |  Життів: %d" % [_wave, _lives])
 	queue_redraw()
 
 

@@ -212,8 +212,8 @@ func step_game(delta: float) -> void:
 
 func on_mouse_click(pos: Vector2) -> void:
 	if game_over or _turn != 1: return
-	var gc := int((pos.x - OX) / CELL)
-	var gr := int((pos.y - OY) / CELL)
+	var gc := floori((pos.x - OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
 	if not _in_b(gr, gc): return
 	for mv in _legal:
 		if (mv["from"] as Vector2i) == _selected and (mv["to"] as Vector2i) == Vector2i(gc, gr):
@@ -260,7 +260,7 @@ func _draw() -> void:
 				var fpos: Vector2i = mv["from"]
 				draw_rect(Rect2(OX + fpos.x * CELL + 2, OY + fpos.y * CELL + 2, CELL - 4, CELL - 4), Color(0.95, 0.78, 0.22), false, 2.5)
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.08, 0.06, 0.05))
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
 	draw_string(f, Vector2(446, 56), "ШАШКИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))

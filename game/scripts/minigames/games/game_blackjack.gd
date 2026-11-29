@@ -16,6 +16,7 @@ var _d_hand: Array[Dictionary] = []
 var _state: String = "PLAYER" # "PLAYER", "DEALER", "DONE"
 var _msg: String = ""
 var _dealer_t: float = 0.0
+var _doubled: bool = false
 
 
 func get_game_title() -> String:
@@ -55,6 +56,7 @@ func _hand_value(hand: Array[Dictionary]) -> int:
 
 
 func _deal_round() -> void:
+	_doubled = false
 	if _chips < _bet:
 		_chips = 1000
 		_msg = "Банкрот! Новий кредит 1000 фішок"
@@ -114,8 +116,8 @@ func _double_down() -> void:
 		_bet /= 2
 		AudioSfx.play_hit()
 	else:
+		_doubled = true
 		_stand()
-		_bet = maxi(50, _bet / 2)
 	queue_redraw()
 
 
@@ -153,6 +155,9 @@ func step_game(delta: float) -> void:
 					_msg = "Дилер виграв (%d проти %d)" % [dv, pv]
 					AudioSfx.play_hit()
 				status_changed.emit("Фішки: %d  |  Ставка: %d" % [_chips, _bet])
+				if _doubled:
+					_bet = maxi(50, _bet / 2)
+					_doubled = false
 			queue_redraw()
 
 
@@ -168,7 +173,7 @@ func on_mouse_click(pos: Vector2) -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.04, 0.22, 0.13))
 	draw_arc(Vector2(320, 40), 270.0, 0.25, PI - 0.25, 48, Color(0.86, 0.70, 0.28, 0.55), 2.5)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(120, 198), "BLACKJACK PAYS 3:2  •  DEALER STANDS ON 17", HORIZONTAL_ALIGNMENT_CENTER, 400, 12, Color(0.85, 0.75, 0.42, 0.75))
 
 	# Dealer Hand

@@ -269,10 +269,19 @@ func step_game(delta: float) -> void:
 			var cur_s := float(_chain[i]["s"])
 			if cur_s < back_s + BALL_DIAM:
 				_chain[i]["s"] = back_s + BALL_DIAM
+			elif _reverse_t > 0.0 and cur_s <= back_s + BALL_DIAM + maxf(-spd * delta * 2.5, 2.5):
+				# Keep contiguous marbles pulled together during Reverse
+				_chain[i]["s"] = back_s + BALL_DIAM
 			elif cur_s > back_s + BALL_DIAM + 1.5:
 				# Magnetic pull if same color on both sides of gap
 				if int(_chain[i]["col"]) == int(_chain[i + 1]["col"]):
-					_chain[i]["s"] = maxf(back_s + BALL_DIAM, cur_s - 210.0 * delta)
+					var shift := minf(210.0 * delta, cur_s - (back_s + BALL_DIAM))
+					_chain[i]["s"] = cur_s - shift
+					for j in range(i - 1, -1, -1):
+						if float(_chain[j]["s"]) <= float(_chain[j + 1]["s"]) + BALL_DIAM + shift + 1.5:
+							_chain[j]["s"] = maxf(float(_chain[j + 1]["s"]) + BALL_DIAM, float(_chain[j]["s"]) - shift)
+						else:
+							break
 					if float(_chain[i]["s"]) <= back_s + BALL_DIAM + 1.0:
 						_chain[i]["s"] = back_s + BALL_DIAM
 						_resolve_matches(i, true)
@@ -418,7 +427,7 @@ func _draw() -> void:
 
 	for pt in _particles:
 		draw_circle(pt["pos"], 3.2, pt["col"])
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for pp in _popups:
 		draw_string(f, pp["pos"] - Vector2(36, 0), str(pp["txt"]), HORIZONTAL_ALIGNMENT_CENTER, 72, 16, Color(1.0, 0.94, 0.36))
 

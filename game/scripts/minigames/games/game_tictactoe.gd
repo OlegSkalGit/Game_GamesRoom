@@ -26,6 +26,8 @@ func get_controls_hint() -> String:
 
 
 func reset_game() -> void:
+	_wins_p = 0; _wins_ai = 0; _draws = 0
+	super.reset_game()
 	_new_round()
 
 
@@ -193,7 +195,7 @@ func _draw() -> void:
 		var b := BOARD_ORG + (Vector2(_win_line[_win_line.size() - 1]) + Vector2(0.5, 0.5)) * cell
 		draw_line(a, b, Color(0.98, 0.88, 0.22), 6.0)
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(470, 56), "ВИ %d : %d БОТ" % [_wins_p, _wins_ai], HORIZONTAL_ALIGNMENT_CENTER, 144, 18, Color(0.98, 0.84, 0.34))
 	MinigameBase.draw_ui_btn(self, BTN_MODE, "Поле: %dx%d" % [_n, _n], true, Color(0.32, 0.84, 0.96))
 	MinigameBase.draw_ui_btn(self, BTN_FIRST, "Перший: " + ("Бот" if _ai_first else "Ви"), true)

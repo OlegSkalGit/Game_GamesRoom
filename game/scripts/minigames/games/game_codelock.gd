@@ -111,9 +111,11 @@ func _submit_guess() -> void:
 func on_key_pressed(phys_key: int) -> void:
 	if phys_key >= KEY_1 and phys_key <= KEY_6:
 		_push_color(phys_key - KEY_1)
+	elif phys_key >= KEY_KP_1 and phys_key <= KEY_KP_6:
+		_push_color(phys_key - KEY_KP_1)
 	elif phys_key == KEY_BACKSPACE:
 		_pop_color()
-	elif phys_key == KEY_ENTER or phys_key == KEY_SPACE:
+	elif phys_key == KEY_ENTER or phys_key == KEY_KP_ENTER or phys_key == KEY_SPACE:
 		_submit_guess()
 
 
@@ -142,7 +144,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.08, 0.11))
 	draw_rect(Rect2(28, 16, 368, 306), Color(0.11, 0.13, 0.18))
 	draw_rect(Rect2(28, 16, 368, 306), Color(0.32, 0.38, 0.48), false, 1.5)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 
 	# History rows (10 rows)
 	for ri: int in range(MAX_TRIES):
@@ -182,7 +184,8 @@ func _draw() -> void:
 
 	# Right panel palette
 	draw_string(f, Vector2(430, 44), "ПАЛІТРА [1..6]", HORIZONTAL_ALIGNMENT_CENTER, 176, 16, Color(0.98, 0.86, 0.36))
-	draw_string(f, Vector2(430, 74), "Зелений = точний збіг\nЖовтий = інше місце", HORIZONTAL_ALIGNMENT_CENTER, 176, 12, Color(0.75, 0.82, 0.80))
+	draw_string(f, Vector2(430, 68), "Зелений = точний збіг", HORIZONTAL_ALIGNMENT_CENTER, 176, 12, Color(0.75, 0.82, 0.80))
+	draw_string(f, Vector2(430, 84), "Жовтий = інше місце", HORIZONTAL_ALIGNMENT_CENTER, 176, 12, Color(0.75, 0.82, 0.80))
 	for ci: int in range(PALETTE.size()):
 		var cpos := Vector2(458.0 + float(ci % 3) * 58.0, 128.0 + float(ci / 3) * 62.0)
 		draw_circle(cpos, 20.0, PALETTE[ci]["col"])

@@ -166,7 +166,7 @@ func step_game(delta: float) -> void:
 				game_over = true
 				AudioSfx.play_hit()
 				status_changed.emit("ШТАБ ЗНИЩЕНО!")
-				continue
+				break
 
 		if bool(b["from_player"]):
 			var hit_e := false
@@ -195,6 +195,9 @@ func step_game(delta: float) -> void:
 		_wave += 1
 		add_score(250)
 		AudioSfx.play_goal()
+		_bullets.clear()
+		_p_pos = Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+		_p_dir = Vector2.UP
 		_build_map()
 		_spawn_enemies()
 

@@ -138,7 +138,9 @@ func _draw_stock() -> void:
 
 
 func _tab_card_pos(col: int, row: int) -> Vector2:
-	return Vector2(46.0 + float(col) * 80.0, 134.0 + float(row) * 20.0)
+	var n: int = (_tableau[col] as Array).size() if col >= 0 and col < _tableau.size() else 1
+	var step_y := minf(20.0, 178.0 / float(maxi(n - 1, 1)))
+	return Vector2(46.0 + float(col) * 80.0, 134.0 + float(row) * step_y)
 
 
 func on_mouse_click(pos: Vector2) -> void:

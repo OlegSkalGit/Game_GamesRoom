@@ -122,7 +122,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.09, 0.12))
 	draw_rect(Rect2(BOARD_ORG - Vector2(6, 6), Vector2(BOARD_SZ + 12, BOARD_SZ + 12)), Color(0.16, 0.20, 0.26))
 	var cell := BOARD_SZ / float(_n)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for i: int in range(_tiles.size()):
 		var v := _tiles[i]
 		if v == 0:

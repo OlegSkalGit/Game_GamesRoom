@@ -610,12 +610,20 @@ func step_game(delta: float) -> void:
 			it["pos"] = ip
 			it["vy"] = vy
 		if Rect2(ip, Vector2(22, 22)).intersects(prect):
+			var was_small := (_power_state == 0)
 			if str(it["kind"]) == "mushroom":
-				if _power_state == 0:
+				if was_small:
 					_power_state = 1
-					_py -= 10.0
 			else:
 				_power_state = 2
+			if was_small and _power_state > 0:
+				var grown_rect := Rect2(_px, _py - 10.0, pw, ph + 10.0)
+				var blocked := false
+				for s in _solids:
+					if not bool(s.get("broken", false)) and grown_rect.intersects(s["rect"] as Rect2):
+						blocked = true; break
+				if not blocked:
+					_py -= 10.0
 			add_score(1000)
 			_add_popup(ip, "+1000!", Color(0.45, 1.0, 0.55))
 			AudioSfx.play_powerup()
@@ -699,7 +707,14 @@ func step_game(delta: float) -> void:
 			else:
 				if is_shell and absf(shell_spd) < 10.0:
 					e["vx"] = _facing * 260.0
-					e["x"] = float(e["x"]) + _facing * 14.0
+					var kicked_x := float(e["x"]) + _facing * 14.0
+					var krect := Rect2(kicked_x - 10.0, float(e["y"]) - 10.0, 20.0, 20.0)
+					var hit_solid := false
+					for s in _solids:
+						if not bool(s.get("broken", false)) and krect.intersects(s["rect"] as Rect2):
+							hit_solid = true; break
+					if not hit_solid:
+						e["x"] = kicked_x
 					AudioSfx.play_kick()
 				else:
 					_hurt_mario()
@@ -768,7 +783,7 @@ func _draw() -> void:
 			draw_circle(Vector2(cx + 20, cy + 2), 18, c_col)
 			draw_circle(Vector2(cx - 18, cy + 4), 16, c_col)
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	# When entering/exiting a pipe, draw Mario behind pipes so he slides cleanly inside!
 	if _pipe_state != 0:
 		_draw_mario_sprite()

@@ -347,8 +347,8 @@ func step_game(delta: float) -> void:
 func on_mouse_click(pos: Vector2) -> void:
 	if game_over or _turn != 1:
 		return
-	var gc := int((pos.x - OX) / CELL)
-	var gr := int((pos.y - OY) / CELL)
+	var gc := floori((pos.x - OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
 	if not _in_b(gr, gc):
 		return
 	for mv in _legal_for_sel:
@@ -412,7 +412,7 @@ func _draw() -> void:
 	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.28, 0.17, 0.09))
 	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.75, 0.58, 0.24), false, 2.0)
 
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	var chk_pos := _find_king(_board, _turn) if _in_check(_board, _turn) else Vector2i(-1, -1)
 
 	for r in range(8):

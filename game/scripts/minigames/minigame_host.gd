@@ -193,10 +193,21 @@ func open_game(game_id: String) -> bool:
 			_score_lbl.text = ConfigManager.t("mh_score_status") % [_active_game.score, t]
 	)
 	_active_game.reset_game()
+	var saved_state := ConfigManager.load_minigame_state(game_id)
+	var restored_status := false
+	if not saved_state.is_empty():
+		var cb := func(t: String):
+			if t != "":
+				restored_status = true
+		_active_game.status_changed.connect(cb)
+		_active_game.import_state(saved_state)
+		if _active_game.status_changed.is_connected(cb):
+			_active_game.status_changed.disconnect(cb)
 
 	var g_name := ConfigManager.t("g_" + game_id, _active_game.get_game_title())
 	_title_lbl.text = ConfigManager.t("mh_title") % g_name
-	_score_lbl.text = ConfigManager.t("mh_score") % 0
+	if not restored_status:
+		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
 	_hint_lbl.text = _active_game.get_controls_hint()
 
 	visible = true
@@ -218,10 +229,27 @@ func open_game(game_id: String) -> bool:
 	return true
 
 
+func _save_active_game() -> void:
+	if _active_game == null or _active_game_id == "":
+		return
+	var st := _active_game.export_state()
+	if st.is_empty():
+		ConfigManager.clear_minigame_state(_active_game_id)
+	else:
+		ConfigManager.save_minigame_state(_active_game_id, st)
+
+
+func _exit_tree() -> void:
+	_save_active_game()
+	_active_game_id = ""
+
+
 func close_game() -> void:
 	if _active_game:
+		_save_active_game()
 		_active_game.queue_free()
 		_active_game = null
+	_active_game_id = ""
 	visible = false
 
 

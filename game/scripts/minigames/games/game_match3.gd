@@ -160,8 +160,41 @@ func _try_swap(a: Vector2i, b: Vector2i) -> void:
 		game_over = true
 		AudioSfx.play_hit()
 
-	status_changed.emit("Рівень %d  |  Ціль: %d  |  Ходів: %d" % [_level, _target, _moves_left])
+	var shuffled := false
+	if not game_over and not _has_valid_move():
+		_init_board()
+		for _retry in range(10):
+			if _has_valid_move(): break
+			_init_board()
+		shuffled = true
+
+	if shuffled:
+		status_changed.emit(ConfigManager.t("mg_reshuffled"))
+	else:
+		status_changed.emit("Рівень %d  |  Ціль: %d  |  Ходів: %d" % [_level, _target, _moves_left])
 	queue_redraw()
+
+
+func _has_valid_move() -> bool:
+	for r in range(ROWS):
+		for c in range(COLS):
+			if c + 1 < COLS:
+				var a := int(_grid[r][c])
+				_grid[r][c] = int(_grid[r][c + 1])
+				_grid[r][c + 1] = a
+				var ok := not _find_matches().is_empty()
+				_grid[r][c + 1] = int(_grid[r][c])
+				_grid[r][c] = a
+				if ok: return true
+			if r + 1 < ROWS:
+				var b := int(_grid[r][c])
+				_grid[r][c] = int(_grid[r + 1][c])
+				_grid[r + 1][c] = b
+				var ok2 := not _find_matches().is_empty()
+				_grid[r + 1][c] = int(_grid[r][c])
+				_grid[r][c] = b
+				if ok2: return true
+	return false
 
 
 func _select_cell(cell: Vector2i) -> void:
@@ -246,7 +279,7 @@ func _draw_gem(center: Vector2, kind: int) -> void:
 
 
 func _draw() -> void:
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.07, 0.12))
 	var bw := float(COLS) * CELL
 	draw_rect(Rect2(OX - 6, OY - 6, bw + 12, bw + 12), Color(0.14, 0.16, 0.24))

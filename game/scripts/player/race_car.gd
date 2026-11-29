@@ -325,11 +325,30 @@ func _physics_process(delta: float) -> void:
 			_air_vel = (fwd * _speed) + up * maxf(_speed * 0.16, 4.8)
 			AudioSfx.play_jump()
 		else:
-			var n_fwd: Vector3 = sp_next["fwd"]
-			var n_up: Vector3 = sp_next["up"]
 			var n_right: Vector3 = sp_next["right"]
-			var car_basis := Basis(n_right, n_up, -n_fwd) * Basis(Vector3.UP, _rel_yaw)
+			var n_up: Vector3 = sp_next["up"]
+			var n_fwd: Vector3 = sp_next["fwd"]
 			var car_pos := (sp_next["pos"] as Vector3) + n_right * _lat
+			var sp_r: Dictionary = _track.sample_at_s(fposmod(_track_s - 1.45, t_len))
+			var sp_f: Dictionary = _track.sample_at_s(fposmod(_track_s + 1.45, t_len))
+			if (sp_f["up"] as Vector3).dot(sp_r["up"] as Vector3) > 0.35:
+				var p_r := (sp_r["pos"] as Vector3) + (sp_r["right"] as Vector3) * _lat
+				var p_f := (sp_f["pos"] as Vector3) + (sp_f["right"] as Vector3) * _lat
+				var chord := p_f - p_r
+				if chord.length_squared() > 0.1:
+					var fit_fwd := chord.normalized()
+					var fit_right := fit_fwd.cross(n_up)
+					if fit_right.length_squared() > 0.01:
+						fit_right = fit_right.normalized()
+						n_fwd = fit_fwd
+						n_right = fit_right
+						n_up = fit_right.cross(fit_fwd).normalized()
+				var sag_lift := maxf(0.0, (((p_r + p_f) * 0.5) - car_pos).dot(n_up))
+				var tip_lift := clampf((1.0 - (sp_f["fwd"] as Vector3).dot(sp_r["fwd"] as Vector3)) * 0.45, 0.0, 0.24)
+				car_pos += n_up * (0.04 + sag_lift + tip_lift)
+			else:
+				car_pos += n_up * 0.04
+			var car_basis := Basis(n_right, n_up, -n_fwd) * Basis(Vector3.UP, _rel_yaw)
 			global_transform = Transform3D(car_basis, car_pos)
 	else:
 		# Smooth ballistic crest flight landing cleanly back onto the solid tabletop downslope!
@@ -337,17 +356,22 @@ func _physics_process(delta: float) -> void:
 		_air_vel.y -= 17.5 * delta
 		global_position += _air_vel * delta
 		var f_near: Dictionary = _track.find_closest_frame(global_position, _track_idx)
+		var air_adv := Vector2(_air_vel.x, _air_vel.z).length() * delta
+		_progress_dist += air_adv
+		_track.player_progress_dist = _progress_dist
+		_track_s = float(f_near["s"])
+		_track_idx = int(f_near["idx"])
 		var f_pos: Vector3 = f_near["pos"]
 		var f_up: Vector3 = f_near["up"]
+		var f_right: Vector3 = f_near["right"]
 		var rel_h: float = (global_position - f_pos).dot(f_up)
-		var lat_off: float = (global_position - f_pos).dot(f_near["right"] as Vector3)
-		if rel_h <= 0.45 and rel_h >= -3.0 and absf(lat_off) <= float(f_near["width"]) * 0.55 and _air_t > 0.25:
+		var lat_off: float = (global_position - f_pos).dot(f_right)
+		if rel_h <= 0.42 and rel_h >= -0.95 and absf(lat_off) <= float(f_near["width"]) * 0.55 and _air_t > 0.25:
 			_airborne = false
-			_track_s = float(f_near["s"])
-			_track_idx = int(f_near["idx"])
 			_lat = clampf(lat_off, -float(f_near["width"]) * 0.42, float(f_near["width"]) * 0.42)
 			_speed = clampf(_air_vel.length(), 20.0, 66.0)
 			_rel_yaw = 0.0
+			global_position = f_pos + f_right * _lat + f_up * 0.06
 			AudioSfx.play_player_land(false)
 		elif _air_t > 2.4 or global_position.y < -2.0:
 			reset_to_track()
@@ -392,11 +416,29 @@ func _update_camera_and_hud(boosting: bool, allow_speed_fov: bool, delta: float)
 		_cam.global_transform = Transform3D(Basis(look_right, hood_up, -look_fwd), global_position + cam_up * 1.48 + cam_fwd * 0.55)
 	else:
 		var up_lift := 3.18 if in_loop else 2.82
+		var cam_pivot := global_position + cam_up * 1.45
 		var target_cam_pos := global_position - look_fwd * 7.6 + cam_up * up_lift
+		if not in_loop and _track:
+			target_cam_pos = _track.get_track_clearance_pos(target_cam_pos, _track_idx, 0.90)
+			var space := get_world_3d().direct_space_state if is_inside_tree() else null
+			if space:
+				var rq := PhysicsRayQueryParameters3D.create(cam_pivot, target_cam_pos, 5)
+				var hit := space.intersect_ray(rq)
+				if not hit.is_empty():
+					var h_pos: Vector3 = hit["position"]
+					var h_nrm: Vector3 = hit["normal"]
+					target_cam_pos = h_pos + h_nrm * 0.45
+					if h_nrm.y > 0.25:
+						target_cam_pos.y = maxf(target_cam_pos.y, h_pos.y + 0.55)
 		_cam_pos_smooth = _cam_pos_smooth.lerp(target_cam_pos, clampf(delta * 11.5, 0.0, 1.0))
 		_cam_up_smooth = _cam_up_smooth.lerp(cam_up, clampf(delta * (10.5 if in_loop else 7.8), 0.0, 1.0)).normalized()
 		_cam.global_position = _cam_pos_smooth
-		_cam.look_at(global_position + look_fwd * 6.8 + _cam_up_smooth * 0.9, _cam_up_smooth)
+		var look_tgt := global_position + look_fwd * 6.8 + _cam_up_smooth * 0.9
+		var look_vec := look_tgt - _cam.global_position
+		if look_vec.length_squared() > 0.01:
+			var dir_n := look_vec.normalized()
+			if absf(dir_n.dot(_cam_up_smooth)) < 0.99:
+				_cam.look_at(look_tgt, _cam_up_smooth)
 	if allow_speed_fov:
 		_cam.fov = lerpf(_cam.fov, 88.0 if boosting else clampf(72.0 + absf(_speed) * 0.24, 72.0, 85.0), delta * 6.0)
 	else:

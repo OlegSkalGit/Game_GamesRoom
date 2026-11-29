@@ -7,6 +7,7 @@ var ray_color: Color = Color(1.0, 0.88, 0.66, 1.0)
 var density: float = 0.90
 var decay: float = 0.922
 var weight: float = 0.082
+var quality_tier: int = 1 # 0=off, 1=fast quarter-res 8-sample, 2=crisp half-res 16-sample
 
 var _rd: RenderingDevice
 var _shader: RID
@@ -102,22 +103,24 @@ func _make_uniform_set(src_tex: RID, dst_img: RID, depth_tex: RID) -> RID:
 func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) -> void:
 	if _rd == null or not _pipeline.is_valid() or not _sampler.is_valid():
 		return
-	if ray_strength <= 0.002 or p_effect_callback_type != EFFECT_CALLBACK_TYPE_POST_TRANSPARENT:
+	if quality_tier <= 0 or ray_strength <= 0.002 or p_effect_callback_type != EFFECT_CALLBACK_TYPE_POST_TRANSPARENT:
 		return
 	var buffers := p_render_data.get_render_scene_buffers()
 	if not (buffers is RenderSceneBuffersRD):
 		return
 	var rd_buffers := buffers as RenderSceneBuffersRD
 	var sz := rd_buffers.get_internal_size()
-	var half_sz := Vector2i(maxi(sz.x / 2, 4), maxi(sz.y / 2, 4))
-	if sz.x <= 8 or sz.y <= 8 or not _ensure_scratch(half_sz):
+	var div := 4 if quality_tier == 1 else 2
+	var gather_sz := Vector2i(maxi(sz.x / div, 4), maxi(sz.y / div, 4))
+	if sz.x <= 8 or sz.y <= 8 or not _ensure_scratch(gather_sz):
 		return
 
-	var xg_half := (half_sz.x + 7) / 8
-	var yg_half := (half_sz.y + 7) / 8
+	var xg_half := (gather_sz.x + 7) / 8
+	var yg_half := (gather_sz.y + 7) / 8
 	var x_groups := (sz.x + 7) / 8
 	var y_groups := (sz.y + 7) / 8
 	var view_count := rd_buffers.get_view_count()
+	var gather_mode := 0.0 if quality_tier == 1 else 1.0
 
 	for view: int in range(view_count):
 		var color_tex := rd_buffers.get_color_layer(view)
@@ -131,9 +134,9 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 			continue
 
 		var pc_gather := PackedFloat32Array([
-			float(half_sz.x), float(half_sz.y), sun_uv.x, sun_uv.y,
+			float(gather_sz.x), float(gather_sz.y), sun_uv.x, sun_uv.y,
 			ray_color.r, ray_color.g, ray_color.b, ray_strength,
-			density, decay, weight, 0.0
+			density, decay, weight, gather_mode
 		]).to_byte_array()
 		var cl := _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipeline)
@@ -145,7 +148,7 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 		var pc_blend := PackedFloat32Array([
 			float(sz.x), float(sz.y), sun_uv.x, sun_uv.y,
 			ray_color.r, ray_color.g, ray_color.b, ray_strength,
-			density, decay, weight, 1.0
+			density, decay, weight, 2.0
 		]).to_byte_array()
 		cl = _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipeline)

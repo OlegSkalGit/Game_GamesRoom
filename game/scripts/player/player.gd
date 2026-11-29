@@ -5,6 +5,7 @@ signal interact_painting_requested(painting_id: String)
 signal target_painting_changed(painting_id: String, title: String)
 signal interact_prop_requested(prop_id: String)
 signal target_prop_changed(prop_id: String, title: String)
+signal world_boundary_triggered
 
 const WALK_SPEED := 5.6
 const SPRINT_SPEED := 9.2
@@ -23,6 +24,13 @@ var _step_timer: float = 0.0
 var _rustle_timer: float = 0.0
 var _lantern_on: bool = false
 var _was_on_floor: bool = true
+var _was_in_water: bool = false
+var _boundary_turn_t: float = 0.0
+var _boundary_turn_dur: float = 0.75
+var _boundary_start_yaw: float = 0.0
+var _boundary_yaw_delta: float = PI
+var _boundary_push_dir: Vector3 = Vector3.ZERO
+var _boundary_cd: float = 0.0
 
 var _camera: Camera3D
 var _ray: RayCast3D
@@ -33,6 +41,7 @@ var _casino_room: CasinoRoom
 func _ready() -> void:
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
+	collision_mask = 5 # Layers 1 (walls/floors/props) + 3 (Terrain3D surface)
 
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -52,7 +61,7 @@ func _ready() -> void:
 
 	_ray = RayCast3D.new()
 	_ray.target_position = Vector3(0, 0, -4.8)
-	_ray.collision_mask = 3 # Layers 1 (walls/terrain) + 2 (paintings & interactive props)
+	_ray.collision_mask = 7 # Layers 1 (walls) + 2 (paintings/props) + 3 (Terrain3D)
 	_ray.collide_with_areas = false
 	_ray.collide_with_bodies = true
 	_camera.add_child(_ray)
@@ -79,6 +88,16 @@ func set_casino_room(room: CasinoRoom) -> void:
 
 func get_camera() -> Camera3D:
 	return _camera
+
+
+func is_lantern_on() -> bool:
+	return _lantern_on
+
+
+func set_lantern_enabled(enabled: bool) -> void:
+	_lantern_on = enabled
+	if _lantern:
+		_lantern.visible = enabled
 
 
 func reset_to_casino_spawn() -> void:
@@ -146,6 +165,8 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _boundary_turn_t > 0.0:
+			return
 		var mm := event as InputEventMouseMotion
 		_yaw -= mm.relative.x * 0.0022
 		_pitch = clampf(_pitch - mm.relative.y * 0.0022, -1.35, 1.35)
@@ -185,18 +206,67 @@ func _physics_process(delta: float) -> void:
 	if not controls_enabled:
 		return
 
+	_boundary_cd = maxf(0.0, _boundary_cd - delta)
+	var deep_underground := global_position.y < -6.0
+	var in_underground_shaft := deep_underground or (global_position.y < 4.2 and absf(global_position.x) < 22.0 and global_position.z > -32.0 and global_position.z < 11.5)
+	set_collision_mask_value(3, not in_underground_shaft)
+	if _lantern:
+		var target_energy := 5.6 if deep_underground else 3.6
+		var target_range := 44.0 if deep_underground else 32.0
+		if not is_equal_approx(_lantern.light_energy, target_energy):
+			_lantern.light_energy = target_energy
+			_lantern.spot_range = target_range
+	if _camera:
+		var target_eye_y := EYE_HEIGHT - (0.14 if (not deep_underground and global_position.y < WorldBuilder.WATER_LEVEL - 1.0) else 0.0)
+		_camera.position.y = lerpf(_camera.position.y, target_eye_y, clampf(delta * 6.0, 0.0, 1.0))
+
+	if _boundary_turn_t > 0.0:
+		_boundary_turn_t = maxf(0.0, _boundary_turn_t - delta)
+		var u := 1.0 - (_boundary_turn_t / _boundary_turn_dur)
+		var smooth_u := u * u * (3.0 - 2.0 * u)
+		_yaw = _boundary_start_yaw + _boundary_yaw_delta * smooth_u
+		_pitch = lerpf(_pitch, -0.05, clampf(delta * 5.5, 0.0, 1.0))
+		rotation = Vector3.ZERO
+		_camera.rotation = Vector3(_pitch, _yaw, 0.0)
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		var push_spd := lerpf(13.0, 5.5, smooth_u)
+		velocity.x = _boundary_push_dir.x * push_spd
+		velocity.z = _boundary_push_dir.z * push_spd
+		move_and_slide()
+		global_position.x = clampf(global_position.x, -236.0, 236.0)
+		global_position.z = clampf(global_position.z, -236.0, 236.0)
+		return
+
 	var on_floor := is_on_floor()
 	var outside_casino := absf(global_position.x) > 22.5 or absf(global_position.z) > 12.5
-	var in_shallow_water := outside_casino and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
-	if on_floor and not _was_on_floor:
-		AudioSfx.play_player_land(in_shallow_water)
-	_was_on_floor = on_floor
+	var in_water_zone := outside_casino and not in_underground_shaft and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
+	var sub_depth := (WorldBuilder.WATER_LEVEL - global_position.y) if in_water_zone else 0.0
+	var in_deep_water := in_water_zone and sub_depth >= 0.45
 
-	if not on_floor:
-		velocity.y -= GRAVITY * delta
-	elif Input.is_physical_key_pressed(KEY_SPACE):
-		velocity.y = JUMP_VELOCITY
-		AudioSfx.play_player_jump()
+	if in_water_zone and not _was_in_water and (sub_depth > 0.28 or velocity.y < -2.2):
+		AudioSfx.play_player_land(true)
+	elif on_floor and not _was_on_floor and not in_deep_water:
+		AudioSfx.play_player_land(in_water_zone)
+	_was_on_floor = on_floor
+	_was_in_water = in_water_zone
+
+	if in_deep_water:
+		# Archimedes buoyancy & water drag: plunging jumps submerge naturally, then bob to chest depth (-1.32)
+		var eq_offset := sub_depth - 1.32
+		velocity.y += (-GRAVITY * 0.28 + eq_offset * 15.5) * delta
+		velocity.y *= maxf(0.0, 1.0 - 3.8 * delta)
+		if Input.is_physical_key_pressed(KEY_SPACE):
+			if on_floor or sub_depth <= 1.05 or is_on_wall():
+				velocity.y = maxf(velocity.y, 4.6)
+			else:
+				velocity.y = lerpf(velocity.y, 3.0, clampf(delta * 7.0, 0.0, 1.0))
+	else:
+		if not on_floor:
+			velocity.y -= GRAVITY * delta
+		elif Input.is_physical_key_pressed(KEY_SPACE):
+			velocity.y = JUMP_VELOCITY
+			AudioSfx.play_player_jump()
 
 	var move_2d := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
@@ -215,38 +285,53 @@ func _physics_process(delta: float) -> void:
 		wish_dir = wish_dir.normalized()
 
 	var spd := SPRINT_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
-	if in_shallow_water:
-		var depth := clampf(WorldBuilder.WATER_LEVEL - global_position.y, 0.0, 2.5)
-		spd *= clampf(0.84 - depth * 0.16, 0.50, 0.84)
-		# Keep player smoothly buoyed in deeper water instead of walking completely underwater
-		if global_position.y < WorldBuilder.WATER_LEVEL - 0.85:
-			global_position.y = lerpf(global_position.y, WorldBuilder.WATER_LEVEL - 0.85, clampf(delta * 10.0, 0.0, 1.0))
-			velocity.y = maxf(velocity.y, 0.0)
-	velocity.x = lerpf(velocity.x, wish_dir.x * spd, delta * 11.0)
-	velocity.z = lerpf(velocity.z, wish_dir.z * spd, delta * 11.0)
+	if in_water_zone:
+		spd *= clampf(0.84 - clampf(sub_depth, 0.0, 2.5) * 0.16, 0.50, 0.84)
+	velocity.x = lerpf(velocity.x, wish_dir.x * spd, delta * (7.5 if in_deep_water else 11.0))
+	velocity.z = lerpf(velocity.z, wish_dir.z * spd, delta * (7.5 if in_deep_water else 11.0))
 
 	move_and_slide()
 
-	# Keep inside valley playable bounds (-235..235)
-	global_position.x = clampf(global_position.x, -235.0, 235.0)
-	global_position.z = clampf(global_position.z, -235.0, 235.0)
+	# Smooth 180-degree turnaround & pushback when approaching valley outer border (-224..224)
+	if not deep_underground and _boundary_cd <= 0.0 and (absf(global_position.x) >= 224.0 or absf(global_position.z) >= 224.0):
+		var wall_in := Vector3(
+			-signf(global_position.x) if absf(global_position.x) >= 224.0 else 0.0,
+			0.0,
+			-signf(global_position.z) if absf(global_position.z) >= 224.0 else 0.0
+		)
+		if wall_in.length_squared() < 0.01:
+			wall_in = Vector3(-global_position.x, 0.0, -global_position.z)
+		wall_in = wall_in.normalized()
+		var cur_fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+		var target_yaw := _yaw + PI if cur_fwd.dot(wall_in) < -0.25 else atan2(-wall_in.x, -wall_in.z)
+		_boundary_start_yaw = _yaw
+		_boundary_yaw_delta = wrapf(target_yaw - _yaw, -PI, PI)
+		if absf(_boundary_yaw_delta) < 1.2:
+			_boundary_yaw_delta = PI
+		_boundary_turn_t = _boundary_turn_dur
+		_boundary_push_dir = wall_in
+		_boundary_cd = 1.6
+		world_boundary_triggered.emit()
+
+	global_position.x = clampf(global_position.x, -236.0, 236.0)
+	global_position.z = clampf(global_position.z, -236.0, 236.0)
 
 	var sg_singleton := get_node_or_null("/root/SimpleGrass")
-	if sg_singleton:
+	if sg_singleton and not deep_underground:
 		sg_singleton.call("set_player_position", global_position)
 
-	# Footsteps & surface awareness (carpet / parquet-stone / shallow water / forest grass)
+	# Footsteps & surface awareness (carpet / parquet-stone / water / forest grass)
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	var in_complex := absf(global_position.x) < 20.5 and absf(global_position.z) < 9.5
 	var on_carpet := ((absf(global_position.x) < 6.4 and absf(global_position.z) < 6.4 and global_position.y > 5.8 and global_position.y < 11.0) or (global_position.y >= 12.6 and absf(global_position.x) < 12.0 and absf(global_position.z) < 7.5))
-	var on_stone := in_complex or (absf(global_position.x) < 23.2 and absf(global_position.z) < 12.2 and global_position.y > 5.4)
-	if (on_floor or in_shallow_water) and horiz_speed > 1.0:
+	var on_stone := deep_underground or in_complex or (absf(global_position.x) < 23.2 and absf(global_position.z) < 12.2 and global_position.y > 5.4)
+	if (on_floor or in_water_zone) and horiz_speed > 1.0:
 		_step_timer -= delta * (horiz_speed / WALK_SPEED)
 		if _step_timer <= 0.0:
-			_step_timer = 0.36 if in_shallow_water else 0.42
-			var surf := "water" if in_shallow_water else ("carpet" if on_carpet else ("stone" if on_stone else "grass"))
+			_step_timer = 0.48 if in_deep_water else (0.36 if in_water_zone else 0.42)
+			var surf := "water" if in_water_zone else ("carpet" if on_carpet else ("stone" if on_stone else "grass"))
 			AudioSfx.play_step(surf)
-		if not in_shallow_water and not on_carpet and not on_stone and horiz_speed > 2.2:
+		if not in_water_zone and not on_carpet and not on_stone and horiz_speed > 2.2:
 			_rustle_timer -= delta
 			if _rustle_timer <= 0.0:
 				_rustle_timer = randf_range(0.55, 0.95)
@@ -271,7 +356,7 @@ func _is_painting_unobstructed(pn: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return true
-	var q := PhysicsRayQueryParameters3D.create(cam_pos, face_pos, 1)
+	var q := PhysicsRayQueryParameters3D.create(cam_pos, face_pos, 5)
 	return space.intersect_ray(q).is_empty()
 
 

@@ -60,14 +60,17 @@ func _exit_tree() -> void:
 
 func _build_3d_viewport() -> void:
 	_sv = SubViewport.new()
+	var r_scale := clampf(float(ConfigManager.graphics.get("render_scale", 0.75)), 0.50, 1.35)
+	var aa_tier := int(ConfigManager.graphics.get("antialiasing", 1))
 	if DisplayServer.get_name() == "headless":
 		_sv.size = Vector2i(640, 400)
 	else:
 		var win_sz := DisplayServer.window_get_size()
-		var target_h := clampi(int(float(maxi(win_sz.y, 1080)) * 0.88), 1100, 1500)
+		var base_h := clampi(win_sz.y, 640, 1080)
+		var target_h := clampi(int(round(float(base_h) * 0.75 * r_scale)), 420, 960)
 		_sv.size = Vector2i(int(round(float(target_h) * 1.6)), target_h)
 	_sv.own_world_3d = true
-	_sv.msaa_3d = Viewport.MSAA_4X
+	_sv.msaa_3d = Viewport.MSAA_4X if (DisplayServer.get_name() == "headless" or aa_tier >= 3) else (Viewport.MSAA_2X if aa_tier >= 1 else Viewport.MSAA_DISABLED)
 	_sv.use_taa = false
 	_sv.use_debanding = true
 	_sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -296,12 +299,24 @@ func _free_spawn_pos() -> Vector2:
 			if cand.distance_to(o["pos"]) < float(o["r"]) + 0.9:
 				ok = false; break
 		if ok:
+			for r in _rivals:
+				if cand.distance_to(r["pos"] as Vector2) < 1.8:
+					ok = false; break
+		if ok:
+			for f in _foods:
+				if cand.distance_to(f["pos"] as Vector2) < 1.1:
+					ok = false; break
+		if ok:
+			for po in _poisons:
+				if cand.distance_to(po["pos"] as Vector2) < 1.1:
+					ok = false; break
+		if ok:
 			return cand
 	return Vector2(3.0, 2.0)
 
 
-func _spawn_item(is_poison: bool) -> void:
-	var pos := _free_spawn_pos()
+func _spawn_item(is_poison: bool, fixed_pos: Vector2 = Vector2(999, 999), forced_gold: int = -1) -> void:
+	var pos := fixed_pos if fixed_pos.x < 900.0 else _free_spawn_pos()
 	var node := Node3D.new()
 	node.position = Vector3(pos.x, 0.35, pos.y)
 	if is_poison:
@@ -313,7 +328,7 @@ func _spawn_item(is_poison: bool) -> void:
 		_world3d.add_child(node)
 		_poisons.append({"pos": pos, "node": node})
 	else:
-		var is_gold := randf() < 0.20
+		var is_gold := (forced_gold == 1) if forced_gold >= 0 else (randf() < 0.20)
 		var sph := SphereMesh.new(); sph.radius = 0.32 if not is_gold else 0.38; sph.height = sph.radius * 1.9
 		var mi := MeshInstance3D.new(); mi.mesh = sph; mi.material_override = _gold_mat if is_gold else _apple_mat
 		var leaf := _add_box(node, Vector3(0.20, 0.06, 0.12), Vector3(0.08, 0.34, 0.0), _make_mat(Color(0.2, 0.78, 0.25)))
@@ -321,6 +336,107 @@ func _spawn_item(is_poison: bool) -> void:
 		node.add_child(mi)
 		_world3d.add_child(node)
 		_foods.append({"pos": pos, "node": node, "gold": is_gold})
+
+
+func export_state() -> Dictionary:
+	if game_over:
+		return {}
+	var fs: Array = []
+	for f in _foods:
+		fs.append({"pos": f["pos"], "gold": bool(f.get("gold", false))})
+	var ps: Array = []
+	for p in _poisons:
+		ps.append(p["pos"])
+	var rs: Array = []
+	for r in _rivals:
+		rs.append({
+			"pos": r["pos"],
+			"angle": float(r["angle"]),
+			"len": int(r["len"]),
+			"trail": (r["trail"] as Array).duplicate(),
+			"alive": bool(r["alive"]),
+			"respawn_t": float(r["respawn_t"])
+		})
+	return {
+		"score": score,
+		"_p_pos": _p_pos,
+		"_p_angle": _p_angle,
+		"_p_target_angle": _p_target_angle,
+		"_p_len": _p_len,
+		"_p_trail": _p_trail.duplicate(),
+		"_poison_fx_t": _poison_fx_t,
+		"_foods": fs,
+		"_poisons": ps,
+		"_rivals": rs
+	}
+
+
+func import_state(data: Dictionary) -> void:
+	if data.is_empty() or _world3d == null:
+		return
+	score = int(data.get("score", 0))
+	game_over = false
+	_p_pos = data.get("_p_pos", _p_pos)
+	_p_angle = float(data.get("_p_angle", 0.0))
+	_p_target_angle = float(data.get("_p_target_angle", _p_angle))
+	_p_len = maxi(3, int(data.get("_p_len", 7)))
+	_poison_fx_t = float(data.get("_poison_fx_t", 0.0))
+	var pt: Variant = data.get("_p_trail", [])
+	if pt is Array:
+		_p_trail.assign(pt as Array)
+	_sync_snake_nodes(_p_nodes, _p_len, _p_head_mat, _p_body_mat, false)
+	for i in range(_p_nodes.size()):
+		var sp := _sample_trail(_p_trail, float(i) * SEG_SPACING)
+		_p_nodes[i].position = Vector3(sp.x, 0.32, sp.y)
+		if i == 0:
+			_p_nodes[i].rotation.y = -_p_angle
+
+	for f in _foods:
+		var fn: Node3D = f.get("node")
+		if is_instance_valid(fn): fn.queue_free()
+	_foods.clear()
+	for fd in (data.get("_foods", []) as Array):
+		if fd is Dictionary:
+			_spawn_item(false, fd.get("pos", Vector2.ZERO), 1 if bool(fd.get("gold", false)) else 0)
+
+	for p in _poisons:
+		var pn: Node3D = p.get("node")
+		if is_instance_valid(pn): pn.queue_free()
+	_poisons.clear()
+	for pd in (data.get("_poisons", []) as Array):
+		if pd is Vector2:
+			_spawn_item(true, pd as Vector2)
+
+	for r in _rivals:
+		for n: Node3D in r["nodes"]:
+			if is_instance_valid(n): n.queue_free()
+	_rivals.clear()
+	var saved_rivals: Array = data.get("_rivals", [])
+	for ri in range(saved_rivals.size()):
+		var sr: Dictionary = saved_rivals[ri]
+		var tr: Array[Vector2] = []
+		if sr.get("trail") is Array:
+			tr.assign(sr["trail"] as Array)
+		var rnodes: Array[Node3D] = []
+		var rlen := maxi(3, int(sr.get("len", 6)))
+		var rmat: Material = _rival_mats[ri % maxi(1, _rival_mats.size())]
+		_sync_snake_nodes(rnodes, rlen, rmat, rmat, true)
+		var r_alive := bool(sr.get("alive", true))
+		var r_ang := float(sr.get("angle", PI))
+		for k in range(rnodes.size()):
+			rnodes[k].visible = r_alive
+			var sp := _sample_trail(tr, float(k) * SEG_SPACING)
+			rnodes[k].position = Vector3(sp.x, 0.32, sp.y)
+			if k == 0:
+				rnodes[k].rotation.y = -r_ang
+		_rivals.append({
+			"pos": sr.get("pos", Vector2(7.5, 0.0)), "angle": r_ang, "len": rlen, "trail": tr,
+			"nodes": rnodes, "mat": rmat, "alive": r_alive, "respawn_t": float(sr.get("respawn_t", 0.0))
+		})
+	status_changed.emit("Довжина: %d  |  Суперників: %d" % [_p_len, _rivals.size()])
+	score_changed.emit(score)
+	if is_instance_valid(_hud):
+		_hud.queue_redraw()
 
 
 func on_key_pressed(phys_key: int) -> void:
@@ -480,9 +596,9 @@ func step_game(delta: float) -> void:
 					avoid_p = true; break
 			if not _hits_obstacle_or_wall(ahead, 0.5) and not avoid_p:
 				if look_a == 0.0:
-					ra = lerp_angle(ra, goal_ang, delta * 3.8)
+					ra = lerp_angle(ra, goal_ang, minf(delta * 3.8, 1.0))
 				else:
-					ra = lerp_angle(ra, test_ang, delta * 5.2)
+					ra = lerp_angle(ra, test_ang, minf(delta * 5.2, 1.0))
 				break
 
 		rp += Vector2.from_angle(ra) * 4.5 * delta
@@ -537,7 +653,7 @@ func step_game(delta: float) -> void:
 func _draw_hud() -> void:
 	if not is_instance_valid(_hud):
 		return
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	if _poison_fx_t > 0.0:
 		_hud.draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.55, 0.12, 0.85, _poison_fx_t * 0.25))
 		_hud.draw_string(f, Vector2(210, 44), "ОТРУТА! -3 СЕГМЕНТИ", HORIZONTAL_ALIGNMENT_CENTER, 220, 16, Color(0.92, 0.52, 1.0))

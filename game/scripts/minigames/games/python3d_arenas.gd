@@ -479,7 +479,7 @@ static func _build_theme_props(world: Node3D, theme: String, n: Array[Node3D], o
 				_sph(world, Vector3(s.x, 4.6, s.y), Vector3(4.8, 2.1, 4.8), c_ms, n)
 				_sph(world, Vector3(s.x + 1.1, 2.2, s.y), Vector3(0.45, 0.45, 0.45), wisp, n)
 				_add_obs(obs, s, 0.95)
-			_add_laser(world, haz, n, spn, Vector3(-11, 0.6, 0), Vector3(11, 0.6, 0), 2.4, Color(0.63, 0.94, 0.31))
+			_add_laser(world, haz, n, spn, Vector3(-11, 0.6, -12), Vector3(11, 0.6, -12), 2.4, Color(0.63, 0.94, 0.31))
 		"necropolis":
 			var p_m := make_mat(Color(0.73, 0.57, 0.37), "sandstone_rune.png", 0.7)
 			var ob_m := make_mat(Color(0.11, 0.11, 0.14), "", 0.25, 0.75)

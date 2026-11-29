@@ -84,8 +84,10 @@ func step_game(delta: float) -> void:
 
 func on_mouse_click(pos: Vector2) -> void:
 	if BTN_MODE.has_point(pos):
-		_cols = 6 if _cols == 4 else 4
+		var next_cols := 6 if _cols == 4 else 4
 		AudioSfx.play_ui_click()
+		reset_game()
+		_cols = next_cols
 		_deal_board()
 		return
 	if _hide_t > 0.0 or game_over:
@@ -131,7 +133,7 @@ func _update_status() -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.12, 0.09))
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 	for i: int in range(_cards.size()):
 		var rect := _card_rect(i)
 		var card: Dictionary = _cards[i]

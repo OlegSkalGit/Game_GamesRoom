@@ -127,13 +127,13 @@ func _build_track_frames() -> void:
 		Vector3(-16.0, 6.3, 72.0)
 	]
 
-	var road0 := _sample_hermite_road(sec0_pts, Vector3(1, 0, 0), Vector3(0, 0, 1), 3.0)
-	var road1 := _sample_hermite_road(sec1_pts, dir_s1, Vector3(0, 0, -1), 3.0)
-	var road2 := _sample_hermite_road(sec2_pts, Vector3(0, 0, -1), Vector3(-1, 0, 0), 3.0)
-	var road3 := _sample_hermite_road(sec3_pts, Vector3(-1, 0, 0), Vector3(-1, 0, 0), 3.0)
-	var road4 := _sample_hermite_road(sec4_pts, dir_s2, Vector3(0, 0, 1), 3.0)
-	var road5 := _sample_hermite_road(sec5_pts, Vector3(0, 0, 1), Vector3(1, 0, 0), 3.0)
-	var road6 := _sample_hermite_road(sec6_pts, Vector3(1, 0, 0), Vector3(1, 0, 0), 3.0)
+	var road0 := _sample_hermite_road(sec0_pts, Vector3(1, 0, 0), Vector3(0, 0, 1), 1.6)
+	var road1 := _sample_hermite_road(sec1_pts, dir_s1, Vector3(0, 0, -1), 1.6)
+	var road2 := _sample_hermite_road(sec2_pts, Vector3(0, 0, -1), Vector3(-1, 0, 0), 1.6)
+	var road3 := _sample_hermite_road(sec3_pts, Vector3(-1, 0, 0), Vector3(-1, 0, 0), 1.6)
+	var road4 := _sample_hermite_road(sec4_pts, dir_s2, Vector3(0, 0, 1), 1.6)
+	var road5 := _sample_hermite_road(sec5_pts, Vector3(0, 0, 1), Vector3(1, 0, 0), 1.6)
+	var road6 := _sample_hermite_road(sec6_pts, Vector3(1, 0, 0), Vector3(1, 0, 0), 1.6)
 
 	var empty_loop: Array[Dictionary] = []
 	var sections: Array = [
@@ -268,19 +268,21 @@ func _sample_spiral_helix(start_pos: Vector3, fwd_dir: Vector3, turn_sign: float
 	return out
 
 
-func _sample_hermite_road(ctrl_pts: Array[Vector3], entry_tan: Vector3, exit_tan: Vector3, step_m: float = 3.0) -> Array[Vector3]:
+func _sample_hermite_road(ctrl_pts: Array[Vector3], entry_tan: Vector3, exit_tan: Vector3, step_m: float = 1.6) -> Array[Vector3]:
 	var n := ctrl_pts.size()
 	var tans: Array[Vector3] = []
 	for i: int in range(n):
 		if i == 0:
 			var seg0 := ctrl_pts[0].distance_to(ctrl_pts[1])
-			tans.append(entry_tan.normalized() * maxf(seg0 * 0.85, 4.0))
+			tans.append(entry_tan.normalized() * maxf(seg0 * 0.72, 3.5))
 		elif i == n - 1:
 			var seg_e := ctrl_pts[n - 2].distance_to(ctrl_pts[n - 1])
-			tans.append(exit_tan.normalized() * maxf(seg_e * 0.85, 4.0))
+			tans.append(exit_tan.normalized() * maxf(seg_e * 0.72, 3.5))
 		else:
-			var d := 0.5 * (ctrl_pts[i].distance_to(ctrl_pts[i - 1]) + ctrl_pts[i].distance_to(ctrl_pts[i + 1]))
-			tans.append((ctrl_pts[i + 1] - ctrl_pts[i - 1]).normalized() * maxf(d * 0.90, 4.0))
+			var d_prev := ctrl_pts[i].distance_to(ctrl_pts[i - 1])
+			var d_next := ctrl_pts[i].distance_to(ctrl_pts[i + 1])
+			var d := minf(d_prev, d_next) * 0.85 + 0.15 * 0.5 * (d_prev + d_next)
+			tans.append((ctrl_pts[i + 1] - ctrl_pts[i - 1]).normalized() * maxf(d * 0.68, 3.5))
 	var out: Array[Vector3] = []
 	for i: int in range(n - 1):
 		var p0 := ctrl_pts[i]
@@ -1524,6 +1526,7 @@ func _process(delta: float) -> void:
 			r["lap"] = mini(LAPS_TOTAL, maxi(1, int(floor(maxf(prog, 0.0) / total_length)) + 1))
 			if not bool(r["finished"]) and prog >= float(LAPS_TOTAL) * total_length:
 				r["finished"] = true
+				r["finish_time"] = _race_elapsed
 
 		# Smooth racing line + overtaking offset
 		r["weave_phase"] = float(r["weave_phase"]) + delta * 0.42
@@ -1531,6 +1534,29 @@ func _process(delta: float) -> void:
 		r["lat"] = lerpf(my_lat, clampf(target_lat, -3.3, 3.3), clampf(delta * 3.2, 0.0, 1.0))
 
 		_sync_rival_transform(r, delta)
+
+
+func get_track_clearance_pos(cand_pos: Vector3, near_idx: int = -1, min_height: float = 0.85) -> Vector3:
+	if frames.is_empty():
+		return cand_pos
+	var out := cand_pos
+	var f_near := find_closest_frame(out, near_idx)
+	if not f_near.is_empty():
+		var f_pos: Vector3 = f_near["pos"]
+		var f_up: Vector3 = f_near["up"]
+		var f_right: Vector3 = f_near["right"]
+		var f_fwd: Vector3 = f_near["fwd"]
+		var delta_v := out - f_pos
+		var lat_proj := absf(delta_v.dot(f_right))
+		var fwd_proj := absf(delta_v.dot(f_fwd))
+		var up_proj := delta_v.dot(f_up)
+		if f_up.y > 0.25 and lat_proj <= float(f_near["width"]) * 0.65 and fwd_proj <= 4.5 and up_proj > -2.4 and up_proj < min_height:
+			out += f_up * (min_height - up_proj)
+	if terrain_height_fn.is_valid():
+		var th := float(terrain_height_fn.call(out.x, out.z))
+		if out.y < th + 0.85:
+			out.y = th + 0.85
+	return out
 
 
 func get_save_state() -> Dictionary:

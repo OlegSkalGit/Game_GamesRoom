@@ -149,7 +149,7 @@ func on_mouse_click(pos: Vector2) -> void:
 		return
 	if BTN_CHECK_CALL.has_point(pos):
 		_advance_street(0)
-	elif BTN_RAISE.has_point(pos):
+	elif BTN_RAISE.has_point(pos) and _p_chips >= 40 and _ai_chips >= 40:
 		_advance_street(40)
 	elif BTN_FOLD.has_point(pos):
 		_ai_chips += _pot; _street = 4; _reveal_ai = true
@@ -161,7 +161,7 @@ func on_mouse_click(pos: Vector2) -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.20, 0.16))
 	draw_rect(Rect2(20, 18, 600, 364), Color(0.75, 0.60, 0.25, 0.45), false, 2.0)
-	var f := ThemeDB.fallback_font
+	var f := ConfigManager.get_ui_font()
 
 	# AI Hand
 	for i in range(_ai_cards.size()):
