@@ -562,30 +562,70 @@ func _add_stair_ramp_collider(node_name: String, x_pos: float, width: float, p_a
 
 func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Material) -> void:
 	# Carved underground stone stairwell directly underneath East Wing stairs (X:12.5..16.5, Z:-2.2 -> -27.0)
-	var damp_stone := _mat(Color(0.14, 0.13, 0.14), 0.90, 0.06)
-	var iron_mat := _mat(Color(0.18, 0.14, 0.13), 0.55, 0.72)
+	var damp_stone := _pbr_mat("marble_01", Color(0.19, 0.19, 0.21), Vector3(3.0, 3.0, 1.0), 0.86, 0.06)
+	var step_tread := _pbr_mat("marble_01", Color(0.28, 0.28, 0.31), Vector3(2.5, 2.5, 1.0), 0.78, 0.08)
+	var iron_mat := _mat(Color(0.16, 0.14, 0.14), 0.45, 0.78)
+	var crimson_glow := _mat(Color(0.95, 0.20, 0.14), 0.35, 0.1, Color(0.95, 0.18, 0.12), 2.2)
+	var sconce_glow := _mat(Color(1.0, 0.62, 0.28), 0.35, 0.0, Color(1.0, 0.55, 0.20), 2.4)
 
-	# Rusted iron catacomb gateway & skull warning plaque at Z = -2.2 (local Y = -4.0)
+	# Pit Rim Fascia lining basement floor cutout (Y = -4.00 .. -4.42) so slab edges never expose raw gaps
+	_add_box_body(self, Vector3(0.14, 0.44, 5.2), Vector3(12.52, -4.21, -4.8), damp_stone, false)
+	_add_box_body(self, Vector3(0.14, 0.44, 5.2), Vector3(16.48, -4.21, -4.8), damp_stone, false)
+	_add_box_body(self, Vector3(4.1, 0.44, 0.14), Vector3(14.5, -4.21, -7.38), damp_stone, false)
+	_add_box_body(self, Vector3(4.1, 0.12, 0.14), Vector3(14.5, -4.05, -2.22), damp_stone, false)
+
+	# Open Wrought-Iron & Bronze Balustrades (left, right & North back rim) leaving clear view down the steps!
 	for rx: float in [12.55, 16.45]:
-		_add_box_body(self, Vector3(0.24, 3.1, 0.24), Vector3(rx, -2.45, -2.2), iron_mat, true)
-		_add_box_body(self, Vector3(0.10, 0.92, 5.2), Vector3(rx, -3.54, -4.8), bronze_mat, true)
-	_add_box_body(self, Vector3(4.2, 0.26, 0.30), Vector3(14.5, -0.92, -2.2), iron_mat, false)
+		_add_box_body(self, Vector3(0.16, 0.14, 5.2), Vector3(rx, -3.93, -4.8), damp_stone, true)
+		_add_box_body(self, Vector3(0.10, 0.07, 5.2), Vector3(rx, -3.02, -4.8), bronze_mat, true)
+		_add_box_body(self, Vector3(0.06, 0.04, 5.2), Vector3(rx, -3.48, -4.8), iron_mat, false)
+		for pz_i in range(4):
+			var post_z := -2.2 - float(pz_i) * 1.72
+			var p_h := 2.65 if pz_i == 0 else 1.02
+			var p_y := (-4.0 + p_h * 0.5)
+			_add_box_body(self, Vector3(0.22 if pz_i == 0 else 0.09, p_h, 0.22 if pz_i == 0 else 0.09), Vector3(rx, p_y, post_z), iron_mat, pz_i == 0)
+		for bal_z in [-2.85, -3.50, -4.55, -5.20, -6.25, -6.90]:
+			_add_box_body(self, Vector3(0.04, 0.90, 0.04), Vector3(rx, -3.48, bal_z), iron_mat, false)
+
+	# North Back Safety Balustrade closing Z = -7.36 edge near Card Club paintings
+	_add_box_body(self, Vector3(4.0, 0.14, 0.16), Vector3(14.5, -3.93, -7.36), damp_stone, true)
+	_add_box_body(self, Vector3(4.0, 0.07, 0.10), Vector3(14.5, -3.02, -7.36), bronze_mat, true)
+	_add_box_body(self, Vector3(4.0, 0.04, 0.06), Vector3(14.5, -3.48, -7.36), iron_mat, false)
+	for bx in [13.2, 13.85, 14.5, 15.15, 15.8]:
+		_add_box_body(self, Vector3(0.04, 0.90, 0.04), Vector3(bx, -3.48, -7.36), iron_mat, false)
+
+	# Imposing Catacomb Entrance Archway at Z = -2.2 with eye-level warning plaque & sleek twin lanterns
+	_add_box_body(self, Vector3(4.24, 0.28, 0.30), Vector3(14.5, -1.46, -2.2), iron_mat, false)
+	_add_box_body(self, Vector3(3.60, 0.42, 0.10), Vector3(14.5, -1.78, -2.14), iron_mat, false)
+	_add_box_body(self, Vector3(3.68, 0.05, 0.12), Vector3(14.5, -1.57, -2.14), bronze_mat, false)
+	_add_box_body(self, Vector3(3.68, 0.05, 0.12), Vector3(14.5, -1.99, -2.14), bronze_mat, false)
 
 	var sign_lbl := Label3D.new()
 	_reg_sign(sign_lbl, "lab_sign_entrance")
-	sign_lbl.position = Vector3(14.5, -1.25, -2.0)
-	sign_lbl.pixel_size = 0.0040
-	sign_lbl.font_size = 32
-	sign_lbl.modulate = Color(0.98, 0.36, 0.28)
+	sign_lbl.position = Vector3(14.5, -1.78, -2.06)
+	sign_lbl.pixel_size = 0.0038
+	sign_lbl.font_size = 30
+	sign_lbl.modulate = Color(1.0, 0.34, 0.24)
 	add_child(sign_lbl)
 
+	# Sleek iron threshold bar & caged crimson wall lanterns on entrance pillars
+	_add_box_body(self, Vector3(3.84, 0.02, 0.16), Vector3(14.5, -3.99, -2.18), iron_mat, false)
+	for rx: float in [12.55, 16.45]:
+		_add_box_body(self, Vector3(0.32, 0.12, 0.32), Vector3(rx, -1.34, -2.2), bronze_mat, false)
+		_add_box_body(self, Vector3(0.18, 0.04, 0.18), Vector3(rx, -2.18, -2.03), iron_mat, false)
+		_add_box_body(self, Vector3(0.18, 0.04, 0.18), Vector3(rx, -2.42, -2.03), iron_mat, false)
+		_add_box_body(self, Vector3(0.11, 0.18, 0.11), Vector3(rx, -2.30, -2.03), crimson_glow, false)
 	var arch_l := OmniLight3D.new()
-	arch_l.position = Vector3(14.5, -1.4, -1.8)
+	arch_l.position = Vector3(14.5, -2.15, -1.85)
 	arch_l.light_color = Color(0.98, 0.28, 0.18)
-	arch_l.light_energy = 1.65
-	arch_l.omni_range = 8.5
+	arch_l.light_energy = 1.95
+	arch_l.omni_range = 10.5
 	arch_l.shadow_enabled = false
 	add_child(arch_l)
+
+	# Tunnel mouth archway frame at Z = -7.4 under North basement rim
+	_add_box_body(self, Vector3(4.16, 0.34, 0.34), Vector3(14.5, -4.38, -7.36), damp_stone, true)
+	_add_box_body(self, Vector3(4.16, 0.06, 0.38), Vector3(14.5, -4.55, -7.36), iron_mat, false)
 
 	# 32 wet granite steps from local (Y=-4.0, Z=-2.2) down to (Y=-20.05, Z=-24.2) + flat entry landing
 	var step_count := 32
@@ -594,15 +634,23 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	for i in range(step_count):
 		var sy := -4.0 - (float(i) + 0.5) * drop_y
 		var sz := -2.2 - (float(i) + 0.5) * run_z
-		_add_box_body(self, Vector3(3.8, drop_y + 0.22, run_z + 0.08), Vector3(14.5, sy - 0.10, sz), damp_stone, false)
+		_add_box_body(self, Vector3(3.84, drop_y + 0.22, run_z + 0.08), Vector3(14.5, sy - 0.10, sz), damp_stone, false)
+		_add_box_body(self, Vector3(3.64, 0.03, run_z + 0.04), Vector3(14.5, sy + drop_y * 0.5 - 0.01, sz), step_tread, false)
+		_add_box_body(self, Vector3(3.66, 0.03, 0.05), Vector3(14.5, sy + drop_y * 0.5 + 0.008, sz + run_z * 0.45), bronze_mat if i < 12 else iron_mat, false)
 
-	_add_box_body(self, Vector3(4.0, 0.40, 4.0), Vector3(14.5, -20.25, -26.0), damp_stone, true)
+	_add_box_body(self, Vector3(4.2, 0.40, 4.2), Vector3(14.5, -20.25, -26.1), damp_stone, true)
 	_add_stair_ramp_collider("LabEntranceRamp", 14.5, 3.8, Vector2(-2.22, -4.00), Vector2(-24.20, -20.05))
 
-	# Enclosing sloped stone tunnel walls & vault roof starting cleanly below basement floor (Y<-4.0)
-	_add_box_body(self, Vector3(0.32, 16.8, 25.0), Vector3(12.44, -12.42, -14.6), damp_stone, true)
-	_add_box_body(self, Vector3(0.32, 16.8, 25.0), Vector3(16.56, -12.42, -14.6), damp_stone, true)
-	var roof_p0 := Vector2(-7.4, -4.36)
+	# Enclosing stone tunnel walls & vault roof starting cleanly below basement floor (Y<-4.0) + airtight bottom junction
+	_add_box_body(self, Vector3(0.32, 16.8, 25.2), Vector3(12.44, -12.42, -14.7), damp_stone, true)
+	_add_box_body(self, Vector3(0.32, 16.8, 25.2), Vector3(16.56, -12.42, -14.7), damp_stone, true)
+	# Airtight jamb columns, ceiling cap & stone doorway lintel bridging 4.12m tunnel cleanly into 6m wide BasementLabyrinth entrance at Z = -27.0
+	_add_box_body(self, Vector3(1.15, 4.6, 0.42), Vector3(12.02, -17.85, -27.02), damp_stone, true)
+	_add_box_body(self, Vector3(1.15, 4.6, 0.42), Vector3(16.98, -17.85, -27.02), damp_stone, true)
+	_add_box_body(self, Vector3(6.2, 0.40, 2.7), Vector3(14.5, -15.50, -26.05), damp_stone, true)
+	_add_box_body(self, Vector3(6.2, 0.48, 0.60), Vector3(14.5, -15.80, -27.02), damp_stone, true)
+
+	var roof_p0 := Vector2(-7.36, -4.34)
 	var roof_p1 := Vector2(-25.2, -15.70)
 	var r_dz := roof_p1.x - roof_p0.x
 	var r_dy := roof_p0.y - roof_p1.y
@@ -627,13 +675,17 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	roof_node.add_child(roof_mi)
 	add_child(roof_node)
 
-	# 2 dim sconce lights halfway down the dark tunnel
-	for s_i in [10, 22]:
+	# Atmospheric wall sconces descending down the catacomb stairway
+	for s_i in [3, 10, 17, 24, 30]:
+		var sy_s := -4.0 - float(s_i) * drop_y + 2.15
+		var sz_s := -2.2 - float(s_i) * run_z
+		var side_x := 12.66 if (s_i % 2 == 1) else 16.34
+		_add_box_body(self, Vector3(0.14, 0.24, 0.14), Vector3(side_x, sy_s, sz_s), sconce_glow, false)
 		var sl := OmniLight3D.new()
-		sl.position = Vector3(14.5, -4.0 - float(s_i) * drop_y + 2.3, -2.2 - float(s_i) * run_z)
-		sl.light_color = Color(0.95, 0.45, 0.22)
-		sl.light_energy = 1.2
-		sl.omni_range = 9.0
+		sl.position = Vector3(14.5, sy_s + 0.15, sz_s)
+		sl.light_color = Color(0.96, 0.42, 0.20) if s_i < 20 else Color(0.92, 0.18, 0.16)
+		sl.light_energy = 1.45 if s_i < 12 else 1.25
+		sl.omni_range = 10.5
 		sl.shadow_enabled = false
 		add_child(sl)
 
@@ -727,7 +779,7 @@ func _build_basement_vault() -> void:
 	_add_box_body(self, Vector3(0.22, 3.1, 0.48), Vector3(-16.2, -2.45, 0.0), vault_steel, false)
 
 	# --- ROOM 1: CARD CLUB DETAILS (X:+5.2..+19.0) ---
-	_add_box_body(self, Vector3(6.8, 0.025, 7.6), Vector3(10.0, -3.99, 0.0), runner_mat, false)
+	_add_box_body(self, Vector3(5.6, 0.025, 7.6), Vector3(9.6, -3.99, 0.0), runner_mat, false)
 	_add_box_body(self, Vector3(0.4, 0.72, 0.4), Vector3(8.8, -3.64, -1.0), dark_walnut, true)
 	_add_box_body(self, Vector3(2.8, 0.12, 1.5), Vector3(8.8, -3.22, -1.0), dark_walnut, true)
 	_add_box_body(self, Vector3(2.5, 0.04, 1.2), Vector3(8.8, -3.14, -1.0), baize_mat, false)

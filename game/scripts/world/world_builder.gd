@@ -659,7 +659,11 @@ func _apply_terrain_track_cleanup(res: int, sand_pair: Array[Texture2D], floor_p
 							terrain.data.set_control_base_id(pos2, 0)
 							terrain.data.set_control_overlay_id(pos2, 3)
 							terrain.data.set_control_blend(pos2, clampf((n_val - 0.14) * 3.2, 0.0, 0.88))
-		terrain.data.update_maps(Terrain3DRegion.TYPE_MAX, true, false)
+	# Cut Terrain3D stairwell hole cleanly underneath East Casino basement & tunnel mouth (hidden under building/North terrace)
+	for hx: int in range(13, 17):
+		for hz: int in range(-9, -2):
+			terrain.data.set_control_hole(Vector3(float(hx), 0.0, float(hz)), true)
+	terrain.data.update_maps(Terrain3DRegion.TYPE_MAX, true, false)
 
 
 func _extract_merged_mesh(scene_path: String) -> ArrayMesh:

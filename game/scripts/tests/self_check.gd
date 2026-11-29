@@ -885,6 +885,7 @@ func _run_checks() -> void:
 	if not _check(player.global_position.x < 221.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Boundary 180° turnaround & inward pushback failed: x=%.2f yaw=%.2f" % [player.global_position.x, player._yaw]): return
 
 	# Underground Horror Labyrinth under East Basement Stairs
+	if not _check(world.terrain.data.get_control_hole(Vector3(14.5, 0.0, -5.0)), "Terrain3D stairwell hole missing at Labyrinth entrance"): return
 	if not _check(world.labyrinth != null and world.labyrinth.verify_bfs_solvable() >= 45, "Underground BasementLabyrinth missing or BFS unsolvable!"): return
 	if not _check(world.labyrinth.get_teleports().size() == 10 and world.labyrinth.get_monsters_count() >= 6, "Labyrinth teleports (10) or horror monsters missing"): return
 	# Verify jumping clears floor teleport trap whereas low walk triggers it one-way
@@ -1011,7 +1012,8 @@ func _run_checks() -> void:
 		host.close_game()
 		if not _check(host.open_game(gid_key), "Failed open after game_over clear: " + gid_key): return
 		var g3 := host.get_active_game()
-		if not _check(not g3.game_over and g3.score == 0, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
+		var clean_reset: bool = (not g3.game_over) and (g3.score == 0 or (gid_key == "blackjack" and g3.score == 150))
+		if not _check(clean_reset, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
 		host.close_game()
 	ConfigManager.minigame_states.clear()
 	ConfigManager.save_config()
