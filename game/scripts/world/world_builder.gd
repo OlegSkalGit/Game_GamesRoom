@@ -44,6 +44,7 @@ var _track_spatial: Dictionary = {}
 var _baked_track_heights: PackedFloat32Array = PackedFloat32Array()
 var _t3d_noise_tex: Texture2D
 var _t3d_lightweight_shader: Shader
+var _underground_culled: bool = false
 
 
 static func _use_lightweight_terrain_shader() -> bool:
@@ -116,6 +117,10 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 	if target == null:
 		return
+	if _underground_culled and not snap_now:
+		if weather:
+			weather.player_node = target
+		return
 	if terrain:
 		if terrain.clipmap_target != target:
 			terrain.clipmap_target = target
@@ -128,6 +133,26 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 	var sg_singleton := get_node_or_null("/root/SimpleGrass")
 	if sg_singleton:
 		sg_singleton.call("set_player_position", target.global_position)
+
+
+func set_underground_cull(culled: bool) -> void:
+	if _underground_culled == culled:
+		return
+	_underground_culled = culled
+	var ext_vis := not culled
+	for ch in get_children():
+		if ch == labyrinth or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
+			continue
+		if ch is Node3D:
+			(ch as Node3D).visible = ext_vis
+	if is_instance_valid(wildlife):
+		wildlife.set_process(ext_vis)
+	if is_instance_valid(ferris_wheel):
+		ferris_wheel.set_process(ext_vis)
+	if is_instance_valid(race_track):
+		race_track.set_process(ext_vis)
+	if ext_vis and weather and weather.player_node:
+		set_world_focus(weather.player_node, true)
 
 
 func _init_noises() -> void:

@@ -37,9 +37,6 @@ float micro_ripples(vec2 p, float t) {
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (abs(wp.x) < 25.0 && wp.z > -34.0 && wp.z < 15.0) {
-		VERTEX.y -= 30.0;
-	}
 	float t = TIME * (0.65 + wind_strength * 0.95);
 	float w_amp = wave_height * (0.60 + wind_strength * 0.75);
 	float disp = wave_displacement(wp.xz, t, w_amp);
@@ -50,6 +47,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (abs(world_pos.x) < 24.5 && world_pos.z > -13.0 && world_pos.z < 13.0) {
+		discard;
+	}
 	float t = TIME * (0.65 + wind_strength * 0.95);
 	float t_frag = TIME * (0.80 + wave_speed * 1.2 + wind_strength * 1.0);
 	float w_amp = wave_height * (0.60 + wind_strength * 0.75);

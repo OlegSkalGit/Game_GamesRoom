@@ -617,9 +617,9 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 		_add_box_body(self, Vector3(0.11, 0.18, 0.11), Vector3(rx, -2.30, -2.03), crimson_glow, false)
 	var arch_l := OmniLight3D.new()
 	arch_l.position = Vector3(14.5, -2.15, -1.85)
-	arch_l.light_color = Color(0.98, 0.28, 0.18)
-	arch_l.light_energy = 1.95
-	arch_l.omni_range = 10.5
+	arch_l.light_color = Color(0.98, 0.42, 0.24)
+	arch_l.light_energy = 2.2
+	arch_l.omni_range = 11.5
 	arch_l.shadow_enabled = false
 	add_child(arch_l)
 
@@ -675,17 +675,17 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	roof_node.add_child(roof_mi)
 	add_child(roof_node)
 
-	# Atmospheric wall sconces descending down the catacomb stairway
-	for s_i in [3, 10, 17, 24, 30]:
+	# Atmospheric wall sconces descending down the catacomb stairway (4 lights keep OpenGL <= 8 per mesh)
+	for s_i in [3, 11, 20, 29]:
 		var sy_s := -4.0 - float(s_i) * drop_y + 2.15
 		var sz_s := -2.2 - float(s_i) * run_z
 		var side_x := 12.66 if (s_i % 2 == 1) else 16.34
 		_add_box_body(self, Vector3(0.14, 0.24, 0.14), Vector3(side_x, sy_s, sz_s), sconce_glow, false)
 		var sl := OmniLight3D.new()
 		sl.position = Vector3(14.5, sy_s + 0.15, sz_s)
-		sl.light_color = Color(0.96, 0.42, 0.20) if s_i < 20 else Color(0.92, 0.18, 0.16)
-		sl.light_energy = 1.45 if s_i < 12 else 1.25
-		sl.omni_range = 10.5
+		sl.light_color = Color(0.98, 0.50, 0.26) if s_i < 20 else Color(0.94, 0.28, 0.22)
+		sl.light_energy = 2.0 if s_i < 15 else 1.75
+		sl.omni_range = 12.5
 		sl.shadow_enabled = false
 		add_child(sl)
 
@@ -1705,7 +1705,7 @@ func _batch_static_meshes() -> void:
 		var lp := ltf.origin
 		var sz := mi.get_aabb().size
 		var max_dim := maxf(maxf(sz.x, sz.y), sz.z)
-		var zone := "B" if lp.y < -0.2 else ("M" if lp.y > 6.6 else ("W" if lp.x < -8.8 else ("E" if lp.x > 8.8 else "C")))
+		var zone := "S" if (lp.z < -7.5 and lp.y < -1.2) else ("B" if lp.y < -0.2 else ("M" if lp.y > 6.6 else ("W" if lp.x < -8.8 else ("E" if lp.x > 8.8 else "C"))))
 		var sh_tag := 1 if max_dim >= 0.45 else 0
 		var key := "%s_%d_%d" % [zone, sh_tag, mat.get_instance_id()]
 		if not buckets.has(key):

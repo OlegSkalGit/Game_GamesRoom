@@ -38,15 +38,11 @@ var _casino_room
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
 var _last_hud_min: int = -1
-var _was_underground: bool = false
-var _saved_bg_mode: int = -1
-var _saved_ambient_src: int = -1
-var _saved_ambient_energy: float = 1.0
-var _saved_fog_enabled: bool = false
-var _saved_fog_color: Color = Color.BLACK
-var _saved_fog_density: float = 0.0
-var _saved_sun_light_e: float = 1.0
-var _saved_moon_light_e: float = 0.25
+var _ug_fade: float = 0.0
+var _ext_culled: bool = false
+var _ug_was_active: bool = false
+var _base_sun_e: float = 1.85
+var _base_moon_e: float = 0.25
 var _vis_step: int = 0
 var god_rays_effect: GodRaysEffect
 
@@ -56,6 +52,9 @@ func setup(p_sky: Sky3D, p_water_mat: ShaderMaterial, p_foliage_mats: Array[Shad
 	water_material = p_water_mat
 	foliage_materials = p_foliage_mats
 	player_node = p_player
+	if sky3d and sky3d.environment:
+		sky3d.environment.fog_enabled = true
+		sky3d.environment.fog_density = 0.00001
 	_build_rain_particles()
 	_build_lightning()
 	apply_time_settings()
@@ -132,18 +131,19 @@ func _sync_darkness_lights() -> void:
 		var sy := get_sun_y()
 		sky3d.sun.shadow_enabled = (sh_tier > 0) and (sy > -0.02)
 		sky3d.moon.shadow_enabled = (sh_tier >= 2) and (sy <= -0.02)
-	if is_instance_valid(_ferris_wheel):
+	if is_instance_valid(_ferris_wheel) and not _ext_culled:
 		_ferris_wheel.set_darkness(is_dark, dark_k)
 	if is_instance_valid(_casino_room):
-		_casino_room.set_searchlights_active(is_dark, dark_k)
+		_casino_room.set_searchlights_active(is_dark and not _ext_culled, dark_k)
 	if _road_bulb_mat:
 		_road_bulb_mat.emission_energy_multiplier = 4.6 * dark_k if is_dark else 0.0
-	for rl: OmniLight3D in _road_lanterns:
-		if is_instance_valid(rl):
-			rl.visible = is_dark and dark_k > 0.02
-			rl.light_energy = 5.4 * dark_k
+	if not _ext_culled:
+		for rl: OmniLight3D in _road_lanterns:
+			if is_instance_valid(rl):
+				rl.visible = is_dark and dark_k > 0.02
+				rl.light_energy = 5.4 * dark_k
 	# SceneTree tweens pause when tree.paused is true; snap Sky3D sky contribution right away.
-	if get_tree() and get_tree().paused and sky3d and sky3d.environment:
+	if _ug_fade <= 0.001 and get_tree() and get_tree().paused and sky3d and sky3d.environment:
 		var tw: Variant = sky3d.get("_contrib_tween")
 		if tw is Tween:
 			(tw as Tween).kill()
@@ -329,51 +329,83 @@ func _apply_visual_state(rate: float) -> void:
 		_cloud_cov = lerpf(_cloud_cov, t_cloud, rate)
 		_fog_dens = lerpf(_fog_dens, t_fog, rate)
 
-	var deep_underground := (player_node != null and player_node.global_position.y < -6.0)
-	var env: Environment = sky3d.environment if sky3d else null
-	if deep_underground != _was_underground and env != null:
-		_was_underground = deep_underground
-		var sl := sky3d.get_node_or_null("SunLight") as DirectionalLight3D
-		var ml := sky3d.get_node_or_null("MoonLight") as DirectionalLight3D
-		if deep_underground:
-			_saved_bg_mode = env.background_mode
-			_saved_ambient_src = env.ambient_light_source
-			_saved_ambient_energy = env.ambient_light_energy
-			_saved_fog_enabled = env.fog_enabled
-			_saved_fog_color = env.fog_light_color
-			_saved_fog_density = env.fog_density
-			if sl:
-				_saved_sun_light_e = sl.light_energy
-				sl.light_energy = 0.0
-				sl.visible = false
-			if ml:
-				_saved_moon_light_e = ml.light_energy
-				ml.light_energy = 0.0
-				ml.visible = false
-			env.background_mode = Environment.BG_COLOR
-			env.background_color = Color(0.008, 0.008, 0.012)
-			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-			env.ambient_light_color = Color(0.024, 0.020, 0.028)
-			env.ambient_light_energy = 0.055
-			env.fog_enabled = true
-			env.fog_light_color = Color(0.012, 0.010, 0.015)
-			env.fog_density = 0.026
-		else:
-			if _saved_bg_mode >= 0:
-				env.background_mode = _saved_bg_mode
-				env.ambient_light_source = _saved_ambient_src
-				env.ambient_light_energy = _saved_ambient_energy
-				env.fog_enabled = _saved_fog_enabled
-				env.fog_light_color = _saved_fog_color
-				env.fog_density = _saved_fog_density
-			if sl:
-				sl.visible = true
-				sl.light_energy = _saved_sun_light_e
-			if ml:
-				ml.visible = true
-				ml.light_energy = _saved_moon_light_e
+	var ug_t := 0.0
+	var in_shaft := false
+	if player_node != null:
+		var pp := player_node.global_position
+		# Trigger smooth fade only inside enclosed East stairwell or below all lakebeds (never while diving outdoors!)
+		in_shaft = (pp.y < -3.5) or (pp.y < 1.5 and absf(pp.x - 14.5) < 4.5 and pp.z < -2.0 and pp.z > -28.0)
+		if in_shaft:
+			ug_t = clampf((0.6 - pp.y) / 9.2, 0.0, 1.0)
+	_ug_fade = ug_t
+	var deep_underground := ug_t > 0.85
 
-	if sky3d.sky and not deep_underground:
+	var env: Environment = sky3d.environment if sky3d else null
+	var sl := sky3d.sun if sky3d else null
+	var ml := sky3d.moon if sky3d else null
+	if ug_t <= 0.001:
+		if _ug_was_active:
+			_ug_was_active = false
+			if sky3d and sky3d.sky:
+				if sky3d.sky.has_method("_update_sun_light_energy"):
+					sky3d.sky.call("_update_sun_light_energy")
+				if sky3d.sky.has_method("_update_moon_light_energy"):
+					sky3d.sky.call("_update_moon_light_energy")
+			if env != null and sky3d != null:
+				var ret_contrib := sky3d.sky_contribution
+				if not sky3d.is_day() and sky3d.night_ambient_boost:
+					ret_contrib = minf(sky3d.night_sky_contribution, sky3d.sky_contribution)
+				env.ambient_light_sky_contribution = ret_contrib
+			_sync_darkness_lights()
+		if sl:
+			_base_sun_e = sl.light_energy
+		if ml:
+			_base_moon_e = ml.light_energy
+	else:
+		if not _ug_was_active:
+			_ug_was_active = true
+			if sl:
+				_base_sun_e = sl.light_energy
+			if ml:
+				_base_moon_e = ml.light_energy
+		if sl:
+			sl.light_energy = _base_sun_e * (1.0 - ug_t)
+		if ml:
+			ml.light_energy = _base_moon_e * (1.0 - ug_t)
+
+	if env != null and sky3d != null:
+		if not env.fog_enabled:
+			env.fog_enabled = true
+		var base_sky_contrib := sky3d.sky_contribution
+		if not sky3d.is_day() and sky3d.night_ambient_boost:
+			base_sky_contrib = minf(sky3d.night_sky_contribution, sky3d.sky_contribution)
+		if ug_t > 0.001:
+			var tw: Variant = sky3d.get("_contrib_tween")
+			if tw is Tween:
+				(tw as Tween).kill()
+			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
+		env.background_energy_multiplier = lerpf(1.0, 0.02, ug_t)
+		env.ambient_light_color = Color(0.055, 0.050, 0.068)
+		env.ambient_light_energy = lerpf(sky3d.ambient_energy, 0.14, ug_t)
+		env.fog_light_color = Color(0.55, 0.65, 0.78).lerp(Color(0.014, 0.012, 0.018), ug_t)
+		env.fog_density = lerpf(0.00001, 0.022, ug_t)
+
+	var wb := get_parent()
+	if wb != null:
+		var rp := wb.get("_reflection_probe") as ReflectionProbe
+		if is_instance_valid(rp):
+			rp.intensity = 1.0 - ug_t
+		if player_node != null and wb.has_method("set_underground_cull"):
+			var want_cull := _ext_culled
+			if player_node.global_position.y < -8.8:
+				want_cull = true
+			elif player_node.global_position.y > -7.2:
+				want_cull = false
+			if want_cull != _ext_culled:
+				_ext_culled = want_cull
+				wb.call("set_underground_cull", want_cull)
+
+	if sky3d.sky and ug_t <= 0.001:
 		var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
 		sky3d.clouds_enabled = clouds_tier > 0
 		var want_fog := _target_weather != WeatherType.CLEAR or _rain_amount > 0.05

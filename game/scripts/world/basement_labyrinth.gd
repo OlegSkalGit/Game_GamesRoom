@@ -22,6 +22,8 @@ var _bfs_path: Array[Vector2i] = []
 
 var _player: Node3D
 var _lamps: Array[Dictionary] = []
+var _bulb_mm: MultiMesh
+var _chunks: Array[MeshInstance3D] = []
 var _light_pool: Array[OmniLight3D] = []
 var _teleports: Array[Dictionary] = [] # {"type":"corridor"|"floor", "pos":Vector3, "dir":Vector3, "dest":Vector3, "ring":Node3D}
 var _clues: Array[Dictionary] = []
@@ -49,6 +51,7 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_clues()
 	_build_exit_sanctuary()
 	_spawn_monsters()
+	ConfigManager.graphics_changed.connect(_sync_chunk_shadows)
 	set_process(true)
 
 
@@ -226,10 +229,9 @@ func _build_geometry_and_colliders() -> void:
 	var wall_mat: StandardMaterial3D = mats[0]
 	var floor_mat: StandardMaterial3D = mats[1]
 
-	# Chunk into 7x7 regions (10x10 tiles each) so draw calls stay low and frustum culling works fast
-	var chunk_sz := 10
-	var occ_pts: PackedVector3Array = PackedVector3Array()
-	var occ_idx: PackedInt32Array = PackedInt32Array()
+	# Chunk into 6x6 regions (36m x 36m) for tight frustum culling and OpenGL per-mesh light budget
+	var chunk_sz := 6
+	var cast_sh := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(ConfigManager.graphics.get("shadows", 1)) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	for cz_c in range(0, GRID_N, chunk_sz):
 		for cx_c in range(0, GRID_N, chunk_sz):
@@ -259,16 +261,12 @@ func _build_geometry_and_colliders() -> void:
 					# Side masonry walls strictly facing closed neighbors
 					if not is_tile_open(tx, tz - 1):
 						_add_quad(st_w, Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y0, z0), Vector3.BACK)
-						_add_occ_quad(occ_pts, occ_idx, Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y0, z0))
 					if not is_tile_open(tx, tz + 1) and Vector2i(tx, tz) != TUNNEL_LINK_TILE:
 						_add_quad(st_w, Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3(x0, y0, z1), Vector3.FORWARD)
-						_add_occ_quad(occ_pts, occ_idx, Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3(x0, y0, z1))
 					if not is_tile_open(tx - 1, tz):
 						_add_quad(st_w, Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), Vector3(x0, y0, z0), Vector3.RIGHT)
-						_add_occ_quad(occ_pts, occ_idx, Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), Vector3(x0, y0, z0))
 					if not is_tile_open(tx + 1, tz):
 						_add_quad(st_w, Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x1, y0, z1), Vector3.LEFT)
-						_add_occ_quad(occ_pts, occ_idx, Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x1, y0, z1))
 
 			if not has_geom:
 				continue
@@ -285,17 +283,9 @@ func _build_geometry_and_colliders() -> void:
 				var mi := MeshInstance3D.new()
 				mi.name = "LabChunk_%d_%d" % [cx_c, cz_c]
 				mi.mesh = mesh
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				mi.visibility_range_end = 95.0
+				mi.cast_shadow = cast_sh
 				add_child(mi)
-
-	# Single ArrayOccluder3D for ultra-fast indoor visibility culling
-	if occ_pts.size() > 0:
-		var occ := ArrayOccluder3D.new()
-		occ.set_arrays(occ_pts, occ_idx)
-		var oi := OccluderInstance3D.new()
-		oi.occluder = occ
-		add_child(oi)
+				_chunks.append(mi)
 
 	# Merged Floor + Wall Physics Body
 	var body := StaticBody3D.new()
@@ -341,11 +331,11 @@ func _add_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vecto
 	st.set_uv(Vector2(1, 1)); st.add_vertex(p3)
 
 
-func _add_occ_quad(pts: PackedVector3Array, idx: PackedInt32Array, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
-	var base := pts.size()
-	pts.append(p0); pts.append(p1); pts.append(p2); pts.append(p3)
-	idx.append(base); idx.append(base + 1); idx.append(base + 2)
-	idx.append(base); idx.append(base + 2); idx.append(base + 3)
+func _sync_chunk_shadows() -> void:
+	var cast_sh := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(ConfigManager.graphics.get("shadows", 1)) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for mi in _chunks:
+		if is_instance_valid(mi):
+			mi.cast_shadow = cast_sh
 
 
 func _build_lamps() -> void:
@@ -353,11 +343,20 @@ func _build_lamps() -> void:
 	fixture_mat.albedo_color = Color(0.14, 0.14, 0.16)
 	fixture_mat.metallic = 0.8
 
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bulb_mat.vertex_color_use_as_albedo = true
+	bulb_mat.albedo_color = Color.WHITE
+
 	var bulb_mesh := SphereMesh.new()
 	bulb_mesh.radius = 0.16; bulb_mesh.height = 0.24; bulb_mesh.radial_segments = 10; bulb_mesh.rings = 5
+	bulb_mesh.material = bulb_mat
 	var cage_mesh := BoxMesh.new()
 	cage_mesh.size = Vector3(0.46, 0.14, 0.46)
+	cage_mesh.material = fixture_mat
 
+	var lamp_positions: Array[Vector3] = []
+	var lamp_colors: Array[Color] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9941
 	for tz in range(1, GRID_N - 1, 2):
@@ -369,41 +368,56 @@ func _build_lamps() -> void:
 			if not near_ent and rng.randf() > 0.16:
 				continue
 			var pos := tile_to_world(tx, tz) + Vector3(0.0, WALL_H - 0.18, 0.0)
-			var base_mi := MeshInstance3D.new()
-			base_mi.mesh = cage_mesh; base_mi.material_override = fixture_mat; base_mi.position = pos + Vector3(0, 0.12, 0)
-			base_mi.visibility_range_end = 55.0
-			add_child(base_mi)
-
-			var bmat := StandardMaterial3D.new()
 			var eerie_sickly := rng.randf() < 0.35
-			var col := Color(0.86, 0.32, 0.22) if eerie_sickly else Color(1.0, 0.72, 0.36)
-			bmat.albedo_color = col
-			bmat.emission_enabled = true
-			bmat.emission = col
-			bmat.emission_energy_multiplier = 2.6
-
-			var bmi := MeshInstance3D.new()
-			bmi.mesh = bulb_mesh; bmi.material_override = bmat; bmi.position = pos
-			bmi.visibility_range_end = 55.0
-			add_child(bmi)
-
+			var col := Color(0.86, 0.32, 0.22) if (eerie_sickly and not near_ent) else Color(1.0, 0.72, 0.36)
+			var idx := lamp_positions.size()
+			lamp_positions.append(pos)
+			lamp_colors.append(col * 2.6)
 			_lamps.append({
+				"idx": idx,
 				"pos": pos - Vector3(0.0, 0.45, 0.0),
-				"mat": bmat,
 				"col": col,
 				"phase": rng.randf() * 50.0,
-				"broken": near_ent or rng.randf() < 0.65,
-				"energy": rng.randf_range(2.4, 3.8)
+				"broken": (not near_ent) and rng.randf() < 0.65,
+				"energy": rng.randf_range(2.6, 4.0) if near_ent else rng.randf_range(2.4, 3.8)
 			})
 
-	# Pooled 4 hardware lights dynamically reassigned to closest visible lamps!
+	var n_lamps := lamp_positions.size()
+	if n_lamps > 0:
+		var cage_mm := MultiMesh.new()
+		cage_mm.transform_format = MultiMesh.TRANSFORM_3D
+		cage_mm.instance_count = n_lamps
+		cage_mm.mesh = cage_mesh
+		_bulb_mm = MultiMesh.new()
+		_bulb_mm.transform_format = MultiMesh.TRANSFORM_3D
+		_bulb_mm.use_colors = true
+		_bulb_mm.instance_count = n_lamps
+		_bulb_mm.mesh = bulb_mesh
+		for li in range(n_lamps):
+			var lp := lamp_positions[li]
+			cage_mm.set_instance_transform(li, Transform3D(Basis.IDENTITY, lp + Vector3(0.0, 0.12, 0.0)))
+			_bulb_mm.set_instance_transform(li, Transform3D(Basis.IDENTITY, lp))
+			_bulb_mm.set_instance_color(li, lamp_colors[li])
+		var cage_mmi := MultiMeshInstance3D.new()
+		cage_mmi.name = "LabLampCagesMM"
+		cage_mmi.multimesh = cage_mm
+		cage_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(cage_mmi)
+		var bulb_mmi := MultiMeshInstance3D.new()
+		bulb_mmi.name = "LabLampBulbsMM"
+		bulb_mmi.multimesh = _bulb_mm
+		bulb_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bulb_mmi)
+
+	# Pooled 4 hardware lights (kept visible=true with energy=0 when idle so OpenGL never recompiles light shaders)
 	for i in range(4):
 		var l := OmniLight3D.new()
 		l.name = "LabFlickerLight_%d" % i
 		l.omni_range = 17.5
 		l.omni_attenuation = 1.35
 		l.shadow_enabled = false
-		l.visible = false
+		l.light_energy = 0.0
+		l.visible = true
 		add_child(l)
 		_light_pool.append(l)
 
@@ -469,6 +483,10 @@ func _build_teleports() -> void:
 	floor_mat.emission = Color(0.88, 0.14, 0.42)
 	floor_mat.emission_energy_multiplier = 2.4
 
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.95, 0.25, 0.35)
+	rim_mat.emission_enabled = true; rim_mat.emission = Color(0.95, 0.20, 0.35); rim_mat.emission_energy_multiplier = 3.2
+
 	var placed_floor := 0
 	for fc: Dictionary in floor_candidates:
 		if placed_floor >= 6:
@@ -489,20 +507,15 @@ func _build_teleports() -> void:
 		var p_mi := MeshInstance3D.new()
 		var pm := BoxMesh.new(); pm.size = trap_sz
 		p_mi.mesh = pm; p_mi.material_override = floor_mat; p_mi.position = wpos + Vector3(0, 0.03, 0)
-		p_mi.visibility_range_end = 52.0
 		add_child(p_mi)
 
 		# Glowing edge bars clearly signaling jumpable abyss rift!
-		var rim_mat := StandardMaterial3D.new()
-		rim_mat.albedo_color = Color(0.95, 0.25, 0.35)
-		rim_mat.emission_enabled = true; rim_mat.emission = Color(0.95, 0.20, 0.35); rim_mat.emission_energy_multiplier = 3.2
 		for side: float in [-1.0, 1.0]:
 			var bar := MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = Vector3(5.6, 0.12, 0.18) if axis == 1 else Vector3(0.18, 0.12, 5.6)
 			bar.mesh = bm; bar.material_override = rim_mat
 			bar.position = wpos + (Vector3(0, 0.05, side * 1.4) if axis == 1 else Vector3(side * 1.4, 0.05, 0))
-			bar.visibility_range_end = 52.0
 			add_child(bar)
 
 		_teleports.append({
@@ -544,7 +557,6 @@ func _build_teleports() -> void:
 		gate.mesh = gm; gate.material_override = arch_mat
 		gate.position = wpos + Vector3(0, 2.0, 0)
 		gate.rotation = Vector3(PI * 0.5, 0.0 if axis == 1 else PI * 0.5, 0.0)
-		gate.visibility_range_end = 52.0
 		add_child(gate)
 
 		_teleports.append({
@@ -586,7 +598,6 @@ func _build_clues() -> void:
 		lbl.modulate = Color(0.32, 0.96, 0.58, 0.72)
 		lbl.outline_size = 2
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lbl.visibility_range_end = 36.0
 		add_child(lbl)
 
 		var stone_mark := MeshInstance3D.new()
@@ -594,7 +605,6 @@ func _build_clues() -> void:
 		stone_mark.mesh = sm; stone_mark.material_override = clue_mat
 		stone_mark.position = wpos + Vector3(float(d.x) * 1.1, -1.45, float(d.y) * 1.1)
 		stone_mark.rotation = Vector3(-PI * 0.5, yaw, 0.0)
-		stone_mark.visibility_range_end = 36.0
 		add_child(stone_mark)
 
 		_clues.append({"pos": tile_to_world(cur.x, cur.y), "found": false})
@@ -637,19 +647,11 @@ func _build_exit_sanctuary() -> void:
 	add_child(ab)
 
 
-func _build_monster_mesh(is_crawler: bool) -> Node3D:
+func _build_monster_mesh(is_crawler: bool, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.05, 0.04, 0.06) if not is_crawler else Color(0.11, 0.06, 0.07)
-	skin.roughness = 0.85
-
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(1.0, 0.10, 0.12)
-	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.08, 0.10); eye_mat.emission_energy_multiplier = 6.5
-
-	var mask_mat := StandardMaterial3D.new()
-	mask_mat.albedo_color = Color(0.68, 0.64, 0.58)
-	mask_mat.roughness = 0.7
+	var skin: StandardMaterial3D = mats["crawler_skin"] if is_crawler else mats["stalker_skin"]
+	var eye_mat: StandardMaterial3D = mats["eye"]
+	var mask_mat: StandardMaterial3D = mats["mask"]
 
 	var h_scale := 0.85 if is_crawler else 1.28
 	var torso := MeshInstance3D.new()
@@ -694,10 +696,21 @@ func _spawn_monsters() -> void:
 				open_cells.append(t)
 	open_cells.shuffle()
 
+	var stalker_skin := StandardMaterial3D.new()
+	stalker_skin.albedo_color = Color(0.05, 0.04, 0.06); stalker_skin.roughness = 0.85
+	var crawler_skin := StandardMaterial3D.new()
+	crawler_skin.albedo_color = Color(0.11, 0.06, 0.07); crawler_skin.roughness = 0.85
+	var eye_mat := StandardMaterial3D.new()
+	eye_mat.albedo_color = Color(1.0, 0.10, 0.12)
+	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.08, 0.10); eye_mat.emission_energy_multiplier = 6.5
+	var mask_mat := StandardMaterial3D.new()
+	mask_mat.albedo_color = Color(0.68, 0.64, 0.58); mask_mat.roughness = 0.7
+	var m_mats := {"stalker_skin": stalker_skin, "crawler_skin": crawler_skin, "eye": eye_mat, "mask": mask_mat}
+
 	for i in range(mini(9, open_cells.size())):
 		var cell := open_cells[i]
 		var is_crawler := (i % 3 == 2)
-		var mnode := _build_monster_mesh(is_crawler)
+		var mnode := _build_monster_mesh(is_crawler, m_mats)
 		mnode.position = tile_to_world(cell.x, cell.y)
 		add_child(mnode)
 		_monsters.append({
@@ -754,23 +767,25 @@ func _process(delta: float) -> void:
 	if _player == null:
 		return
 	var p_pos := _player.global_position
-	var in_labyrinth := p_pos.y < -6.5
+	var in_labyrinth := p_pos.y < -2.0
 	if not in_labyrinth:
 		for l: OmniLight3D in _light_pool:
-			l.visible = false
+			l.light_energy = 0.0
 		_chase_intensity = 0.0
 		return
 
-	# Flickering sparse cage lamps (keep ONLY 4 closest hardware lights active!)
-	var nearest: Array[Dictionary] = []
-	for lmp: Dictionary in _lamps:
+	# Flickering sparse cage lamps (keep ONLY 4 closest hardware lights active, zero allocations)
+	var b_d2: Array[float] = [1e9, 1e9, 1e9, 1e9]
+	var b_i: Array[int] = [-1, -1, -1, -1]
+	var b_m: Array[float] = [1.0, 1.0, 1.0, 1.0]
+	for li in range(_lamps.size()):
+		var lmp: Dictionary = _lamps[li]
 		var lp: Vector3 = lmp["pos"]
 		var d2 := lp.distance_squared_to(p_pos)
 		if d2 < 900.0:
-			var bmat: StandardMaterial3D = lmp["mat"]
-			var ph := float(lmp["phase"])
 			var mult := 1.0
 			if bool(lmp["broken"]):
+				var ph := float(lmp["phase"])
 				var s := sin(t_now * 17.0 + ph) * sin(t_now * 6.3 + ph * 0.7)
 				if s < -0.52:
 					mult = 0.04
@@ -779,20 +794,28 @@ func _process(delta: float) -> void:
 						AudioSfx.play_horror_flicker(0.0)
 				elif s < 0.05:
 					mult = 0.45
-			bmat.emission_energy_multiplier = 2.6 * mult
-			nearest.append({"d2": d2, "lmp": lmp, "mult": mult})
-	nearest.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
+				if _bulb_mm:
+					_bulb_mm.set_instance_color(int(lmp["idx"]), (lmp["col"] as Color) * (2.6 * mult))
+			for k in range(4):
+				if d2 < b_d2[k]:
+					for m_shift in range(3, k, -1):
+						b_d2[m_shift] = b_d2[m_shift - 1]
+						b_i[m_shift] = b_i[m_shift - 1]
+						b_m[m_shift] = b_m[m_shift - 1]
+					b_d2[k] = d2
+					b_i[k] = li
+					b_m[k] = mult
+					break
 	for pi in range(_light_pool.size()):
 		var ol := _light_pool[pi]
-		if pi < nearest.size():
-			var item: Dictionary = nearest[pi]
-			var lmp: Dictionary = item["lmp"]
-			ol.visible = true
+		var idx := b_i[pi]
+		if idx >= 0:
+			var lmp: Dictionary = _lamps[idx]
 			ol.global_position = lmp["pos"]
 			ol.light_color = lmp["col"]
-			ol.light_energy = float(lmp["energy"]) * float(item["mult"])
+			ol.light_energy = float(lmp["energy"]) * b_m[pi]
 		else:
-			ol.visible = false
+			ol.light_energy = 0.0
 
 	# Track discovered exit clues
 	for cl: Dictionary in _clues:
@@ -836,9 +859,7 @@ func _process(delta: float) -> void:
 		m["stagger_t"] = maxf(0.0, float(m["stagger_t"]) - delta)
 
 		if dist > 88.0:
-			node.visible = false
 			continue
-		node.visible = true
 
 		# Line-of-sight along tile row/col or close corridor hearing
 		var cur_tile := world_to_tile(m_pos)
