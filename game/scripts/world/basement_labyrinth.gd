@@ -32,7 +32,12 @@ var _vortex_rings: Array[Node3D] = []
 var _clues: Array[Dictionary] = []
 var _clues_found: int = 0
 var _curios: Dictionary = {}
-var _wall_marks_mm: MultiMesh
+var _maze_body: StaticBody3D
+var _wall_mark_nodes: Array[MeshInstance3D] = []
+var _wall_mark_tfs: Array[Transform3D] = []
+var _wall_mark_col_idxs: Array[int] = []
+var _wall_mark_mesh: QuadMesh
+var _wall_mark_mats: Array[StandardMaterial3D] = []
 var _wall_marks_total: int = 0
 var _monsters: Array[Dictionary] = []
 
@@ -373,6 +378,7 @@ func _build_geometry_and_colliders() -> void:
 	# Merged Floor + Wall Physics Body
 	var body := StaticBody3D.new()
 	body.name = "LabyrinthCollider"
+	_maze_body = body
 	add_child(body)
 
 	var floor_cs := CollisionShape3D.new()
@@ -636,6 +642,14 @@ func _build_horror_props() -> void:
 	pil_mat.albedo_color = Color(0.14, 0.14, 0.16); pil_mat.roughness = 0.86
 	var pil_m := BoxMesh.new(); pil_m.size = Vector3(0.46, WALL_H, 0.46); pil_m.material = pil_mat
 	_add_prop_mm("LabPillarsMM", pil_m, pillar_tfs, 54.0)
+	if is_instance_valid(_maze_body) and not pillar_tfs.is_empty():
+		var pil_box := BoxShape3D.new()
+		pil_box.size = Vector3(0.46, WALL_H, 0.46)
+		for p_tf: Transform3D in pillar_tfs:
+			var p_cs := CollisionShape3D.new()
+			p_cs.shape = pil_box
+			p_cs.position = p_tf.origin
+			_maze_body.add_child(p_cs)
 
 	var iron_mat := StandardMaterial3D.new()
 	iron_mat.albedo_color = Color(0.18, 0.14, 0.13); iron_mat.metallic = 0.78; iron_mat.roughness = 0.46
@@ -1348,35 +1362,55 @@ func _make_splat_texture() -> ImageTexture:
 
 
 func _init_wall_marks() -> void:
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.08, 1.08)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = _make_splat_texture()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.42
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	qm.material = mat
+	_wall_mark_mesh = QuadMesh.new()
+	_wall_mark_mesh.size = Vector2(1.12, 1.12)
+	var splat_tex := _make_splat_texture()
+	const COLORS := [
+		Color(1.0, 0.88, 0.14),
+		Color(1.0, 0.44, 0.12),
+		Color(0.20, 0.96, 1.0),
+		Color(1.0, 0.24, 0.68)
+	]
+	_wall_mark_mats.clear()
+	for c: Color in COLORS:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = c
+		mat.albedo_texture = splat_tex
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = 0.24
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_wall_mark_mats.append(mat)
 
-	_wall_marks_mm = MultiMesh.new()
-	_wall_marks_mm.transform_format = MultiMesh.TRANSFORM_3D
-	_wall_marks_mm.use_colors = true
-	_wall_marks_mm.mesh = qm
-	_wall_marks_mm.instance_count = MAX_WALL_MARKS
-	_wall_marks_mm.visible_instance_count = 0
 
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "LabWallMarksMM"
-	mmi.multimesh = _wall_marks_mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	mmi.visibility_range_end = 58.0
-	add_child(mmi)
+func _apply_wall_mark_slot(slot: int, tf: Transform3D, col_idx: int) -> void:
+	if _wall_mark_mesh == null or _wall_mark_mats.is_empty():
+		return
+	while _wall_mark_nodes.size() <= slot:
+		var mi := MeshInstance3D.new()
+		mi.name = "LabWallMark_%d" % _wall_mark_nodes.size()
+		mi.mesh = _wall_mark_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mi.ignore_occlusion_culling = true
+		mi.visibility_range_end = 68.0
+		mi.visible = false
+		add_child(mi)
+		_wall_mark_nodes.append(mi)
+		_wall_mark_tfs.append(Transform3D.IDENTITY)
+		_wall_mark_col_idxs.append(0)
+	var node := _wall_mark_nodes[slot]
+	node.transform = tf
+	var safe_ci := posmod(col_idx, _wall_mark_mats.size())
+	node.material_override = _wall_mark_mats[safe_ci]
+	node.visible = true
+	_wall_mark_tfs[slot] = tf
+	_wall_mark_col_idxs[slot] = safe_ci
 
 
 func place_wall_mark_from_camera(cam: Camera3D) -> bool:
-	if cam == null or _wall_marks_mm == null or _player == null:
+	if cam == null or _wall_mark_mesh == null or _player == null:
 		return false
 	if _player.global_position.y > -6.0:
 		return false
@@ -1386,6 +1420,9 @@ func place_wall_mark_from_camera(cam: Camera3D) -> bool:
 	var from := cam.global_position
 	var to := from + (-cam.global_transform.basis.z) * 6.8
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1) # Layer 1 walls/floors ONLY
+	q.collide_with_areas = false
+	if _player is CollisionObject3D:
+		q.exclude = [(_player as CollisionObject3D).get_rid()]
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return false
@@ -1401,18 +1438,10 @@ func place_wall_mark_from_camera(cam: Camera3D) -> bool:
 	var sc := randf_range(0.86, 1.18)
 	var roll := randf_range(-0.45, 0.45) if absf(n.y) < 0.8 else randf() * TAU
 	var b := Basis(right, up, n).rotated(n, roll).scaled(Vector3(sc, sc, 1.0))
-	var offset_pos := pos + n * (0.025 + 0.0002 * float(slot % 32))
+	var offset_pos := pos + n * (0.048 + 0.0005 * float(slot % 32))
 
-	const COLORS := [
-		Color(1.0, 0.88, 0.14),
-		Color(1.0, 0.44, 0.12),
-		Color(0.20, 0.96, 1.0),
-		Color(1.0, 0.24, 0.68)
-	]
-	_wall_marks_mm.set_instance_transform(slot, Transform3D(b, offset_pos))
-	_wall_marks_mm.set_instance_color(slot, COLORS[slot % COLORS.size()])
+	_apply_wall_mark_slot(slot, Transform3D(b, offset_pos), slot % maxi(_wall_mark_mats.size(), 1))
 	_wall_marks_total += 1
-	_wall_marks_mm.visible_instance_count = mini(_wall_marks_total, MAX_WALL_MARKS)
 	AudioSfx.play_paint_splat()
 	return true
 
@@ -1423,18 +1452,15 @@ func get_wall_marks_count() -> int:
 
 func clear_wall_marks() -> void:
 	_wall_marks_total = 0
-	if _wall_marks_mm:
-		_wall_marks_mm.visible_instance_count = 0
+	for mi in _wall_mark_nodes:
+		if is_instance_valid(mi):
+			mi.visible = false
 
 
 func get_save_state() -> Dictionary:
-	var wall_tfs: Array = []
-	var wall_cols: Array = []
-	if _wall_marks_mm:
-		var vis_n := mini(_wall_marks_total, MAX_WALL_MARKS)
-		for i in range(vis_n):
-			wall_tfs.append(_wall_marks_mm.get_instance_transform(i))
-			wall_cols.append(_wall_marks_mm.get_instance_color(i))
+	var vis_n := mini(_wall_marks_total, _wall_mark_tfs.size())
+	var wall_tfs: Array = _wall_mark_tfs.slice(0, vis_n)
+	var wall_cols: Array = _wall_mark_col_idxs.slice(0, vis_n)
 	var clues_found_idxs: Array = []
 	for ci in range(_clues.size()):
 		if bool(_clues[ci]["found"]):
@@ -1470,15 +1496,17 @@ func get_save_state() -> Dictionary:
 
 
 func apply_save_state(st: Dictionary) -> void:
+	for mi in _wall_mark_nodes:
+		if is_instance_valid(mi):
+			mi.visible = false
 	var wtfs: Array = st.get("wall_tfs", []) as Array
 	var wcols: Array = st.get("wall_cols", []) as Array
 	var vis_n := mini(wtfs.size(), mini(wcols.size(), MAX_WALL_MARKS))
 	_wall_marks_total = maxi(vis_n, int(st.get("wall_total", vis_n)))
-	if _wall_marks_mm:
-		for i in range(vis_n):
-			_wall_marks_mm.set_instance_transform(i, wtfs[i] as Transform3D)
-			_wall_marks_mm.set_instance_color(i, wcols[i] as Color)
-		_wall_marks_mm.visible_instance_count = vis_n
+	for i in range(vis_n):
+		var col_v: Variant = wcols[i]
+		var c_idx := int(col_v) if (col_v is int or col_v is float) else (i % maxi(_wall_mark_mats.size(), 1))
+		_apply_wall_mark_slot(i, wtfs[i] as Transform3D, c_idx)
 
 	var clue_set: Dictionary = {}
 	for idx_v in (st.get("clues_found_idxs", []) as Array):

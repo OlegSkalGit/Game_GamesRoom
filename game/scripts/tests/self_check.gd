@@ -945,6 +945,8 @@ func _run_checks() -> void:
 	var expected_marks := 2 if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else 1
 	Input.mouse_mode = prev_mm
 	if not _check(world.labyrinth.get_wall_marks_count() == expected_marks, "E/LMB labyrinth wall mark failed: count=%d expected=%d" % [world.labyrinth.get_wall_marks_count(), expected_marks]): return
+	var mark0: MeshInstance3D = world.labyrinth._wall_mark_nodes[0]
+	if not _check(mark0.visible and mark0.ignore_occlusion_culling and mark0.visibility_range_end >= 60.0 and mark0.global_position.distance_to(player.global_position) < 6.0, "Wall splat node failed per-splat placement/culling check"): return
 	world.labyrinth.clear_wall_marks()
 	# Verify walking down East Basement under-stairs tunnel cleanly enters Labyrinth!
 	player.global_position = Vector3(14.5, 2.08, -1.4)
@@ -1040,7 +1042,7 @@ func _run_checks() -> void:
 	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, & flashlight OFF!
 	main._input(func_make_key(KEY_F9, true))
 	await get_tree().process_frame
-	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, lantern & culling!"): return
+	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and world.labyrinth._wall_mark_nodes[0].visible and not world.labyrinth._wall_mark_nodes[1].visible and world.labyrinth._wall_mark_nodes[0].global_position.distance_to(rand_pos_saved) < 6.0 and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, lantern & culling!"): return
 
 	# Pause & Resume (Esc -> Continue) inside Labyrinth preserves position, wall marks & curios!
 	main._pause_to_menu()
