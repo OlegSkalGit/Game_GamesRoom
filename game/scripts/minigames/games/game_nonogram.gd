@@ -51,7 +51,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — замалювати | ПКМ — хрестик (X) | H — підказка | PgUp/PgDn — рівень | R — заново"
+	return ConfigManager.t("mg_ng_hint", "ЛКМ — замалювати | ПКМ — хрестик (X) | H — підказка | PgUp/PgDn — рівень | R — заново")
 
 
 func reset_game() -> void:
@@ -106,7 +106,7 @@ func _load_level(idx: int) -> void:
 	_solved = false
 	_dragging_paint = false
 	_paint_val = -1
-	status_changed.emit("Нонограма %d/%d (%dx%d): відкрийте малюнок за підказками!" % [_lvl_idx + 1, LEVELS.size(), _cols, _rows])
+	status_changed.emit(ConfigManager.t("mg_ng_start", "Нонограма %d/%d (%dx%d): відкрийте малюнок за підказками!") % [_lvl_idx + 1, LEVELS.size(), _cols, _rows])
 	queue_redraw()
 
 
@@ -133,7 +133,7 @@ func _check_win() -> void:
 	_solved_lvls[_lvl_idx] = true
 	add_score(100 + _rows * _cols * 2)
 	AudioSfx.play_fanfare()
-	status_changed.emit("РОЗГАДАНО «%s»! Натисніть «Далі ▶» або [PgDn]" % str(LEVELS[_lvl_idx]["name"]))
+	status_changed.emit(ConfigManager.t("mg_ng_solved_msg", "РОЗГАДАНО «%s»! Натисніть «Далі ▶» або [PgDn]") % ConfigManager.t("mg_ng_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["name"])))
 	queue_redraw()
 
 
@@ -326,16 +326,16 @@ func _draw() -> void:
 	# Right info panel
 	draw_rect(Rect2(432, 24, 192, 336), Color(0.09, 0.12, 0.18))
 	draw_rect(Rect2(432, 24, 192, 336), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(440, 52), "Рівень %d / %d" % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 17, Color(1.0, 0.86, 0.34))
-	draw_string(f, Vector2(440, 78), "Розмір: %dx%d" % [_cols, _rows], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.80, 0.88, 0.95))
-	draw_string(f, Vector2(440, 106), "Пройдено: %d/%d" % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.42, 0.94, 0.56))
+	draw_string(f, Vector2(440, 52), ConfigManager.t("mg_level_of", "Рівень %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 17, Color(1.0, 0.86, 0.34))
+	draw_string(f, Vector2(440, 78), ConfigManager.t("mg_ng_size", "Розмір: %dx%d") % [_cols, _rows], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.80, 0.88, 0.95))
+	draw_string(f, Vector2(440, 106), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.42, 0.94, 0.56))
 	if _solved:
-		draw_string(f, Vector2(440, 144), "★ %s ★" % str(LEVELS[_lvl_idx]["name"]), HORIZONTAL_ALIGNMENT_CENTER, 176, 16, Color(0.45, 0.98, 0.58))
+		draw_string(f, Vector2(440, 144), "★ %s ★" % ConfigManager.t("mg_ng_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["name"])), HORIZONTAL_ALIGNMENT_CENTER, 176, 16, Color(0.45, 0.98, 0.58))
 	else:
-		draw_string(f, Vector2(440, 144), "Малюнок: ???", HORIZONTAL_ALIGNMENT_CENTER, 176, 15, Color(0.70, 0.75, 0.82))
-	draw_string(f, Vector2(440, 184), "ЛКМ: заповнити\nПКМ: відмітка X", HORIZONTAL_ALIGNMENT_CENTER, 176, 13, Color(0.75, 0.82, 0.88))
+		draw_string(f, Vector2(440, 144), ConfigManager.t("mg_ng_unknown", "Малюнок: ???"), HORIZONTAL_ALIGNMENT_CENTER, 176, 15, Color(0.70, 0.75, 0.82))
+	draw_string(f, Vector2(440, 184), ConfigManager.t("mg_ng_controls_box", "ЛКМ: заповнити\nПКМ: відмітка X"), HORIZONTAL_ALIGNMENT_CENTER, 176, 13, Color(0.75, 0.82, 0.88))
 
-	draw_ui_btn(self, BTN_HINT, "Підказка", not _solved, Color(0.28, 0.86, 0.50))
-	draw_ui_btn(self, BTN_CLEAR, "Очистити", true, Color(0.84, 0.34, 0.28))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint", "Підказка"), not _solved, Color(0.28, 0.86, 0.50))
+	draw_ui_btn(self, BTN_CLEAR, ConfigManager.t("mg_clear", "Очистити"), true, Color(0.84, 0.34, 0.28))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))

@@ -45,6 +45,7 @@ var _base_sun_e: float = 1.85
 var _base_moon_e: float = 0.25
 var _vis_step: int = 0
 var god_rays_effect: GodRaysEffect
+var _sg_singleton: Node
 
 
 func setup(p_sky: Sky3D, p_water_mat: ShaderMaterial, p_foliage_mats: Array[ShaderMaterial], p_player: Node3D) -> void:
@@ -127,10 +128,12 @@ func _sync_darkness_lights() -> void:
 	var is_dark := is_dark_time()
 	var dark_k := get_darkness_factor()
 	if sky3d and sky3d.sun and sky3d.moon:
+		var wb := get_parent()
+		var bsm_culled := wb != null and bool(wb.get("_basement_ext_culled"))
 		var sh_tier := int(ConfigManager.graphics.get("shadows", 3))
 		var sy := get_sun_y()
-		sky3d.sun.shadow_enabled = (sh_tier > 0) and (sy > -0.02)
-		sky3d.moon.shadow_enabled = (sh_tier >= 2) and (sy <= -0.02)
+		sky3d.sun.shadow_enabled = (not _ext_culled) and (not bsm_culled) and (sh_tier > 0) and (sy > -0.02)
+		sky3d.moon.shadow_enabled = (not _ext_culled) and (not bsm_culled) and (sh_tier >= 3) and (sy <= -0.02)
 	if is_instance_valid(_ferris_wheel) and not _ext_culled:
 		_ferris_wheel.set_darkness(is_dark, dark_k)
 	if is_instance_valid(_casino_room):
@@ -437,6 +440,13 @@ func _apply_visual_state(rate: float) -> void:
 		sky3d.sky.fog_visible = false
 
 	if sky3d.environment and not ConfigManager.is_compatibility_renderer():
+		var indoors_culled := _ext_culled or (wb != null and bool(wb.get("_basement_ext_culled")))
+		var want_gi := (not indoors_culled) and (int(ConfigManager.graphics.get("gi_quality", 0)) > 0)
+		if sky3d.environment.sdfgi_enabled != want_gi:
+			sky3d.environment.sdfgi_enabled = want_gi
+		var want_vf := (not indoors_culled) and (int(ConfigManager.graphics.get("volumetric_fog", 0)) > 0)
+		if sky3d.environment.volumetric_fog_enabled != want_vf:
+			sky3d.environment.volumetric_fog_enabled = want_vf
 		if sky3d.environment.volumetric_fog_enabled and not deep_underground:
 			var clear_vf := 0.00040 if _target_weather == WeatherType.CLEAR else clampf(_fog_dens * 2.0, 0.0010, 0.028)
 			if rate >= 0.999 or absf(sky3d.environment.volumetric_fog_density - clear_vf) > 0.00005:
@@ -445,9 +455,10 @@ func _apply_visual_state(rate: float) -> void:
 
 	_vis_step = (_vis_step + 1) % 3
 	if not deep_underground and (rate >= 0.999 or _vis_step == 0):
-		var sg_singleton := get_node_or_null("/root/SimpleGrass")
-		if sg_singleton:
-			sg_singleton.call("set_wind_strength", 0.08 + _wind_strength * 0.22)
+		if _sg_singleton == null:
+			_sg_singleton = get_node_or_null("/root/SimpleGrass")
+		if _sg_singleton:
+			_sg_singleton.call("set_wind_strength", 0.08 + _wind_strength * 0.22)
 		if water_material:
 			water_material.set_shader_parameter("wind_strength", _wind_strength)
 		for fm in foliage_materials:
@@ -490,7 +501,7 @@ func _update_god_rays() -> void:
 		return
 	var vp := get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
-	if cam == null or cam.global_position.y < -0.6:
+	if cam == null or cam.global_position.y < 5.6:
 		god_rays_effect.ray_strength = 0.0
 		return
 

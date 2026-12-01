@@ -46,7 +46,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Клік / A,D + Пробіл — кинути фішку | Z — крок назад | H — підказка | PgUp/PgDn — рівень | R — заново"
+	return ConfigManager.t("mg_c4_hint", "Клік / A,D + Пробіл — кинути фішку | Z — крок назад | H — підказка | PgUp/PgDn — рівень | R — заново")
 
 
 func reset_game() -> void:
@@ -72,15 +72,19 @@ func _load_level(lv: int) -> void:
 		var src: Array = p["grid"]
 		for r in range(ROWS):
 			_grid.append((src[r] as Array).duplicate())
-		status_changed.emit("Задачка %d/%d: переможи за %d хід(и)!" % [_lvl, TOTAL_LEVELS, int(p["max_moves"])])
+		status_changed.emit(ConfigManager.t("mg_c4_puzzle_status", "Задачка %d/%d: переможи за %d хід(и)!") % [_lvl, TOTAL_LEVELS, int(p["max_moves"])])
 	else:
 		for r in range(ROWS):
 			var row: Array = []
 			for _c in range(COLS):
 				row.append(0)
 			_grid.append(row)
-		var tiers := ["Новачок", "Стратег", "Гросмейстер"]
-		status_changed.emit("Дуель %d/%d (%s) — Ваш хід!" % [_lvl, TOTAL_LEVELS, tiers[_lvl - PUZZLES.size() - 1]])
+		var tiers := [
+			ConfigManager.t("mg_c4_tier_1", "Новачок"),
+			ConfigManager.t("mg_c4_tier_2", "Стратег"),
+			ConfigManager.t("mg_c4_tier_3", "Гросмейстер"),
+		]
+		status_changed.emit(ConfigManager.t("mg_c4_duel_status", "Дуель %d/%d (%s) — Ваш хід!") % [_lvl, TOTAL_LEVELS, tiers[_lvl - PUZZLES.size() - 1]])
 	queue_redraw()
 
 
@@ -160,15 +164,15 @@ func _place_disc(col: int, player: int) -> bool:
 			_solved_lvls[_lvl] = true
 			add_score(180 if _lvl <= PUZZLES.size() else 260 + (_lvl - PUZZLES.size()) * 80)
 			AudioSfx.play_fanfare()
-			status_changed.emit("ПЕРЕМОГА на рівні %d! Клацніть «Далі» або [PgDn]" % _lvl)
+			status_changed.emit(ConfigManager.t("mg_c4_win_status", "ПЕРЕМОГА на рівні %d! Клацніть «Далі» або [PgDn]") % _lvl)
 		else:
 			game_over = true
 			AudioSfx.play_hit()
-			status_changed.emit("Суперник зібрав 4 в ряд! [R] — ще раз")
+			status_changed.emit(ConfigManager.t("mg_c4_lose_status", "Суперник зібрав 4 в ряд! [R] — ще раз"))
 	elif _is_board_full():
 		_winner = -1
 		game_over = true
-		status_changed.emit("Нічия! Дошка заповнена. [R] — ще раз")
+		status_changed.emit(ConfigManager.t("mg_c4_draw_status", "Нічия! Дошка заповнена. [R] — ще раз"))
 	elif player == 1:
 		if _lvl <= PUZZLES.size() and _moves_used >= int(PUZZLES[_lvl - 1]["max_moves"]):
 			# Still let AI play its forced move if puzzle limit was > 1, otherwise player failed to solve in max_moves
@@ -184,9 +188,9 @@ func _place_disc(col: int, player: int) -> bool:
 			_winner = 2
 			game_over = true
 			AudioSfx.play_hit()
-			status_changed.emit("Ліміт ходів задачки вичерпано! [R] або [Z]")
+			status_changed.emit(ConfigManager.t("mg_c4_out_of_moves", "Ліміт ходів задачки вичерпано! [R] або [Z]"))
 		else:
-			status_changed.emit("Ваш хід! (Зроблено ходів: %d)" % _moves_used)
+			status_changed.emit(ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used)
 	queue_redraw()
 	return true
 
@@ -430,26 +434,26 @@ func _draw() -> void:
 	# Side Panel
 	draw_rect(Rect2(404, 52, 218, 304), Color(0.09, 0.12, 0.18))
 	draw_rect(Rect2(404, 52, 218, 304), Color(0.84, 0.68, 0.28), false, 2.0)
-	var mode_txt := "ЗАДАЧКА %d/%d" % [_lvl, TOTAL_LEVELS] if _lvl <= PUZZLES.size() else "ДУЕЛЬ %d/%d" % [_lvl, TOTAL_LEVELS]
+	var mode_txt := (ConfigManager.t("mg_c4_mode_puzzle", "ЗАДАЧКА %d/%d") if _lvl <= PUZZLES.size() else ConfigManager.t("mg_c4_mode_duel", "ДУЕЛЬ %d/%d")) % [_lvl, TOTAL_LEVELS]
 	draw_string(f, Vector2(414, 80), mode_txt, HORIZONTAL_ALIGNMENT_CENTER, 198, 17, Color(1.0, 0.86, 0.36))
-	var sub_txt := "Ліміт ходів: %d/%d" % [_moves_used, int(PUZZLES[_lvl - 1]["max_moves"])] if _lvl <= PUZZLES.size() else "AI Рівень %d/3" % (_lvl - PUZZLES.size())
+	var sub_txt := (ConfigManager.t("mg_c4_limit", "Ліміт ходів: %d/%d") % [_moves_used, int(PUZZLES[_lvl - 1]["max_moves"])]) if _lvl <= PUZZLES.size() else (ConfigManager.t("mg_c4_ai_lvl", "AI Рівень %d/3") % (_lvl - PUZZLES.size()))
 	draw_string(f, Vector2(414, 108), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.86, 0.92, 0.96))
 
 	draw_circle(Vector2(436, 146), 12.0, Color(0.92, 0.20, 0.20))
-	draw_string(f, Vector2(458, 151), "Ви (Червоні)", HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
+	draw_string(f, Vector2(458, 151), ConfigManager.t("mg_c4_you", "Ви (Червоні)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
 	draw_circle(Vector2(436, 178), 12.0, Color(0.98, 0.80, 0.16))
-	draw_string(f, Vector2(458, 183), "Суперник (Жовті)", HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
+	draw_string(f, Vector2(458, 183), ConfigManager.t("mg_c4_opp", "Суперник (Жовті)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
 
-	draw_string(f, Vector2(414, 224), "Пройдено: %d/%d" % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.95, 0.60))
+	draw_string(f, Vector2(414, 224), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.95, 0.60))
 
-	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _winner == 0, Color(0.32, 0.68, 0.92))
-	draw_ui_btn(self, BTN_HINT, "Підказка [H]", _winner == 0 and _player_turn, Color(0.28, 0.86, 0.48))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _winner == 1 else Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _winner == 0, Color(0.32, 0.68, 0.92))
+	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint_h", "Підказка [H]"), _winner == 0 and _player_turn, Color(0.28, 0.86, 0.48))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _winner == 1 else Color(0.82, 0.66, 0.28))
 
 	if _winner == 1:
 		draw_rect(Rect2(58, 356, 524, 34), Color(0.10, 0.42, 0.20, 0.92))
 		draw_rect(Rect2(58, 356, 524, 34), Color(0.42, 0.98, 0.56), false, 2.0)
-		draw_string(f, Vector2(64, 379), "ЧОТИРИ В РЯД! Натисніть «Наст. ▶» або [PgDn]", HORIZONTAL_ALIGNMENT_CENTER, 512, 15, Color.WHITE)
+		draw_string(f, Vector2(64, 379), ConfigManager.t("mg_c4_win_banner", "ЧОТИРИ В РЯД! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 512, 15, Color.WHITE)
 	elif game_over:
-		draw_game_over_banner("ПРОГРАШ — [R] Заново" if _winner == 2 else "НІЧИЯ — [R] Заново")
+		draw_game_over_banner(ConfigManager.t("mg_c4_lose_banner", "ПРОГРАШ — [R] Заново") if _winner == 2 else ConfigManager.t("mg_c4_draw_banner", "НІЧИЯ — [R] Заново"))

@@ -30,7 +30,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "A/D — поворот | W — тяга | Пробіл — вогонь | Shift — гіперстрибок | PgUp/PgDn — хвиля"
+	return ConfigManager.t("mg_as_hint", "A/D — поворот | W — тяга | Пробіл — вогонь | Shift — гіперстрибок | PgUp/PgDn — хвиля")
 
 
 func _ready() -> void:
@@ -58,7 +58,7 @@ func _load_wave(w: int) -> void:
 		var dist := randf_range(135.0, 240.0)
 		var pos := Vector2(fposmod(_px + cos(a) * dist, CANVAS_SIZE.x), fposmod(_py + sin(a) * dist * 0.72, CANVAS_SIZE.y))
 		_spawn_asteroid(pos, 2, 55.0 + float(_wave) * 8.0)
-	status_changed.emit("Хвиля %d/%d — Знищ усі астероїди!" % [_wave, TOTAL_WAVES])
+	status_changed.emit(ConfigManager.t("mg_as_wave_start", "Хвиля %d/%d — Знищ усі астероїди!") % [_wave, TOTAL_WAVES])
 	queue_redraw()
 
 
@@ -211,10 +211,10 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_explosion()
 		if _lives <= 0:
 			game_over = true
-			status_changed.emit("ЗНИЩЕНО на хвилі %d! [R] — нова гра" % _wave)
+			status_changed.emit(ConfigManager.t("mg_as_lose", "ЗНИЩЕНО на хвилі %d! [R] — нова гра") % _wave)
 		else:
 			_px = 320.0; _py = 200.0; _vx = 0.0; _vy = 0.0; _invuln_t = 2.4
-			status_changed.emit("Корабель пошкоджено! Життів: %d" % _lives)
+			status_changed.emit(ConfigManager.t("mg_as_hit", "Корабель пошкоджено! Життів: %d") % _lives)
 
 	for pi in range(_pickups.size() - 1, -1, -1):
 		_pickups[pi]["t"] = float(_pickups[pi]["t"]) - delta
@@ -288,6 +288,6 @@ func _draw() -> void:
 		if _shield_t > 0.0:
 			draw_circle(sp, 18.0, Color(0.24, 0.88, 1.0, 0.65), false, 2.0)
 
-	draw_string(f, Vector2(14, 24), "Хвиля %d/%d  |  Життя: %d  |  Цілей: %d" % [_wave, TOTAL_WAVES, _lives, _asteroids.size()], HORIZONTAL_ALIGNMENT_LEFT, 480, 14, Color(0.95, 0.84, 0.38))
+	draw_string(f, Vector2(14, 24), ConfigManager.t("mg_as_hud", "Хвиля %d/%d  |  Життя: %d  |  Цілей: %d") % [_wave, TOTAL_WAVES, _lives, _asteroids.size()], HORIZONTAL_ALIGNMENT_LEFT, 480, 14, Color(0.95, 0.84, 0.38))
 	if game_over:
 		draw_game_over_banner()

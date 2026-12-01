@@ -91,6 +91,8 @@ var _slot_states: Array[Dictionary] = []
 var _disco_mode: bool = false
 var _disco_lights: Array[OmniLight3D] = []
 var _arch_shadow_lights: Array[OmniLight3D] = []
+var _lab_stair_tunnel: Node3D
+var _upper_shadows_allowed: bool = true
 var _casino_probe: ReflectionProbe
 var _casino_voxel_gi: VoxelGI
 var _occluders: Array[OccluderInstance3D] = []
@@ -531,7 +533,15 @@ func _build_east_wing_and_stairs() -> void:
 	add_child(l_east)
 
 
+func get_lab_stair_tunnel() -> Node3D:
+	return _lab_stair_tunnel
+
+
 func _add_stair_ramp_collider(node_name: String, x_pos: float, width: float, p_a: Vector2, p_b: Vector2) -> void:
+	_add_stair_ramp_collider_on(self, node_name, x_pos, width, p_a, p_b)
+
+
+func _add_stair_ramp_collider_on(parent: Node3D, node_name: String, x_pos: float, width: float, p_a: Vector2, p_b: Vector2) -> void:
 	# p_a / p_b are Vector2(z, top_surface_y); places ramp reaching hi.y 0.42m early + flat landing bridge across slab edge
 	var hi := p_a if p_a.y >= p_b.y else p_b
 	var lo := p_b if p_a.y >= p_b.y else p_a
@@ -554,7 +564,7 @@ func _add_stair_ramp_collider(node_name: String, x_pos: float, width: float, p_a
 	box.size = Vector3(width, thickness, seg_len)
 	cs.shape = box
 	sb.add_child(cs)
-	add_child(sb)
+	parent.add_child(sb)
 
 	# Flat collider bridge covering the 90-deg floor lip cleanly across hi.x..bridge_z
 	var br_len := 0.56
@@ -566,7 +576,7 @@ func _add_stair_ramp_collider(node_name: String, x_pos: float, width: float, p_a
 	br_box.size = Vector3(width, 0.16, br_len)
 	br_cs.shape = br_box
 	br_sb.add_child(br_cs)
-	add_child(br_sb)
+	parent.add_child(br_sb)
 
 
 func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Material) -> void:
@@ -632,9 +642,17 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	arch_l.shadow_enabled = false
 	add_child(arch_l)
 
+	var tunnel_parent: Node = get_parent() if get_parent() != null else self
+	_lab_stair_tunnel = Node3D.new()
+	_lab_stair_tunnel.name = "LabStairTunnel"
+	if tunnel_parent != self:
+		_lab_stair_tunnel.position = position
+	tunnel_parent.add_child(_lab_stair_tunnel)
+	var tp_root: Node3D = _lab_stair_tunnel
+
 	# Tunnel mouth archway frame at Z = -7.4 under North basement rim
-	_add_box_body(self, Vector3(4.16, 0.34, 0.34), Vector3(14.5, -4.38, -7.36), damp_stone, true)
-	_add_box_body(self, Vector3(4.16, 0.06, 0.38), Vector3(14.5, -4.55, -7.36), iron_mat, false)
+	_add_box_body(tp_root, Vector3(4.16, 0.34, 0.34), Vector3(14.5, -4.38, -7.36), damp_stone, true)
+	_add_box_body(tp_root, Vector3(4.16, 0.06, 0.38), Vector3(14.5, -4.55, -7.36), iron_mat, false)
 
 	# 32 wet granite steps from local (Y=-4.0, Z=-2.2) down to (Y=-20.05, Z=-24.2) + flat entry landing
 	var step_count := 32
@@ -643,21 +661,21 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	for i in range(step_count):
 		var sy := -4.0 - (float(i) + 0.5) * drop_y
 		var sz := -2.2 - (float(i) + 0.5) * run_z
-		_add_box_body(self, Vector3(3.84, drop_y + 0.22, run_z + 0.08), Vector3(14.5, sy - 0.10, sz), damp_stone, false)
-		_add_box_body(self, Vector3(3.64, 0.03, run_z + 0.04), Vector3(14.5, sy + drop_y * 0.5 - 0.01, sz), step_tread, false)
-		_add_box_body(self, Vector3(3.66, 0.03, 0.05), Vector3(14.5, sy + drop_y * 0.5 + 0.008, sz + run_z * 0.45), bronze_mat if i < 12 else iron_mat, false)
+		_add_box_body(tp_root, Vector3(3.84, drop_y + 0.22, run_z + 0.08), Vector3(14.5, sy - 0.10, sz), damp_stone, false)
+		_add_box_body(tp_root, Vector3(3.64, 0.03, run_z + 0.04), Vector3(14.5, sy + drop_y * 0.5 - 0.01, sz), step_tread, false)
+		_add_box_body(tp_root, Vector3(3.66, 0.03, 0.05), Vector3(14.5, sy + drop_y * 0.5 + 0.008, sz + run_z * 0.45), bronze_mat if i < 12 else iron_mat, false)
 
-	_add_box_body(self, Vector3(4.2, 0.40, 4.2), Vector3(14.5, -20.25, -26.1), damp_stone, true)
-	_add_stair_ramp_collider("LabEntranceRamp", 14.5, 3.8, Vector2(-2.22, -4.00), Vector2(-24.20, -20.05))
+	_add_box_body(tp_root, Vector3(4.2, 0.40, 4.2), Vector3(14.5, -20.29, -26.1), damp_stone, true)
+	_add_stair_ramp_collider_on(tp_root, "LabEntranceRamp", 14.5, 3.8, Vector2(-2.22, -4.00), Vector2(-24.20, -20.05))
 
 	# Enclosing stone tunnel walls & vault roof starting cleanly below basement floor (Y<-4.0) + airtight bottom junction
-	_add_box_body(self, Vector3(0.32, 16.8, 25.2), Vector3(12.44, -12.42, -14.7), damp_stone, true)
-	_add_box_body(self, Vector3(0.32, 16.8, 25.2), Vector3(16.56, -12.42, -14.7), damp_stone, true)
+	_add_box_body(tp_root, Vector3(0.32, 16.8, 25.2), Vector3(12.44, -12.42, -14.7), damp_stone, true)
+	_add_box_body(tp_root, Vector3(0.32, 16.8, 25.2), Vector3(16.56, -12.42, -14.7), damp_stone, true)
 	# Airtight jamb columns, ceiling cap & stone doorway lintel bridging 4.12m tunnel cleanly into 6m wide BasementLabyrinth entrance at Z = -27.0
-	_add_box_body(self, Vector3(1.15, 4.6, 0.42), Vector3(12.02, -17.85, -27.02), damp_stone, true)
-	_add_box_body(self, Vector3(1.15, 4.6, 0.42), Vector3(16.98, -17.85, -27.02), damp_stone, true)
-	_add_box_body(self, Vector3(6.2, 0.40, 2.7), Vector3(14.5, -15.50, -26.05), damp_stone, true)
-	_add_box_body(self, Vector3(6.2, 0.48, 0.60), Vector3(14.5, -15.80, -27.02), damp_stone, true)
+	_add_box_body(tp_root, Vector3(1.15, 4.6, 0.42), Vector3(12.02, -17.85, -27.02), damp_stone, true)
+	_add_box_body(tp_root, Vector3(1.15, 4.6, 0.42), Vector3(16.98, -17.85, -27.02), damp_stone, true)
+	_add_box_body(tp_root, Vector3(6.2, 0.40, 2.32), Vector3(14.5, -15.48, -25.86), damp_stone, true)
+	_add_box_body(tp_root, Vector3(6.2, 0.48, 0.60), Vector3(14.5, -15.80, -27.02), damp_stone, true)
 
 	var roof_p0 := Vector2(-7.36, -4.34)
 	var roof_p1 := Vector2(-25.2, -15.70)
@@ -682,21 +700,24 @@ func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Materia
 	roof_mi.mesh = roof_bm
 	roof_mi.material_override = damp_stone
 	roof_node.add_child(roof_mi)
-	add_child(roof_node)
+	tp_root.add_child(roof_node)
 
 	# Atmospheric wall sconces descending down the catacomb stairway (4 lights keep OpenGL <= 8 per mesh)
 	for s_i in [3, 11, 20, 29]:
 		var sy_s := -4.0 - float(s_i) * drop_y + 2.15
 		var sz_s := -2.2 - float(s_i) * run_z
 		var side_x := 12.66 if (s_i % 2 == 1) else 16.34
-		_add_box_body(self, Vector3(0.14, 0.24, 0.14), Vector3(side_x, sy_s, sz_s), sconce_glow, false)
+		_add_box_body(tp_root, Vector3(0.14, 0.24, 0.14), Vector3(side_x, sy_s, sz_s), sconce_glow, false)
 		var sl := OmniLight3D.new()
 		sl.position = Vector3(14.5, sy_s + 0.15, sz_s)
 		sl.light_color = Color(0.98, 0.50, 0.26) if s_i < 20 else Color(0.94, 0.28, 0.22)
 		sl.light_energy = 2.0 if s_i < 15 else 1.75
 		sl.omni_range = 12.5
 		sl.shadow_enabled = false
-		add_child(sl)
+		sl.distance_fade_enabled = true
+		sl.distance_fade_begin = 22.0
+		sl.distance_fade_length = 8.0
+		tp_root.add_child(sl)
 
 
 func _build_basement_vault() -> void:
@@ -925,6 +946,7 @@ func _build_basement_vault() -> void:
 		_add_box_body(qroot, Vector3(1.52, 1.06, 0.06), Vector3(0.0, 1.44, 0.0), bronze_mat, false)
 		_add_box_body(qroot, Vector3(1.44, 0.98, 0.02), Vector3(0.0, 1.44, -0.042), dark_walnut, false)
 		var qvp := SubViewport.new()
+		qvp.disable_3d = true
 		qvp.size = Vector2i(760, 500)
 		qvp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		var qdrawer := QuestBoardDrawer.new()
@@ -1207,6 +1229,7 @@ func _build_casino_centerpiece() -> void:
 	_roulette_wheel.add_child(disk_mi)
 
 	var dial_vp := SubViewport.new()
+	dial_vp.disable_3d = true
 	dial_vp.size = Vector2i(512, 512)
 	dial_vp.transparent_bg = true
 	dial_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -1334,6 +1357,7 @@ func _build_casino_luxury_props() -> void:
 		slot.add_child(hdr_lbl)
 
 		var r_vp := SubViewport.new()
+		r_vp.disable_3d = true
 		r_vp.size = Vector2i(300, 160)
 		r_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		var r_drawer := SlotReelDrawer.new()
@@ -1481,6 +1505,7 @@ func _build_all_paintings() -> void:
 		_add_box_body(p_node, Vector3(0.95, 0.045, 0.06), Vector3(0, frame_h * 0.5 + 0.18, 0.24), bronze_mat, false)
 
 		var vp := SubViewport.new()
+		vp.disable_3d = true
 		vp.size = Vector2i(192, 120)
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		vp.transparent_bg = false
@@ -1524,8 +1549,8 @@ func _build_all_paintings() -> void:
 		lamp.omni_range = 3.8
 		lamp.shadow_enabled = false
 		lamp.distance_fade_enabled = true
-		lamp.distance_fade_begin = 11.0
-		lamp.distance_fade_length = 4.0
+		lamp.distance_fade_begin = 6.0
+		lamp.distance_fade_length = 2.5
 		p_node.add_child(lamp)
 		_painting_lamps.append(lamp)
 
@@ -1702,11 +1727,17 @@ func _collect_batch_candidates(node: Node, out: Array[MeshInstance3D]) -> void:
 
 
 func _batch_static_meshes() -> void:
+	_batch_root_static_meshes(self)
+	if is_instance_valid(_lab_stair_tunnel):
+		_batch_root_static_meshes(_lab_stair_tunnel)
+
+
+func _batch_root_static_meshes(root_node: Node3D) -> void:
 	var candidates: Array[MeshInstance3D] = []
-	_collect_batch_candidates(self, candidates)
+	_collect_batch_candidates(root_node, candidates)
 	var buckets: Dictionary = {}
 	var to_free: Array[MeshInstance3D] = []
-	var self_inv := global_transform.affine_inverse()
+	var self_inv := root_node.global_transform.affine_inverse()
 
 	for mi in candidates:
 		var mat := mi.material_override
@@ -1715,7 +1746,7 @@ func _batch_static_meshes() -> void:
 		var sz := mi.get_aabb().size
 		var max_dim := maxf(maxf(sz.x, sz.y), sz.z)
 		var zone := "S" if (lp.z < -7.5 and lp.y < -1.2) else ("B" if lp.y < -0.2 else ("M" if lp.y > 6.6 else ("W" if lp.x < -8.8 else ("E" if lp.x > 8.8 else "C"))))
-		var sh_tag := 1 if max_dim >= 0.45 else 0
+		var sh_tag := 1 if max_dim >= 1.15 else 0
 		var key := "%s_%d_%d" % [zone, sh_tag, mat.get_instance_id()]
 		if not buckets.has(key):
 			buckets[key] = {"mat": mat, "shadow": sh_tag == 1, "items": []}
@@ -1740,7 +1771,7 @@ func _batch_static_meshes() -> void:
 			bmi.mesh = merged
 			bmi.material_override = b["mat"]
 			bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bool(b["shadow"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(bmi)
+			root_node.add_child(bmi)
 			for it: Dictionary in items:
 				to_free.append(it["mi"] as MeshInstance3D)
 
@@ -1767,9 +1798,8 @@ func _build_interior_gi_and_decals() -> void:
 	gi_data.normal_bias = 0.9
 	_casino_voxel_gi.data = gi_data
 	add_child(_casino_voxel_gi)
-
 	if not ConfigManager.is_compatibility_renderer() and DisplayServer.get_name() != "headless" and RenderingServer.get_rendering_device() != null:
-		_casino_voxel_gi.call_deferred(&"bake", self)
+		call_deferred(&"_bake_voxel_gi")
 
 	var ent_img := Image.create(256, 128, false, Image.FORMAT_RGBA8)
 	for y: int in range(128):
@@ -1796,15 +1826,27 @@ func _build_interior_gi_and_decals() -> void:
 	add_child(ent_decal)
 
 
+func _bake_voxel_gi() -> void:
+	if is_instance_valid(_casino_voxel_gi):
+		_casino_voxel_gi.bake(self)
+
+
+func set_upper_floor_shadows_enabled(allow: bool) -> void:
+	if _upper_shadows_allowed == allow:
+		return
+	_upper_shadows_allowed = allow
+	_apply_lighting_quality()
+
+
 func _apply_lighting_quality() -> void:
 	var shadow_tier := int(ConfigManager.graphics.get("shadows", 1))
 	var gi_tier := int(ConfigManager.graphics.get("gi_quality", 0))
-	var enable_arch_shadows := (shadow_tier >= 2)
+	var enable_arch_shadows := (shadow_tier >= 2) and _upper_shadows_allowed
 	for l: OmniLight3D in _arch_shadow_lights:
 		if is_instance_valid(l):
 			l.shadow_enabled = enable_arch_shadows
 	if is_instance_valid(_casino_probe):
-		_casino_probe.enable_shadows = enable_arch_shadows
+		_casino_probe.enable_shadows = (shadow_tier >= 2)
 	if is_instance_valid(_casino_voxel_gi):
 		_casino_voxel_gi.visible = (not ConfigManager.is_compatibility_renderer()) and (gi_tier >= 1)
 
@@ -2478,6 +2520,7 @@ func _build_games_map_stand() -> void:
 	_add_box_body(board, Vector3(1.44, 1.00, 0.07), Vector3(0.0, 0.0, 0.005), walnut_mat, false)
 
 	var vp := SubViewport.new()
+	vp.disable_3d = true
 	vp.size = Vector2i(860, 600)
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var drawer := GamesMapDrawer.new()

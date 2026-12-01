@@ -36,8 +36,9 @@ static var _f1_tex_cache: Dictionary = {}
 
 
 func prebuild_frames() -> void:
-	if frames.is_empty():
-		_build_track_frames()
+	if not frames.is_empty():
+		return
+	_build_track_frames()
 
 
 func _ready() -> void:
@@ -409,11 +410,6 @@ func _build_track_geometry_and_collision() -> void:
 	road_mat.roughness = 0.95
 	road_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	var rail_st := SurfaceTool.new()
-	rail_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rail_mat := StandardMaterial3D.new()
 	rail_mat.vertex_color_use_as_albedo = true
 	rail_mat.metallic = 0.28
@@ -430,6 +426,11 @@ func _build_track_geometry_and_collision() -> void:
 	_pillar_positions.clear()
 	var pillar_tfs: Array[Transform3D] = []
 	var lamp_positions: Array[Vector3] = []
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rail_st := SurfaceTool.new()
+	rail_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var n := frames.size()
 	var rail_h_left := PackedFloat32Array()
@@ -493,20 +494,6 @@ func _build_track_geometry_and_collision() -> void:
 		_add_quad_uv(st, pa - ra + thick_a, pa - ra, pb - rb, pb - rb + thick_b, -ra_u, -rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
 		_add_quad_uv(st, pa + ra, pa + ra + thick_a, pb + rb + thick_b, pb + rb, ra_u, rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
 
-		var seg_mid := (pa + pb) * 0.5 - ((ua + ub) * 0.5) * 0.26
-		var seg_len := seg_d + 0.16
-		var seg_fwd := (pb - pa).normalized()
-		var seg_up := (ua + ub).normalized()
-		var seg_right := seg_fwd.cross(seg_up).normalized()
-		seg_up = seg_right.cross(seg_fwd).normalized()
-		var cs := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = Vector3(float(a["width"]), 0.52, seg_len)
-		cs.shape = box
-		cs.transform = Transform3D(Basis(seg_right, seg_up, -seg_fwd), seg_mid)
-		col_body.add_child(cs)
-
-		# Continuous monolithic Jersey barriers extruded seamlessly along both edges
 		for s_dir: float in [-1.0, 1.0]:
 			var h_a := rail_h_left[i] if s_dir < 0.0 else rail_h_right[i]
 			var h_b := rail_h_left[ni] if s_dir < 0.0 else rail_h_right[ni]
@@ -527,22 +514,10 @@ func _build_track_geometry_and_collision() -> void:
 
 			var wall_c := Color(0.68, 0.72, 0.77) if not bool(a["is_loop"]) else Color(0.24, 0.34, 0.44)
 			var cap_c := Color(0.92, 0.30, 0.18) if (bool(a["is_crest_boost"]) or bool(a["is_boost"])) else (Color(0.20, 0.86, 1.0) if bool(a["is_loop"]) else Color(0.86, 0.88, 0.92))
-			# Inner sloped face, top cap, and outer face
 			_add_quad_uv(rail_st, a_ib, a_it, b_it, b_ib, -dir_out_a, -dir_out_b, wall_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
 			_add_quad_uv(rail_st, a_it, a_ot, b_ot, b_it, ua, ub, cap_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
 			_add_quad_uv(rail_st, a_ot, a_ob, b_ob, b_ot, dir_out_a, dir_out_b, wall_c.darkened(0.14), Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
 
-			var h_mid := 0.5 * (h_a + h_b)
-			if h_mid >= 0.45:
-				var wcs := CollisionShape3D.new()
-				var wbox := BoxShape3D.new()
-				wbox.size = Vector3(0.32, h_mid, seg_len)
-				wcs.shape = wbox
-				var edge_mid := 0.5 * (ea + eb) - 0.5 * (dir_out_a + dir_out_b) * 0.14 + seg_up * (h_mid * 0.5)
-				wcs.transform = Transform3D(Basis(seg_right, seg_up, -seg_fwd), edge_mid)
-				col_body.add_child(wcs)
-
-		# Support pylons strictly verified NOT to intersect ANY other track coil, loop, or flyover
 		if not bool(a["is_loop"]) and i % 6 == 0:
 			var ground_c := _query_terrain_height(pa.x, pa.z)
 			var slope_pad := absf((a["fwd"] as Vector3).y) * 1.15
@@ -574,15 +549,27 @@ func _build_track_geometry_and_collision() -> void:
 		if bool(a["is_loop"]) and i % 28 == 14:
 			lamp_positions.append(pa + ua * 4.0)
 
+	var road_mesh := st.commit()
+	var rail_mesh := rail_st.commit()
+	var road_col := road_mesh.create_trimesh_shape()
+	var rail_col := rail_mesh.create_trimesh_shape()
+
+	var road_cs := CollisionShape3D.new()
+	road_cs.shape = road_col
+	col_body.add_child(road_cs)
+	var rail_cs := CollisionShape3D.new()
+	rail_cs.shape = rail_col
+	col_body.add_child(rail_cs)
+
 	_road_mesh_inst = MeshInstance3D.new()
 	_road_mesh_inst.name = "RaceTrackRoadMesh"
-	_road_mesh_inst.mesh = st.commit()
+	_road_mesh_inst.mesh = road_mesh
 	_road_mesh_inst.material_override = road_mat
 	add_child(_road_mesh_inst)
 
 	_rail_mesh_inst = MeshInstance3D.new()
 	_rail_mesh_inst.name = "RaceTrackBarrierMesh"
-	_rail_mesh_inst.mesh = rail_st.commit()
+	_rail_mesh_inst.mesh = rail_mesh
 	_rail_mesh_inst.material_override = rail_mat
 	add_child(_rail_mesh_inst)
 
@@ -811,6 +798,10 @@ func _build_pit_stop_station() -> void:
 	_gantry_light.light_color = Color(1.0, 0.90, 0.72)
 	_gantry_light.light_energy = 1.8
 	_gantry_light.omni_range = 24.0
+	_gantry_light.distance_fade_enabled = true
+	_gantry_light.distance_fade_begin = 34.0
+	_gantry_light.distance_fade_shadow = 22.0
+	_gantry_light.distance_fade_length = 8.0
 	pit.add_child(_gantry_light)
 
 	# Parked Player Car waiting beside Pit Canopy (-X = -16, Z = -6.8)
@@ -953,18 +944,14 @@ static func _get_f1_textures() -> Dictionary:
 			var n := Vector3(-dx, -dy, 1.0).normalized() * 0.5 + Vector3(0.5, 0.5, 0.5)
 			t_nor.set_pixel(x, y, Color(n.x, n.y, n.z, 1.0))
 
-	for img: Image in [c_alb, c_nor, c_rgh, l_alb, l_rgh, t_alb, t_nor]:
-		img.generate_mipmaps()
-
-	_f1_tex_cache = {
-		"carbon_alb": ImageTexture.create_from_image(c_alb),
-		"carbon_nor": ImageTexture.create_from_image(c_nor),
-		"carbon_rgh": ImageTexture.create_from_image(c_rgh),
-		"livery_alb": ImageTexture.create_from_image(l_alb),
-		"livery_rgh": ImageTexture.create_from_image(l_rgh),
-		"tire_alb": ImageTexture.create_from_image(t_alb),
-		"tire_nor": ImageTexture.create_from_image(t_nor)
+	var imgs_map := {
+		"carbon_alb": c_alb, "carbon_nor": c_nor, "carbon_rgh": c_rgh,
+		"livery_alb": l_alb, "livery_rgh": l_rgh, "tire_alb": t_alb, "tire_nor": t_nor
 	}
+	for nm: String in imgs_map.keys():
+		var im: Image = imgs_map[nm]
+		im.generate_mipmaps()
+		_f1_tex_cache[nm] = ImageTexture.create_from_image(im)
 	return _f1_tex_cache
 
 
@@ -1365,7 +1352,7 @@ func _apply_shadow_settings() -> void:
 	if is_instance_valid(_pillar_mm):
 		_pillar_mm.cast_shadow = mode
 	if is_instance_valid(_gantry_light):
-		_gantry_light.shadow_enabled = shadow_tier >= 2
+		_gantry_light.shadow_enabled = shadow_tier >= 3
 	for r in rivals:
 		var c: Node3D = r.get("node")
 		if is_instance_valid(c):

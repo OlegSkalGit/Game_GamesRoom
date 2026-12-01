@@ -31,7 +31,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Миша або WASD/Стрілки — рух битки | Забий 3 голи для перемоги | PgUp/PgDn — арена"
+	return ConfigManager.t("mg_ah_hint", "Миша або WASD/Стрілки — рух битки | Забий 3 голи для перемоги | PgUp/PgDn — арена")
 
 
 func reset_game() -> void:
@@ -64,7 +64,7 @@ func _load_level(lv: int) -> void:
 		10:
 			_bumpers = [{"pos": Vector2(320, 102), "r": 15.0}, {"pos": Vector2(320, 204), "r": 18.0}, {"pos": Vector2(320, 306), "r": 15.0}, {"pos": Vector2(215, 152), "r": 13.0}, {"pos": Vector2(425, 256), "r": 13.0}]
 	_reset_round(1)
-	status_changed.emit("Арена %d/%d — Перший до %d голів!" % [_lvl, TOTAL_LEVELS, _target_goals])
+	status_changed.emit(ConfigManager.t("mg_ah_start", "Арена %d/%d — Перший до %d голів!") % [_lvl, TOTAL_LEVELS, _target_goals])
 	queue_redraw()
 
 
@@ -169,7 +169,7 @@ func step_game(delta: float) -> void:
 				AudioSfx.play_hit()
 				if _ai_goals >= _target_goals:
 					game_over = true
-					status_changed.emit("AI переміг %d:%d! [R] — реванш" % [_p_goals, _ai_goals])
+					status_changed.emit(ConfigManager.t("mg_ah_lose", "AI переміг %d:%d! [R] — реванш") % [_p_goals, _ai_goals])
 				else:
 					_reset_round(1)
 				queue_redraw(); return
@@ -184,7 +184,7 @@ func step_game(delta: float) -> void:
 					_solved_lvls[_lvl] = true
 					add_score(200)
 					AudioSfx.play_fanfare()
-					status_changed.emit("ПЕРЕМОГА на Арені %d! Натисніть «Наст. ▶» або [PgDn]" % _lvl)
+					status_changed.emit(ConfigManager.t("mg_ah_win", "ПЕРЕМОГА на Арені %d! Натисніть «Наст. ▶» або [PgDn]") % _lvl)
 				else:
 					_reset_round(-1)
 				queue_redraw(); return
@@ -233,13 +233,13 @@ func _draw() -> void:
 	draw_circle(_puck_pos, PUCK_R, Color(0.98, 0.96, 0.42))
 	draw_circle(_puck_pos, PUCK_R, Color.WHITE, false, 2.0)
 
-	draw_string(f, Vector2(110, 28), "АРЕНА %d/%d" % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_LEFT, 130, 15, Color(0.36, 0.88, 1.0))
-	draw_string(f, Vector2(240, 29), "%d  :  %d   (до %d)" % [_p_goals, _ai_goals, _target_goals], HORIZONTAL_ALIGNMENT_CENTER, 160, 17, Color(1.0, 0.88, 0.38))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _stage_clear else Color(0.82, 0.66, 0.28))
+	draw_string(f, Vector2(110, 28), ConfigManager.t("mg_ah_arena", "АРЕНА %d/%d") % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_LEFT, 130, 15, Color(0.36, 0.88, 1.0))
+	draw_string(f, Vector2(240, 29), ConfigManager.t("mg_ah_score", "%d  :  %d   (до %d)") % [_p_goals, _ai_goals, _target_goals], HORIZONTAL_ALIGNMENT_CENTER, 160, 17, Color(1.0, 0.88, 0.38))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _stage_clear else Color(0.82, 0.66, 0.28))
 
 	if _stage_clear:
 		draw_rect(Rect2(130, 368, 380, 28), Color(0.10, 0.44, 0.20, 0.94))
-		draw_string(f, Vector2(130, 387), "ПЕРЕМОГА %d:%d! «Наст. ▶» або [PgDn]" % [_p_goals, _ai_goals], HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
+		draw_string(f, Vector2(130, 387), ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА %d:%d! «Наст. ▶» або [PgDn]") % [_p_goals, _ai_goals], HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
 	elif game_over:
 		draw_game_over_banner()

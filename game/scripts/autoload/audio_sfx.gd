@@ -368,14 +368,51 @@ func play_horror_flicker(pan: float = 0.0) -> void:
 
 
 func play_horror_monster(pan: float = 0.0, intensity: float = 0.6) -> void:
+	var v := clampf(intensity, 0.25, 1.0)
+	play_tone(96.0, 0.54, "saw", 44.0, 0.28 * v, pan)
+	play_tone(142.0, 0.46, "noise", 68.0, 0.22 * v, pan, 0.03)
+	play_tone(218.0, 0.30, "square", 112.0, 0.11 * v, pan, 0.05)
+
+
+func play_horror_footstep(pan: float = 0.0, intensity: float = 0.5) -> void:
+	var v := clampf(intensity, 0.15, 1.0)
+	play_tone(78.0, 0.14, "triangle", 36.0, 0.26 * v, pan)
+	play_tone(240.0, 0.10, "noise", 85.0, 0.16 * v, pan, 0.01)
+
+
+func play_horror_heartbeat(intensity: float = 0.6) -> void:
 	var v := clampf(intensity, 0.2, 1.0)
-	play_tone(112.0, 0.42, "saw", 58.0, 0.20 * v, pan)
-	play_tone(168.0, 0.34, "noise", 90.0, 0.14 * v, pan, 0.04)
+	play_tone(62.0, 0.12, "sine", 42.0, 0.30 * v, 0.0, 0.0)
+	play_tone(52.0, 0.14, "sine", 34.0, 0.24 * v, 0.0, 0.16)
+
+
+func play_horror_whisper(pan: float = 0.0) -> void:
+	play_tone(820.0, 0.55, "noise", 360.0, 0.10, pan, 0.0)
+	play_tone(1280.0, 0.35, "sine", 940.0, 0.06, pan, 0.08)
+
+
+func play_horror_clue() -> void:
+	play_tone(587.3, 0.12, "sine", 740.0, 0.16, 0.0, 0.0)
+	play_tone(880.0, 0.18, "triangle", 1174.6, 0.14, 0.0, 0.06)
+
+
+func play_horror_curio(is_curse: bool = false) -> void:
+	if is_curse:
+		play_tone(132.0, 0.45, "saw", 52.0, 0.26, 0.0, 0.0)
+		play_tone(440.0, 0.30, "square", 210.0, 0.16, -0.3, 0.05)
+	else:
+		play_tone(523.3, 0.10, "triangle", 659.3, 0.20, 0.0, 0.0)
+		play_tone(784.0, 0.22, "sine", 1046.5, 0.20, 0.0, 0.09)
 
 
 func play_horror_teleport() -> void:
 	play_tone(140.0, 0.38, "saw", 520.0, 0.22, -0.3)
 	play_tone(480.0, 0.42, "sine", 95.0, 0.22, 0.3, 0.04)
+
+
+func play_paint_splat() -> void:
+	play_tone(560.0, 0.075, "noise", 190.0, 0.22)
+	play_tone(290.0, 0.09, "sine", 540.0, 0.14, 0.0, 0.015)
 
 
 func play_horror_scare() -> void:

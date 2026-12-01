@@ -74,7 +74,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Миша — приціл | Затиснути ЛКМ або Пробіл — удар | Куля в руці: клік по столу | PgUp/PgDn — рівень"
+	return ConfigManager.t("mg_bl_hint", "Миша — приціл | Затиснути ЛКМ або Пробіл — удар | Куля в руці: клік по столу | PgUp/PgDn — рівень")
 
 
 func reset_game() -> void:
@@ -111,13 +111,13 @@ func _load_level(lv: int) -> void:
 				var by := 200.0 + (float(row) - float(col) * 0.5) * dy
 				_balls.append({"t": order[idx], "p": Vector2(bx, by), "v": Vector2.ZERO, "alive": true})
 				idx += 1
-		status_changed.emit("8-Ball Партія (%d/%d): розбий піраміду! Забий свою групу та 8-ку!" % [_lvl, TOTAL_LEVELS])
+		status_changed.emit(ConfigManager.t("mg_bl_rack_start", "8-Ball Партія (%d/%d): розбий піраміду! Забий свою групу та 8-ку!") % [_lvl, TOTAL_LEVELS])
 	else:
 		_player_group = 0 # Trick-shot levels: pot all target balls (1..7, 9..15) before 8-ball
 		for b: Dictionary in spec["balls"]:
 			var pt: Array = b["p"]
 			_balls.append({"t": int(b["t"]), "p": Vector2(float(pt[0]), float(pt[1])), "v": Vector2.ZERO, "alive": true})
-		status_changed.emit("Рівень %d/%d «%s»: забий кулі та 8-ку за %d удар(ів)!" % [_lvl, TOTAL_LEVELS, str(spec["name"]), _shots_left])
+		status_changed.emit(ConfigManager.t("mg_bl_puzzle_start", "Рівень %d/%d «%s»: забий кулі та 8-ку за %d удар(ів)!") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(spec["name"])), _shots_left])
 	queue_redraw()
 
 
@@ -193,31 +193,31 @@ func _resolve_turn_end() -> void:
 			if _player_turn or not is_duel:
 				game_over = true
 				AudioSfx.play_hit()
-				status_changed.emit("ФОЛ НА 8-ЦІ! Передчасне забиття чорної кулі. [R] — заново")
+				status_changed.emit(ConfigManager.t("mg_bl_foul8", "ФОЛ НА 8-ЦІ! Передчасне забиття чорної кулі. [R] — заново"))
 			else:
 				_won_stage = true
 				_solved_lvls[_lvl] = true
 				add_score(400)
 				AudioSfx.play_fanfare()
-				status_changed.emit("AI сфолив на 8-ці! ПЕРЕМОГА!")
+				status_changed.emit(ConfigManager.t("mg_bl_ai_foul8", "AI сфолив на 8-ці! ПЕРЕМОГА!"))
 		else:
 			if _player_turn or not is_duel:
 				_won_stage = true
 				_solved_lvls[_lvl] = true
 				add_score(250 + maxi(0, _shots_left) * 40)
 				AudioSfx.play_fanfare()
-				status_changed.emit("ЧІТКА 8-КА! Рівень %d пройдено! [PgDn] або «Наст.»" % _lvl)
+				status_changed.emit(ConfigManager.t("mg_bl_clear8", "ЧІТКА 8-КА! Рівень %d пройдено! [PgDn] або «Наст.»") % _lvl)
 			else:
 				game_over = true
 				AudioSfx.play_hit()
-				status_changed.emit("AI забив 8-ку! [R] — реванш")
+				status_changed.emit(ConfigManager.t("mg_bl_ai_win8", "AI забив 8-ку! [R] — реванш"))
 		queue_redraw()
 		return
 
 	if not is_duel and _shots_left <= 0:
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Удари закінчились! [R] — повторити рівень")
+		status_changed.emit(ConfigManager.t("mg_bl_no_shots", "Удари закінчились! [R] — повторити рівень"))
 		queue_redraw()
 		return
 
@@ -234,11 +234,11 @@ func _resolve_turn_end() -> void:
 			_ball_in_hand = _scratch_this_turn and _player_turn
 		if not _player_turn:
 			_ai_wait = 0.65
-			status_changed.emit("Хід суперника AI...")
+			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника AI..."))
 		else:
-			status_changed.emit("Ваш хід! %s" % ("(Куля в руці: клік по столу)" if _ball_in_hand else ""))
+			status_changed.emit(ConfigManager.t("mg_bl_your_turn", "Ваш хід! %s") % (ConfigManager.t("mg_bl_ball_in_hand", "(Куля в руці: клік по столу)") if _ball_in_hand else ""))
 	else:
-		status_changed.emit("Залишилось ударів: %d | Цільових куль: %d" % [_shots_left, _remaining_targets(actor_group)])
+		status_changed.emit(ConfigManager.t("mg_bl_shots_rem", "Залишилось ударів: %d | Цільових куль: %d") % [_shots_left, _remaining_targets(actor_group)])
 	queue_redraw()
 
 
@@ -460,14 +460,15 @@ func _draw() -> void:
 				draw_line(cp - u * back_off, cp - u * (back_off + 14.0), Color(0.22, 0.66, 0.92), 5.0)
 
 	# Top HUD bar
-	draw_string(f, Vector2(104, 30), "Рівень %d/%d: %s" % [_lvl, TOTAL_LEVELS, str(LEVELS[_lvl - 1]["name"])], HORIZONTAL_ALIGNMENT_LEFT, 290, 14, Color(1.0, 0.86, 0.38))
-	var right_info := ("Удари: %d" % _shots_left) if _lvl <= 10 else ("Група: %s" % ("Усі" if _player_group == 0 else ("Цілі" if _player_group == 1 else "Смугасті")))
+	draw_string(f, Vector2(104, 30), ConfigManager.t("mg_bl_lvl_hdr", "Рівень %d/%d: %s") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(LEVELS[_lvl - 1]["name"]))], HORIZONTAL_ALIGNMENT_LEFT, 290, 14, Color(1.0, 0.86, 0.38))
+	var grp_str := ConfigManager.t("mg_bl_grp_any", "Усі") if _player_group == 0 else (ConfigManager.t("mg_bl_grp_solids", "Цілі") if _player_group == 1 else ConfigManager.t("mg_bl_grp_stripes", "Смугасті"))
+	var right_info := (ConfigManager.t("mg_bl_shots", "Удари: %d") % _shots_left) if _lvl <= 10 else (ConfigManager.t("mg_bl_group", "Група: %s") % grp_str)
 	draw_string(f, Vector2(360, 30), right_info, HORIZONTAL_ALIGNMENT_RIGHT, 175, 14, Color(0.36, 0.92, 1.0))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _won_stage else Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _won_stage else Color(0.82, 0.66, 0.28))
 
 	if _won_stage:
 		draw_rect(Rect2(130, 368, 380, 26), Color(0.10, 0.44, 0.20, 0.92))
-		draw_string(f, Vector2(130, 386), "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]", HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
+		draw_string(f, Vector2(130, 386), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
 	elif game_over:
 		draw_game_over_banner()

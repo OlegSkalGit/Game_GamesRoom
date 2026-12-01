@@ -22,7 +22,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Знайди пари однакових вільних плиток | H — підказка | Z — назад | PgUp/PgDn — розкладка"
+	return ConfigManager.t("mg_mj_hint", "Знайди пари однакових вільних плиток | H — підказка | Z — назад | PgUp/PgDn — розкладка")
 
 
 func reset_game() -> void:
@@ -103,7 +103,7 @@ func _layout_spec(lv: int) -> Dictionary:
 			uniq.append(p)
 	if uniq.size() % 2 == 1:
 		uniq.pop_back()
-	return {"name": l_name, "pts": uniq}
+	return {"name": ConfigManager.t("mg_mj_lvl_%d" % lv, l_name), "pts": uniq}
 
 
 func _is_pos_free(idx: int, active_tiles: Array) -> bool:
@@ -183,7 +183,7 @@ func _load_level(lv: int) -> void:
 	_shuffles_left = 3
 	_won_board = false
 	game_over = false
-	status_changed.emit("Розкладка %d/%d «%s» (%d плиток)" % [_lvl, TOTAL_LEVELS, str(spec["name"]), _tiles.size()])
+	status_changed.emit(ConfigManager.t("mg_mj_start", "Розкладка %d/%d «%s» (%d плиток)") % [_lvl, TOTAL_LEVELS, str(spec["name"]), _tiles.size()])
 	queue_redraw()
 
 
@@ -258,14 +258,14 @@ func _shuffle_remaining() -> void:
 	_selected_i = -1
 	_hint_pair.clear()
 	AudioSfx.play_card_flip()
-	status_changed.emit("Перемішано! Залишилось перемішувань: %d" % _shuffles_left)
+	status_changed.emit(ConfigManager.t("mg_mj_shuffled", "Перемішано! Залишилось перемішувань: %d") % _shuffles_left)
 	queue_redraw()
 
 
 func _do_hint() -> void:
 	var ap := _available_pairs()
 	if ap.is_empty():
-		status_changed.emit("Вільних пар немає — натисніть «Перемішати»!")
+		status_changed.emit(ConfigManager.t("mg_mj_no_pairs", "Вільних пар немає — натисніть «Перемішати»!"))
 		return
 	_hint_pair = ap[0]
 	AudioSfx.play_switch()
@@ -303,7 +303,7 @@ func on_mouse_click(pos: Vector2) -> void:
 		return
 	if not _is_pos_free(clicked, _tiles):
 		AudioSfx.play_hit()
-		status_changed.emit("Ця плитка заблокована зверху або з обох боків!")
+		status_changed.emit(ConfigManager.t("mg_mj_blocked", "Ця плитка заблокована зверху або з обох боків!"))
 		return
 	if _selected_i == clicked:
 		_selected_i = -1
@@ -327,13 +327,13 @@ func on_mouse_click(pos: Vector2) -> void:
 			_solved_lvls[_lvl] = true
 			add_score(300)
 			AudioSfx.play_fanfare()
-			status_changed.emit("РОЗКЛАДКУ РОЗІБРАНО! Натисніть «Наст. ▶» або [PgDn]")
+			status_changed.emit(ConfigManager.t("mg_mj_win", "РОЗКЛАДКУ РОЗІБРАНО! Натисніть «Наст. ▶» або [PgDn]"))
 		else:
 			var pairs := _available_pairs().size()
 			if pairs == 0:
-				status_changed.emit("Ходи скінчились! Скористайтесь «Перемішати» або [Z].")
+				status_changed.emit(ConfigManager.t("mg_mj_stuck", "Ходи скінчились! Скористайтесь «Перемішати» або [Z]."))
 			else:
-				status_changed.emit("Залишилось плиток: %d  |  Доступних пар: %d" % [_alive_count(), pairs])
+				status_changed.emit(ConfigManager.t("mg_mj_status", "Залишилось плиток: %d  |  Доступних пар: %d") % [_alive_count(), pairs])
 	else:
 		_selected_i = clicked
 		AudioSfx.play_switch()
@@ -392,16 +392,16 @@ func _draw() -> void:
 		_draw_tile_face(tr, int(t["kind"]), f)
 
 	var spec := _layout_spec(_lvl)
-	draw_string(f, Vector2(94, 28), "Маджонг %d/%d: %s  |  Пройдено: %d/%d" % [_lvl, TOTAL_LEVELS, str(spec["name"]), _solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 452, 13, Color(1.0, 0.88, 0.42))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _won_board else Color(0.82, 0.66, 0.28))
+	draw_string(f, Vector2(94, 28), ConfigManager.t("mg_mj_hdr", "Маджонг %d/%d: %s  |  Пройдено: %d/%d") % [_lvl, TOTAL_LEVELS, str(spec["name"]), _solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 452, 13, Color(1.0, 0.88, 0.42))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _won_board else Color(0.82, 0.66, 0.28))
 
-	draw_string(f, Vector2(18, 384), "Залишилось: %d  |  Пар: %d" % [_alive_count(), _available_pairs().size()], HORIZONTAL_ALIGNMENT_LEFT, 204, 13, Color.WHITE)
-	draw_ui_btn(self, BTN_HINT, "Підказка", not _won_board, Color(0.28, 0.86, 0.48))
-	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and not _won_board, Color(0.32, 0.68, 0.92))
-	draw_ui_btn(self, BTN_SHUFFLE, "Мікс (%d)" % _shuffles_left, _shuffles_left > 0 and not _won_board, Color(0.90, 0.56, 0.20))
+	draw_string(f, Vector2(18, 384), ConfigManager.t("mg_mj_hud_left", "Залишилось: %d  |  Пар: %d") % [_alive_count(), _available_pairs().size()], HORIZONTAL_ALIGNMENT_LEFT, 204, 13, Color.WHITE)
+	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint", "Підказка"), not _won_board, Color(0.28, 0.86, 0.48))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and not _won_board, Color(0.32, 0.68, 0.92))
+	draw_ui_btn(self, BTN_SHUFFLE, ConfigManager.t("mg_mj_mix", "Мікс (%d)") % _shuffles_left, _shuffles_left > 0 and not _won_board, Color(0.90, 0.56, 0.20))
 
 	if _won_board:
 		draw_rect(Rect2(130, 175, 380, 56), Color(0.08, 0.38, 0.18, 0.94))
 		draw_rect(Rect2(130, 175, 380, 56), Color(0.42, 0.98, 0.56), false, 2.5)
-		draw_string(f, Vector2(140, 210), "УСІ ПЛИТКИ РОЗІБРАНО! [PgDn] — далі", HORIZONTAL_ALIGNMENT_CENTER, 360, 16, Color.WHITE)
+		draw_string(f, Vector2(140, 210), ConfigManager.t("mg_mj_banner_win", "УСІ ПЛИТКИ РОЗІБРАНО! [PgDn] — далі"), HORIZONTAL_ALIGNMENT_CENTER, 360, 16, Color.WHITE)

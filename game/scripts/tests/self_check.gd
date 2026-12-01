@@ -916,6 +916,36 @@ func _run_checks() -> void:
 	player.global_position = ftp_pos + Vector3(0, 0.08, 0) # Low floor contact triggers warp
 	world.labyrinth._process(0.02)
 	if not _check(player.global_position.distance_to(floor_tp["dest"] as Vector3) < 1.5, "Low contact on floor teleport failed to warp player one-way!"): return
+	# Verify [E] and [LMB] can place wall paint splat marks inside the Labyrinth (while [M] & [RMB] are disabled)
+	world.labyrinth.clear_wall_marks()
+	var mark_tested := false
+	for mx in range(4, 32):
+		if mark_tested: break
+		for my in range(4, 32):
+			if world.labyrinth.is_tile_open(mx, my) and not world.labyrinth.is_tile_open(mx + 1, my):
+				player.global_position = world.labyrinth.tile_to_world(mx, my)
+				player.velocity = Vector3.ZERO
+				player._yaw = -PI * 0.5
+				player._pitch = 0.0
+				player.get_camera().rotation = Vector3(0.0, player._yaw, 0.0)
+				player._ray.force_raycast_update()
+				player._update_painting_target()
+				if player._targeted_prop_id == "":
+					mark_tested = true
+					break
+	if not _check(mark_tested, "Failed finding unobstructed labyrinth wall for paint mark test"): return
+	await get_tree().physics_frame
+	player._input(func_make_key(KEY_E, true))
+	var prev_mm := Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var lmb_mark := InputEventMouseButton.new()
+	lmb_mark.pressed = true
+	lmb_mark.button_index = MOUSE_BUTTON_LEFT
+	player._input(lmb_mark)
+	var expected_marks := 2 if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else 1
+	Input.mouse_mode = prev_mm
+	if not _check(world.labyrinth.get_wall_marks_count() == expected_marks, "E/LMB labyrinth wall mark failed: count=%d expected=%d" % [world.labyrinth.get_wall_marks_count(), expected_marks]): return
+	world.labyrinth.clear_wall_marks()
 	# Verify walking down East Basement under-stairs tunnel cleanly enters Labyrinth!
 	player.global_position = Vector3(14.5, 2.08, -1.4)
 	player.velocity = Vector3.ZERO
@@ -927,6 +957,15 @@ func _run_checks() -> void:
 		await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_W, false))
 	if not _check(player.global_position.y < -10.0 and player.global_position.z < -18.0, "Player got blocked descending East Basement Labyrinth stairs (y=%.2f z=%.2f)" % [player.global_position.y, player.global_position.z]): return
+	# Verify walking BACK UP out of Labyrinth all the way to Basement floor works unobstructed!
+	player.global_position = Vector3(14.5, -13.92, -27.2)
+	player.velocity = Vector3.ZERO
+	player._yaw = PI # Facing South (+Z) back up the stairs!
+	Input.parse_input_event(func_make_key(KEY_W, true))
+	for _lw_up in range(460):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, false))
+	if not _check(player.global_position.y >= 1.8 and player.global_position.z >= -2.5, "Player got blocked walking back UP Labyrinth exit stairs (y=%.2f z=%.2f)" % [player.global_position.y, player.global_position.z]): return
 
 	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest) + strict underground-only culling & Low-graphics visibility!
 	var prev_low := {
@@ -952,6 +991,72 @@ func _run_checks() -> void:
 	for k_low: String in prev_low.keys():
 		ConfigManager.graphics[k_low] = prev_low[k_low]
 	ConfigManager.apply_graphics()
+
+	# Verify Abyss Door random teleport + F5/F9 full labyrinth state save/load + Resume + New Game reset!
+	var lab_save_bak: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
+	player.set_controls_active(true)
+	player.global_position = world.labyrinth.get_entrance_pos()
+	player.velocity = Vector3.ZERO
+	world.set_world_focus(player, true)
+	world.weather.sync_visuals_now(false)
+	main._on_interact_prop_requested("lab_random_door")
+	if not _check(player.global_position.y < -13.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 20.0, "Abyss Door failed to warp player to random labyrinth spot"): return
+	var rand_tile: Vector2i = world.labyrinth.world_to_tile(player.global_position)
+	if not _check(world.labyrinth.is_tile_open(rand_tile.x, rand_tile.y), "Random warp landed inside solid wall at tile %s" % str(rand_tile)): return
+	var rand_pos_saved: Vector3 = player.global_position
+	var wall_dir_set := false
+	for dw: Array in [[Vector2i(1, 0), -PI * 0.5], [Vector2i(-1, 0), PI * 0.5], [Vector2i(0, -1), 0.0], [Vector2i(0, 1), PI]]:
+		var wt: Vector2i = rand_tile + (dw[0] as Vector2i)
+		if not world.labyrinth.is_tile_open(wt.x, wt.y):
+			player._yaw = float(dw[1]); player._pitch = 0.0
+			player.get_camera().rotation = Vector3(0.0, player._yaw, 0.0)
+			wall_dir_set = true; break
+	if not wall_dir_set:
+		player._pitch = -1.2
+		player.get_camera().rotation = Vector3(-1.2, player._yaw, 0.0)
+	player._ray.force_raycast_update(); player._update_painting_target()
+	player._clear_target()
+	player._input(func_make_key(KEY_E, true))
+	var marks_saved: int = world.labyrinth.get_wall_marks_count()
+	if not _check(marks_saved == 1, "Failed placing wall/floor splat mark after random door warp: %d" % marks_saved): return
+	world.labyrinth.activate_curio("lab_curio_0", player)
+	player.set_lantern_enabled(false)
+	main._input(func_make_key(KEY_F5, true))
+	if not _check(ConfigManager.has_save(), "F5 Quick Save inside Labyrinth failed"): return
+
+	# Mutate post-save: open another curio + add extra mark via [E] (and verify [M] & [RMB] no longer add marks), then New Game reset!
+	world.labyrinth.activate_curio("lab_curio_1", player)
+	player._input(func_make_key(KEY_M, true))
+	var rmb_disabled := InputEventMouseButton.new()
+	rmb_disabled.pressed = true
+	rmb_disabled.button_index = MOUSE_BUTTON_RIGHT
+	player._input(rmb_disabled)
+	if not _check(world.labyrinth.get_wall_marks_count() == 1, "Removed M/RMB unexpectedly placed a wall mark"): return
+	player._input(func_make_key(KEY_E, true))
+	if not _check(world.labyrinth.get_wall_marks_count() == 2, "Extra post-save KEY_E mark failed"): return
+	main._on_new_game_requested()
+	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to reset Labyrinth state and spawn at Casino"): return
+
+	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, & flashlight OFF!
+	main._input(func_make_key(KEY_F9, true))
+	await get_tree().process_frame
+	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, lantern & culling!"): return
+
+	# Pause & Resume (Esc -> Continue) inside Labyrinth preserves position, wall marks & curios!
+	main._pause_to_menu()
+	main._menu.close_menu()
+	main._on_resume_requested()
+	if not _check(not get_tree().paused and player.controls_enabled and player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved, "Pause -> Resume inside Labyrinth failed to preserve state"): return
+
+	# Clean up test save & reset labyrinth cleanly
+	if lab_save_bak.is_empty():
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+	else:
+		var fw_lab := FileAccess.open(save_path, FileAccess.WRITE)
+		fw_lab.store_buffer(lab_save_bak)
+		fw_lab.close()
+	main._on_new_game_requested()
 	player.set_lantern_enabled(false)
 	player.set_controls_active(false)
 	player.reset_to_casino_spawn()

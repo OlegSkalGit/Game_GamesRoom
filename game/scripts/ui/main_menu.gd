@@ -493,6 +493,7 @@ func _build_controls_panel() -> void:
 			["ctrl_k_walk_look", "ctrl_d_walk_look"],
 			["ctrl_k_walk_use", "ctrl_d_walk_use"],
 			["ctrl_k_walk_flash", "ctrl_d_walk_flash"],
+			["ctrl_k_walk_mark", "ctrl_d_walk_mark"],
 			["ctrl_k_walk_quest", "ctrl_d_walk_quest"],
 			["ctrl_k_walk_f5", "ctrl_d_walk_f5"],
 			["ctrl_k_walk_f9", "ctrl_d_walk_f9"],

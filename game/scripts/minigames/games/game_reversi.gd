@@ -24,7 +24,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Клік на підсвічену клітинку — хід | Z — скасувати | PgUp/PgDn — рівень | R — заново"
+	return ConfigManager.t("mg_rv_hint", "Клік на підсвічену клітинку — хід | Z — скасувати | PgUp/PgDn — рівень | R — заново")
 
 
 func reset_game() -> void:
@@ -75,8 +75,8 @@ func _load_level(lv: int) -> void:
 	_undo_stack.clear()
 	_win_state = 0
 	game_over = false
-	var mode_n := "6x6 Старт" if _n == 6 else ("Класика AI Lv.%d" % ((_lvl - 1) / 3 + 1))
-	status_changed.emit("Рівень %d/%d (%s) — Ваш хід (Чорні)!" % [_lvl, TOTAL_LEVELS, mode_n])
+	var mode_n := ConfigManager.t("mg_rv_6x6", "6x6 Старт") if _n == 6 else (ConfigManager.t("mg_rv_classic_ai", "Класика AI Lv.%d") % ((_lvl - 1) / 3 + 1))
+	status_changed.emit(ConfigManager.t("mg_rv_start", "Рівень %d/%d (%s) — Ваш хід (Чорні)!") % [_lvl, TOTAL_LEVELS, mode_n])
 	queue_redraw()
 
 
@@ -127,18 +127,18 @@ func _finish_match() -> void:
 		_solved_lvls[_lvl] = true
 		add_score((cnt.x - cnt.y) * 15 + 200)
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПЕРЕМОГА %d : %d! «Наст. ▶» або [PgDn]" % [cnt.x, cnt.y])
+		status_changed.emit(ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]") % [cnt.x, cnt.y])
 	elif cnt.y > cnt.x:
 		_win_state = 2
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Поразка %d : %d. [R] — ще раз" % [cnt.x, cnt.y])
+		status_changed.emit(ConfigManager.t("mg_rv_lose", "Поразка %d : %d. [R] — ще раз") % [cnt.x, cnt.y])
 	else:
 		_win_state = 3
 		_solved_lvls[_lvl] = true
 		add_score(100)
 		game_over = true
-		status_changed.emit("Нічия %d : %d!" % [cnt.x, cnt.y])
+		status_changed.emit(ConfigManager.t("mg_rv_draw", "Нічия %d : %d!") % [cnt.x, cnt.y])
 	queue_redraw()
 
 
@@ -161,9 +161,9 @@ func _advance_turn() -> void:
 		_player_turn = (nxt == 2)
 		if not _player_turn:
 			_ai_timer = 0.28
-			status_changed.emit("Немає ходів — пас! Знову ходить AI...")
+			status_changed.emit(ConfigManager.t("mg_rv_pass_you", "Немає ходів — пас! Знову ходить AI..."))
 		else:
-			status_changed.emit("AI пропускає хід — Ваш хід знову!")
+			status_changed.emit(ConfigManager.t("mg_rv_pass_ai", "AI пропускає хід — Ваш хід знову!"))
 
 
 func _apply_move(c: int, r: int, p: int) -> bool:
@@ -332,25 +332,25 @@ func _draw() -> void:
 	var cnt := _counts()
 	draw_rect(Rect2(408, 28, 214, 336), Color(0.07, 0.14, 0.10))
 	draw_rect(Rect2(408, 28, 214, 336), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(416, 56), "РЕВЕРСІ %d/%d" % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 17, Color(1.0, 0.86, 0.36))
-	draw_string(f, Vector2(416, 82), "Дошка: %dx%d" % [_n, _n], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.84, 0.90, 0.86))
+	draw_string(f, Vector2(416, 56), ConfigManager.t("mg_rv_hdr", "РЕВЕРСІ %d/%d") % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 17, Color(1.0, 0.86, 0.36))
+	draw_string(f, Vector2(416, 82), ConfigManager.t("mg_rv_board", "Дошка: %dx%d") % [_n, _n], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.84, 0.90, 0.86))
 
 	draw_circle(Vector2(444, 126), 14.0, Color(0.10, 0.12, 0.15))
 	draw_circle(Vector2(444, 126), 14.0, Color(0.45, 0.50, 0.56), false, 1.5)
-	draw_string(f, Vector2(468, 132), "Ви (Чорні): %d" % cnt.x, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
+	draw_string(f, Vector2(468, 132), ConfigManager.t("mg_rv_you", "Ви (Чорні): %d") % cnt.x, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
 
 	draw_circle(Vector2(444, 166), 14.0, Color(0.95, 0.94, 0.88))
-	draw_string(f, Vector2(468, 172), "AI (Білі): %d" % cnt.y, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
+	draw_string(f, Vector2(468, 172), ConfigManager.t("mg_rv_ai", "AI (Білі): %d") % cnt.y, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
 
-	draw_string(f, Vector2(416, 218), "Доступних ходів: %d" % valid.size(), HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.98, 0.84, 0.32))
-	draw_string(f, Vector2(416, 246), "Пройдено: %d/%d" % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.96, 0.56))
+	draw_string(f, Vector2(416, 218), ConfigManager.t("mg_rv_avail", "Доступних ходів: %d") % valid.size(), HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.98, 0.84, 0.32))
+	draw_string(f, Vector2(416, 246), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.96, 0.56))
 
-	draw_ui_btn(self, BTN_UNDO, "Крок назад [Z]", not _undo_stack.is_empty() and _win_state == 0, Color(0.32, 0.68, 0.92))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _win_state == 1 else Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _win_state == 0, Color(0.32, 0.68, 0.92))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _win_state == 1 else Color(0.82, 0.66, 0.28))
 
 	if _win_state == 1:
 		draw_rect(Rect2(46, 376, 344, 20), Color(0.10, 0.46, 0.20, 0.95))
-		draw_string(f, Vector2(46, 391), "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]" % [cnt.x, cnt.y], HORIZONTAL_ALIGNMENT_CENTER, 344, 12, Color.WHITE)
+		draw_string(f, Vector2(46, 391), ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]") % [cnt.x, cnt.y], HORIZONTAL_ALIGNMENT_CENTER, 344, 12, Color.WHITE)
 	elif game_over:
 		draw_game_over_banner()

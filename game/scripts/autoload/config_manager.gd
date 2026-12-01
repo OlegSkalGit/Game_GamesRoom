@@ -533,6 +533,7 @@ func apply_graphics() -> void:
 		var scale := clampf(float(graphics.get("render_scale", 0.75)), 0.5, 1.5)
 		var lod_detail := clampf(float(graphics.get("lod_detail", 0.55)), 0.25, 1.5)
 		var compat := is_compatibility_renderer()
+		vp.use_occlusion_culling = true
 		vp.use_taa = false
 		vp.use_debanding = true
 		vp.scaling_3d_scale = scale
@@ -544,46 +545,70 @@ func apply_graphics() -> void:
 
 		var aa := int(graphics.get("antialiasing", 1))
 		var fsr2_active := (vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
+		var win_sz: Vector2i = DisplayServer.window_get_size() if DisplayServer.get_name() != "headless" else Vector2i(vp.get_visible_rect().size)
+		var high_dpi := (win_sz.x * win_sz.y) > 2600000
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		if compat:
-			if aa >= 2:
+			if aa >= 2 and not high_dpi:
 				vp.msaa_3d = Viewport.MSAA_2X
+		elif fsr2_active:
+			# FSR 2.2 already applies temporal anti-aliasing + sharpening; skip extra FXAA pass
+			pass
 		else:
 			match aa:
 				1:
 					vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				2:
-					if not fsr2_active:
-						vp.use_taa = true
+					vp.use_taa = true
 				3:
 					vp.msaa_3d = Viewport.MSAA_2X
 				4:
-					vp.msaa_3d = Viewport.MSAA_4X
+					if high_dpi:
+						vp.msaa_3d = Viewport.MSAA_2X
+						vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+					else:
+						vp.msaa_3d = Viewport.MSAA_4X
 				5:
-					vp.msaa_3d = Viewport.MSAA_4X
-					if not fsr2_active:
-						vp.use_taa = true
+					vp.msaa_3d = Viewport.MSAA_2X if high_dpi else Viewport.MSAA_4X
+					vp.use_taa = true
 
 	var shadow_tier := clampi(int(graphics.get("shadows", 1)), 0, SHADOW_NAMES.size() - 1)
-	var shadow_sizes := [512, 1024, 2048, 4096, 6144]
+	var shadow_sizes := [512, 1024, 2048, 3072, 4096]
 	var s_size: int = shadow_sizes[shadow_tier]
 	RenderingServer.directional_shadow_atlas_set_size(s_size, true)
 	if vp != null:
-		vp.positional_shadow_atlas_size = 2048 if shadow_tier >= 2 else 512
+		vp.positional_shadow_atlas_size = 2048 if shadow_tier >= 3 else (1024 if shadow_tier == 2 else 512)
 	match shadow_tier:
 		0, 1:
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 		2:
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+		3:
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-		3:
+		_:
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
-		_:
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
-			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+
+	if not is_compatibility_renderer():
+		var ssao_t := clampi(int(graphics.get("ssao_quality", 0)), 0, 2)
+		var ssil_t := clampi(int(graphics.get("ssil_quality", 0)), 0, 2)
+		var fog_t := clampi(int(graphics.get("volumetric_fog", 0)), 0, 2)
+		RenderingServer.gi_set_use_half_resolution(true)
+		RenderingServer.screen_space_roughness_limiter_set_active(true, 0.25, 0.18)
+		if ssao_t <= 1:
+			RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, true, 0.5, 1, 50.0, 220.0)
+		else:
+			RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW, true, 0.5, 2, 50.0, 260.0)
+		if ssil_t <= 1:
+			RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_VERY_LOW, true, 0.5, 1, 50.0, 200.0)
+		else:
+			RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_LOW, true, 0.5, 2, 50.0, 240.0)
+		RenderingServer.environment_set_volumetric_fog_volume_size(64 if fog_t <= 1 else 96, 64)
+		RenderingServer.environment_set_volumetric_fog_filter_active(true)
 
 	graphics_changed.emit()
 
@@ -625,21 +650,21 @@ func apply_to_environment(env: Environment) -> void:
 		env.sdfgi_use_occlusion = true
 		env.sdfgi_read_sky_light = true
 		env.sdfgi_bounce_feedback = 0.45
-		env.sdfgi_cascades = 1 if gi_tier <= 1 else (2 if gi_tier == 2 else 3)
-		env.sdfgi_min_cell_size = 1.05 if gi_tier <= 1 else (0.65 if gi_tier == 2 else 0.45)
+		env.sdfgi_cascades = 1 if gi_tier <= 2 else 2
+		env.sdfgi_min_cell_size = 1.45 if gi_tier <= 1 else (1.05 if gi_tier == 2 else 0.85)
 
 		env.ssao_enabled = ssao_tier > 0
 		env.ssao_radius = 0.85 if ssao_tier <= 1 else 1.10
 		env.ssao_intensity = 0.78 if ssao_tier <= 1 else 1.0
 
 		env.ssil_enabled = ssil_tier > 0
-		env.ssil_radius = 1.9 if ssil_tier <= 1 else 2.6
+		env.ssil_radius = 1.8 if ssil_tier <= 1 else 2.4
 		env.ssil_intensity = 0.30 if ssil_tier <= 1 else 0.42
 		env.ssil_sharpness = 0.96
 		env.ssil_normal_rejection = 1.0
 
 		env.ssr_enabled = ssr_tier > 0
-		env.ssr_max_steps = 12 if ssr_tier <= 1 else 24
+		env.ssr_max_steps = 8 if ssr_tier <= 1 else 16
 		env.ssr_fade_in = 0.14
 		env.ssr_fade_out = 2.2
 		env.ssr_depth_tolerance = 0.28
@@ -647,4 +672,4 @@ func apply_to_environment(env: Environment) -> void:
 		env.volumetric_fog_enabled = fog_tier > 0
 		env.volumetric_fog_density = 0.0010 if fog_tier <= 1 else 0.0015
 		env.volumetric_fog_anisotropy = 0.55
-		env.volumetric_fog_length = 95.0 * clampf(float(graphics.get("view_distance", 0.65)), 0.35, 1.50)
+		env.volumetric_fog_length = 68.0 * clampf(float(graphics.get("view_distance", 0.65)), 0.35, 1.50)

@@ -54,6 +54,7 @@ var _roulette_cam: Camera3D
 var _in_roulette: bool = false
 var _active_roulette_bets: Dictionary = {}
 var _labyrinth_entered_once: bool = false
+var _was_deep_underground: bool = false
 var _horror_flash: ColorRect
 
 
@@ -111,6 +112,13 @@ func _ready() -> void:
 	_player.interact_painting_requested.connect(_on_interact_painting_requested)
 	_player.target_prop_changed.connect(_on_target_prop_changed)
 	_player.interact_prop_requested.connect(_on_interact_prop_requested)
+	_player.mark_wall_requested.connect(func():
+		if _world and _world.labyrinth and _world.labyrinth.has_method("place_wall_mark_from_camera"):
+			var prev_cnt: int = _world.labyrinth.get_wall_marks_count()
+			if _world.labyrinth.place_wall_mark_from_camera(_player.get_camera()):
+				if prev_cnt == 0:
+					_show_toast(ConfigManager.t("toast_lab_mark"))
+	)
 	_player.world_boundary_triggered.connect(func(): _show_toast(ConfigManager.t("toast_world_boundary")))
 
 	_quests = QuestMgrScript.new()
@@ -134,6 +142,16 @@ func _ready() -> void:
 		_world.labyrinth.teleport_triggered.connect(func():
 			_flash_horror_overlay(Color(0.55, 0.16, 0.92, 0.65))
 			_show_toast(ConfigManager.t("toast_lab_teleport"))
+		)
+		_world.labyrinth.teleport_shortcut.connect(func():
+			_flash_horror_overlay(Color(0.22, 0.92, 0.62, 0.55))
+			_show_toast(ConfigManager.t("toast_lab_shortcut"))
+		)
+		_world.labyrinth.clue_discovered.connect(func(cnt: int):
+			_show_toast(ConfigManager.t("toast_lab_clue") % cnt)
+		)
+		_world.labyrinth.scare_pulse.connect(func():
+			_flash_horror_overlay(Color(0.75, 0.04, 0.08, 0.42))
 		)
 		_world.labyrinth.player_caught.connect(func():
 			_flash_horror_overlay(Color(0.88, 0.04, 0.06, 0.85))
@@ -623,6 +641,7 @@ func _process(delta: float) -> void:
 
 		var deep_underground := p.y < -6.0
 		if deep_underground:
+			_was_deep_underground = true
 			if not _labyrinth_entered_once:
 				_labyrinth_entered_once = true
 				if _player and not _player.is_lantern_on():
@@ -630,7 +649,8 @@ func _process(delta: float) -> void:
 				_show_toast(ConfigManager.t("toast_lab_enter"))
 			if _status_lbl and _world.labyrinth:
 				_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
-		elif _status_lbl and _status_lbl.text.contains("LABYRINTH") or (_status_lbl and _status_lbl.text.contains("ЛАБІРИНТ")):
+		elif _was_deep_underground:
+			_was_deep_underground = false
 			_update_status_hud("")
 		var indoors := 1.0 if (_is_casino_indoors(p) or deep_underground) else 0.0
 		var d_w := Vector2(p.x + 68.0, p.z + 28.0).length() - 36.0
@@ -816,11 +836,14 @@ func quick_save() -> bool:
 		world_st["ferris_angle"] = _world.ferris_wheel.get_save_angle()
 	if _world and _world.casino_room:
 		world_st["disco_mode"] = _world.casino_room.is_disco_enabled()
+	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
+	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
 		"player": _player.get_save_state(),
 		"race": race_st,
 		"world": world_st,
-		"quests": _quests.get_save_state() if _quests else {}
+		"quests": _quests.get_save_state() if _quests else {},
+		"labyrinth": lab_st
 	}
 	if ConfigManager.save_game_state(payload) == OK:
 		AudioSfx.play_ui_click()
@@ -853,6 +876,10 @@ func quick_load() -> bool:
 			_world.casino_room.set_disco_enabled(bool(world_st["disco_mode"]))
 		if _world.weather:
 			_world.weather.apply_save_state(world_st)
+	var lab_st: Dictionary = st.get("labyrinth", {}) as Dictionary
+	_labyrinth_entered_once = bool(lab_st.get("entered_once", false))
+	if _world and _world.labyrinth and _world.labyrinth.has_method("apply_save_state"):
+		_world.labyrinth.apply_save_state(lab_st)
 	if _quests:
 		_quests.apply_save_state(st.get("quests", {}) as Dictionary)
 
@@ -890,7 +917,14 @@ func quick_load() -> bool:
 	_status_lbl.visible = false
 	if _quest_hud_panel:
 		_quest_hud_panel.visible = false
-	_update_status_hud("")
+	var focus_pos: Vector3 = (_race_car as Node3D).global_position if (_is_driving and _race_car) else _player.global_position
+	_was_deep_underground = focus_pos.y < -6.0
+	if _was_deep_underground and _world and _world.labyrinth:
+		_labyrinth_entered_once = true
+		if _status_lbl:
+			_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
+	else:
+		_update_status_hud("")
 	_refresh_quest_ui()
 	AudioSfx.play_switch()
 	_show_toast(ConfigManager.t("toast_loaded"))
@@ -909,8 +943,12 @@ func _on_new_game_requested() -> void:
 			_race_banner_panel.visible = false
 	if _quests:
 		_quests.apply_save_state({})
+	_labyrinth_entered_once = false
+	_was_deep_underground = false
 	if _world and _world.casino_room:
 		_world.casino_room.set_disco_enabled(false)
+	if _world and _world.labyrinth and _world.labyrinth.has_method("reset_state"):
+		_world.labyrinth.reset_state()
 	_menu.close_menu()
 	_menu.set_game_started(true)
 	_set_world_paused(false)
@@ -1126,6 +1164,36 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 					if _world.weather:
 						_world.weather.sync_visuals_now(false)
 				_flash_horror_overlay(Color(0.95, 0.85, 0.35, 0.55))
+		"lab_random_door":
+			if _world and _world.labyrinth and _world.labyrinth.has_method("teleport_player_random"):
+				_world.labyrinth.teleport_player_random(_player)
+				_world.set_world_focus(_player, true)
+				if _world.weather:
+					_world.weather.sync_visuals_now(false)
+				_flash_horror_overlay(Color(0.58, 0.20, 1.0, 0.68))
+				_show_toast(ConfigManager.t("toast_lab_random_door"))
+		_:
+			if prop_id.begins_with("lab_curio_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_curio"):
+				var res: Dictionary = _world.labyrinth.activate_curio(prop_id, _player)
+				if res.is_empty():
+					return
+				match str(res.get("kind", "")):
+					"chips":
+						var amt := int(res.get("chips", 50))
+						if _quests: _quests.add_chips(amt)
+						_flash_horror_overlay(Color(0.95, 0.82, 0.25, 0.45))
+						_show_toast(ConfigManager.t("toast_lab_curio_chips") % amt)
+					"compass":
+						_flash_horror_overlay(Color(0.22, 0.92, 0.62, 0.45))
+						_show_toast(ConfigManager.t("toast_lab_curio_compass") % [str(res.get("dir", "")), int(res.get("dist", 0))])
+					"curse":
+						_flash_horror_overlay(Color(0.86, 0.05, 0.08, 0.72))
+						_show_toast(ConfigManager.t("toast_lab_curio_curse"))
+					"flare":
+						var f_amt := int(res.get("chips", 25))
+						if _quests: _quests.add_chips(f_amt)
+						_flash_horror_overlay(Color(1.0, 0.95, 0.72, 0.55))
+						_show_toast(ConfigManager.t("toast_lab_curio_flare") % f_amt)
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:

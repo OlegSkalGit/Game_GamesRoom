@@ -53,6 +53,9 @@ environment/ssao/quality=1
 environment/ssao/half_size=true
 environment/ssil/quality=1
 environment/ssil/half_size=true
+reflections/reflection_atlas/reflection_size=128
+reflections/reflection_atlas/reflection_count=8
+environment/glow/upscale_mode=0
 
 [shader_globals]
 

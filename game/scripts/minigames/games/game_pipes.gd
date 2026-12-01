@@ -60,7 +60,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Протягніть трубу між кружками одного кольору | ПКМ — стерти | PgUp/PgDn — рівень"
+	return ConfigManager.t("mg_pp_hint", "Протягніть трубу між кружками одного кольору | ПКМ — стерти | PgUp/PgDn — рівень")
 
 
 func reset_game() -> void:
@@ -87,7 +87,7 @@ func _load_level(idx: int) -> void:
 		_endpoints[a] = ci
 		_endpoints[b] = ci
 		_paths[ci] = []
-	status_changed.emit("Рівень %d/%d (%dx%d): з'єднайте всі %d потоки!" % [_lvl_idx + 1, LEVELS.size(), _n, _n, _pairs.size()])
+	status_changed.emit(ConfigManager.t("mg_pp_start", "Рівень %d/%d (%dx%d): з'єднайте всі %d потоки!") % [_lvl_idx + 1, LEVELS.size(), _n, _n, _pairs.size()])
 	queue_redraw()
 
 
@@ -150,9 +150,9 @@ func _check_win() -> void:
 		_drag_color = -1
 		add_score(120 + _n * 25)
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПОТІК ЗАМКНЕНО! 100%% заповнення! Натисніть «Наст. ▶» або [PgDn]")
+		status_changed.emit(ConfigManager.t("mg_pp_win", "ПОТІК ЗАМКНЕНО! 100%% заповнення! Натисніть «Наст. ▶» або [PgDn]"))
 	else:
-		status_changed.emit("Усі пари з'єднано, але заповнено %d/%d клітинок! Займіть усе поле." % [filled, _n * _n])
+		status_changed.emit(ConfigManager.t("mg_pp_need_fill", "Усі пари з'єднано, але заповнено %d/%d клітинок! Займіть усе поле.") % [filled, _n * _n])
 
 
 func on_mouse_click(pos: Vector2) -> void:
@@ -313,8 +313,8 @@ func _draw() -> void:
 	# Info panel
 	draw_rect(Rect2(410, 26, 216, 338), Color(0.08, 0.11, 0.17))
 	draw_rect(Rect2(410, 26, 216, 338), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(418, 56), "ПОТІК %d / %d" % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 18, Color(1.0, 0.86, 0.36))
-	draw_string(f, Vector2(418, 84), "Сітка: %dx%d  |  Пар: %d" % [_n, _n, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.84, 0.90, 0.96))
+	draw_string(f, Vector2(418, 56), ConfigManager.t("mg_pp_hdr", "ПОТІК %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 18, Color(1.0, 0.86, 0.36))
+	draw_string(f, Vector2(418, 84), ConfigManager.t("mg_pp_grid", "Сітка: %dx%d  |  Пар: %d") % [_n, _n, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.84, 0.90, 0.96))
 
 	var conn_cnt := 0
 	for ci in range(_pairs.size()):
@@ -322,14 +322,14 @@ func _draw() -> void:
 			conn_cnt += 1
 	var occ := _occupied_cells_count()
 	var pct := int(roundf(100.0 * float(occ) / float(_n * _n)))
-	draw_string(f, Vector2(418, 122), "З'єднано: %d / %d" % [conn_cnt, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(0.45, 0.95, 0.60) if conn_cnt == _pairs.size() else Color.WHITE)
-	draw_string(f, Vector2(418, 150), "Заповнення: %d%% (%d/%d)" % [pct, occ, _n * _n], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.38, 0.88, 1.0))
-	draw_string(f, Vector2(418, 190), "Пройдено: %d/%d" % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.95, 0.80, 0.36))
+	draw_string(f, Vector2(418, 122), ConfigManager.t("mg_pp_connected", "З'єднано: %d / %d") % [conn_cnt, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(0.45, 0.95, 0.60) if conn_cnt == _pairs.size() else Color.WHITE)
+	draw_string(f, Vector2(418, 150), ConfigManager.t("mg_pp_fill", "Заповнення: %d%% (%d/%d)") % [pct, occ, _n * _n], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.38, 0.88, 1.0))
+	draw_string(f, Vector2(418, 190), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.95, 0.80, 0.36))
 
-	draw_ui_btn(self, BTN_RESET, "Скинути рівень", true, Color(0.84, 0.34, 0.28))
-	draw_ui_btn(self, BTN_PREV, "◀ Попер.", true, Color(0.82, 0.66, 0.28))
-	draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_RESET, ConfigManager.t("mg_pp_reset_lvl", "Скинути рівень"), true, Color(0.84, 0.34, 0.28))
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
 
 	if _solved:
 		draw_rect(Rect2(44, 372, 342, 24), Color(0.10, 0.44, 0.20, 0.95))
-		draw_string(f, Vector2(44, 389), "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]", HORIZONTAL_ALIGNMENT_CENTER, 342, 13, Color.WHITE)
+		draw_string(f, Vector2(44, 389), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 342, 13, Color.WHITE)

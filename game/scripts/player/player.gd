@@ -5,6 +5,7 @@ signal interact_painting_requested(painting_id: String)
 signal target_painting_changed(painting_id: String, title: String)
 signal interact_prop_requested(prop_id: String)
 signal target_prop_changed(prop_id: String, title: String)
+signal mark_wall_requested
 signal world_boundary_triggered
 
 const WALK_SPEED := 5.6
@@ -177,29 +178,32 @@ func _input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			if k.physical_keycode == KEY_E:
-				if _targeted_painting_id != "":
-					get_viewport().set_input_as_handled()
-					interact_painting_requested.emit(_targeted_painting_id)
-				elif _targeted_prop_id != "":
-					get_viewport().set_input_as_handled()
-					interact_prop_requested.emit(_targeted_prop_id)
+				_trigger_primary_action()
 			elif k.physical_keycode == KEY_F:
 				_lantern_on = not _lantern_on
 				_lantern.visible = _lantern_on
 				AudioSfx.play_switch()
 
-	# Left Mouse Button interaction with targeted painting or interactive prop
+	# Left Mouse Button interacts with targeted painting/prop or marks labyrinth wall
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			elif _targeted_painting_id != "":
-				get_viewport().set_input_as_handled()
-				interact_painting_requested.emit(_targeted_painting_id)
-			elif _targeted_prop_id != "":
-				get_viewport().set_input_as_handled()
-				interact_prop_requested.emit(_targeted_prop_id)
+			else:
+				_trigger_primary_action()
+
+
+func _trigger_primary_action() -> void:
+	if _targeted_painting_id != "":
+		get_viewport().set_input_as_handled()
+		interact_painting_requested.emit(_targeted_painting_id)
+	elif _targeted_prop_id != "":
+		get_viewport().set_input_as_handled()
+		interact_prop_requested.emit(_targeted_prop_id)
+	elif global_position.y < -6.0:
+		get_viewport().set_input_as_handled()
+		mark_wall_requested.emit()
 
 
 func _physics_process(delta: float) -> void:
@@ -208,7 +212,9 @@ func _physics_process(delta: float) -> void:
 
 	_boundary_cd = maxf(0.0, _boundary_cd - delta)
 	var deep_underground := global_position.y < -6.0
-	var in_underground_shaft := deep_underground or (global_position.y < 4.2 and absf(global_position.x) < 22.0 and global_position.z > -32.0 and global_position.z < 11.5)
+	var in_basement_interior := global_position.y < 2.6 and absf(global_position.x) < 19.6 and absf(global_position.z) < 8.6
+	var in_stair_tunnel := global_position.y < 0.8 and global_position.x > 12.0 and global_position.x < 17.0 and global_position.z > -27.5 and global_position.z < -1.5
+	var in_underground_shaft := (global_position.y < -2.2) or in_basement_interior or in_stair_tunnel
 	set_collision_mask_value(3, not in_underground_shaft)
 	if _lantern:
 		var target_energy := 5.6 if deep_underground else 3.6
