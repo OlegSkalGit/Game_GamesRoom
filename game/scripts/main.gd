@@ -1082,7 +1082,7 @@ func _exit_race() -> void:
 	_race_hud_lbl.visible = false
 	if _race_banner_panel:
 		_race_banner_panel.visible = false
-	_player.global_position = Vector3(-16.0, 6.45, 63.5)
+	_player.global_position = Vector3(-16.0, 6.45, 60.2)
 	_player.velocity = Vector3.ZERO
 	_player.reset_physics_interpolation()
 	_player.get_camera().reset_physics_interpolation()

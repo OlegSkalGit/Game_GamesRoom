@@ -176,7 +176,10 @@ func _finish_drop() -> void:
 		_win_line = res["line"]
 		if w == 1:
 			_solved_lvls[_lvl] = true
-			add_score(180 if _lvl <= PUZZLES.size() else 260 + (_lvl - PUZZLES.size()) * 80)
+			var pts := 260 + (_lvl - PUZZLES.size()) * 80
+			if _lvl <= PUZZLES.size():
+				pts = 180 if _moves_used <= int(PUZZLES[_lvl - 1]["max_moves"]) else 100
+			add_score(pts)
 			AudioSfx.play_fanfare()
 			status_changed.emit(ConfigManager.t("mg_c4_win_status", "ПЕРЕМОГА на рівні %d! Клацніть «Далі» або [PgDn]") % _lvl)
 		else:
@@ -188,23 +191,12 @@ func _finish_drop() -> void:
 		game_over = true
 		status_changed.emit(ConfigManager.t("mg_c4_draw_status", "Нічия! Дошка заповнена. [R] — ще раз"))
 	elif player == 1:
-		if _lvl <= PUZZLES.size() and _moves_used >= int(PUZZLES[_lvl - 1]["max_moves"]):
-			# Still let AI play its forced move if puzzle limit was > 1, otherwise player failed to solve in max_moves
-			_player_turn = false
-			_ai_timer = 0.20
-		else:
-			_player_turn = false
-			_ai_timer = 0.22
-			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
+		_player_turn = false
+		_ai_timer = 0.22
+		status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
 	else:
 		_player_turn = true
-		if _lvl <= PUZZLES.size() and _moves_used >= int(PUZZLES[_lvl - 1]["max_moves"]):
-			_winner = 2
-			game_over = true
-			AudioSfx.play_hit()
-			status_changed.emit(ConfigManager.t("mg_c4_out_of_moves", "Ліміт ходів задачки вичерпано! [R] або [Z]"))
-		else:
-			status_changed.emit(ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used)
+		status_changed.emit(ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used)
 	queue_redraw()
 
 

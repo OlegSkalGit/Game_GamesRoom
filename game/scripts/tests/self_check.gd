@@ -471,6 +471,7 @@ func _run_checks() -> void:
 	for test_spd: float in [38.0, 66.0]:
 		car._track_s = fposmod(crest_s - 2.0, rt.total_length)
 		car._lat = 0.0
+		car._rel_yaw = 0.0
 		car._speed = test_spd
 		car._airborne = false
 		car._crest_cooldown = 0.0
@@ -484,7 +485,7 @@ func _run_checks() -> void:
 				landed_ok = true
 				break
 			if not _check(car.global_position.y > 10.0, "Car fell under tabletop crest jump at spd=%.1f (y=%.2f)" % [test_spd, car.global_position.y]): return
-		if not _check(saw_air and landed_ok and not car._airborne, "Car did not cleanly launch and land crest jump at spd=%.1f (air=%s landed=%s)" % [test_spd, str(saw_air), str(landed_ok)]): return
+		if not _check(saw_air and landed_ok and not car._airborne and absf(car._lat) < 1.5, "Car drifted sideways or missed crest landing at spd=%.1f (air=%s landed=%s lat=%.2f)" % [test_spd, str(saw_air), str(landed_ok), car._lat]): return
 
 	# Spatial rival audio distance attenuation & stereo panning check
 	rt.rivals[0]["node"].global_position = car._cam.global_position + car._cam.global_transform.basis.x * 6.0
@@ -954,6 +955,21 @@ func _run_checks() -> void:
 	if not _check(world.casino_room._occluders.size() >= 18, "Expected >=18 CasinoRoom OccluderInstance3D nodes, got %d" % world.casino_room._occluders.size()): return
 	var pit_node: Node = world.race_track.get_node_or_null("RacePitStop")
 	if not _check(pit_node != null and pit_node.get_node_or_null("StartFinishDecal") is Decal and pit_node.get_node_or_null("PitZoneDecal") is Decal, "Race track Decals missing under RacePitStop"): return
+	var parked_c := world.race_track.pit_parked_car as Node3D
+	if not _check(parked_c != null, "pit_parked_car missing"): return
+	for p_ch in pit_node.get_children():
+		if p_ch is MeshInstance3D and p_ch.mesh is BoxMesh:
+			var p_box := p_ch as MeshInstance3D
+			var bsz: Vector3 = (p_box.mesh as BoxMesh).size
+			if bsz.y > 1.0: # Columns / Gantry pillars
+				var d_car_x := absf(p_box.global_position.x - parked_c.global_position.x)
+				var d_car_z := absf(p_box.global_position.z - parked_c.global_position.z)
+				if not _check(d_car_x > 2.8 or d_car_z > 1.6, "Pit pillar overlaps parked car at dx=%.2f dz=%.2f" % [d_car_x, d_car_z]): return
+	for w_ch_p in world.get_children():
+		if w_ch_p is MeshInstance3D and w_ch_p.mesh is CylinderMesh:
+			var w_post := w_ch_p as MeshInstance3D
+			if Vector2(w_post.global_position.x - parked_c.global_position.x, w_post.global_position.z - parked_c.global_position.z).length() < 4.0:
+				_check(false, "Road lantern post overlaps parked car at %s" % str(w_post.global_position)); return
 	if not _check(world.casino_room.get_node_or_null("CasinoEntranceDecal") is Decal, "CasinoEntranceDecal missing"): return
 	var water_root := world.get_node_or_null("LakesWater")
 	if not _check(water_root != null and water_root.get_child_count() >= 3, "LakesWater chunked lake container missing"): return
@@ -1367,6 +1383,32 @@ func _run_checks() -> void:
 	if not _check(c4._winner == 0 and int(c4._grid[2][3]) == 0 and int(c4._grid[5][3]) == 1, "Connect4 disc landed wrong or triggered false 4-in-row"): return
 	c4._do_undo()
 	if not _check(int(c4._grid[5][3]) == 0, "Connect4 Undo failed to clear disc"): return
+	# Blocking Puzzle #1 AI threat must NOT trigger instant defeat on AI's 1st drop when no 4-in-row exists
+	c4._load_level(1)
+	c4._place_disc(5, 1)
+	for _c4b in range(95):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 0 and not c4.game_over and c4._player_turn, "Connect4 falsely ended in defeat after blocking Puzzle #1 and AI 1st drop (w=%d over=%s)" % [c4._winner, str(c4.game_over)]): return
+	# Continuing past max_moves stays playable cleanly (no fake defeat)
+	c4._place_disc(0, 1)
+	for _c4w in range(95):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 0 and not c4.game_over and c4._moves_used == 2 and c4._player_turn, "Connect4 blocked play past max_moves (w=%d over=%s moves=%d)" % [c4._winner, str(c4.game_over), c4._moves_used]): return
+	# Solving a puzzle even past max_moves awards win cleanly
+	c4._load_level(3)
+	c4._moves_used = 3
+	c4._place_disc(int(c4.PUZZLES[2]["hint_col"]), 1)
+	for _c4w2 in range(45):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 1 and not c4.game_over, "Connect4 failed to allow winning puzzle past max_moves"): return
+	# AI only wins when it actually forms 4-in-row
+	c4._load_level(13)
+	c4._grid[5][0] = 2; c4._grid[5][1] = 2; c4._grid[5][2] = 2
+	c4._place_disc(3, 2)
+	if not _check(c4._winner == 0 and not c4.game_over, "Connect4 declared AI win before disc landed"): return
+	for _c4a in range(45):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 2 and c4.game_over, "Connect4 failed to trigger AI win on actual 4-in-row"): return
 	host.close_game()
 
 	# Reversi: 12 levels, 6x6 starter & 8x8 openings, 8-dir flips & undo

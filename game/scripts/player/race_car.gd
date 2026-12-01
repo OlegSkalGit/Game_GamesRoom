@@ -321,14 +321,18 @@ func _physics_process(delta: float) -> void:
 		_track.player_speed = _speed
 
 		var sp_next: Dictionary = _track.sample_at_s(_track_s)
-		# Tabletop crest jump only launches fast cars at peak (slow cars ride cleanly over the solid deck!)
+		# Tabletop crest jump launches cleanly along the straight chute without sideways bank drift
 		if bool(sp_next.get("is_crest_boost", false)) and _speed >= 36.0 and _crest_cooldown <= 0.0:
 			_airborne = true
 			_air_t = 0.0
 			_air_prev_rel_h = 0.25
 			_crest_cooldown = 2.4
-			global_position += up * 0.16
-			_air_vel = (fwd * _speed) + up * maxf(_speed * 0.16, 4.8)
+			var l_fwd: Vector3 = sp_next["fwd"]
+			var l_up: Vector3 = sp_next["up"]
+			global_position += l_up * 0.16
+			var jump_dir := (Basis(l_up, _rel_yaw * 0.35) * l_fwd).normalized()
+			_air_vel = jump_dir * _speed + l_up * clampf(_speed * 0.055, 2.4, 3.8)
+			_air_vel.y = clampf(_air_vel.y, 4.2, 5.8)
 			AudioSfx.play_jump()
 		else:
 			var n_right: Vector3 = sp_next["right"]
@@ -359,9 +363,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		# Smooth ballistic crest flight landing cleanly back onto the solid tabletop downslope!
 		_air_t += delta
-		_air_vel.y -= 17.5 * delta
+		_air_vel.y -= 26.0 * delta
 		global_position += _air_vel * delta
-		var f_near: Dictionary = _track.find_closest_frame(global_position, _track_idx)
+		var f_near: Dictionary = _track.find_closest_frame(global_position, _track_idx, false)
 		var air_adv := Vector2(_air_vel.x, _air_vel.z).length() * delta
 		_progress_dist += air_adv
 		_track.player_progress_dist = _progress_dist
@@ -371,6 +375,13 @@ func _physics_process(delta: float) -> void:
 		var f_up: Vector3 = f_near["up"]
 		var f_right: Vector3 = f_near["right"]
 		var f_fwd: Vector3 = f_near["fwd"]
+		if _air_vel.length_squared() > 4.0:
+			var air_f := _air_vel.normalized()
+			var air_r := air_f.cross(Vector3.UP)
+			if air_r.length_squared() > 0.01:
+				air_r = air_r.normalized()
+				var air_u := air_r.cross(air_f).normalized()
+				global_transform = Transform3D(global_transform.basis.orthonormalized().slerp(Basis(air_r, air_u, -air_f), clampf(delta * 6.0, 0.0, 1.0)), global_position)
 		var rel_h: float = (global_position - f_pos).dot(f_up)
 		var lat_off: float = (global_position - f_pos).dot(f_right)
 		var air_half_w := float(f_near["width"]) * 0.5 - 1.15

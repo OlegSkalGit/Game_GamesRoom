@@ -100,10 +100,14 @@ func _build_track_frames() -> void:
 	]
 	var sec3_pts: Array[Vector3] = [
 		end_l2,
-		Vector3(end_l2.x - 24.0, 27.0, end_l2.z),
-		Vector3(-32.0, 42.0, -212.0),     # High Tabletop Boost Jump Crest!
-		Vector3(-86.0, 23.0, -196.0),
-		Vector3(-124.0, 58.0, -174.0),    # Steep climb to NW Spiral 2 top
+		Vector3(end_l2.x - 18.0, 25.5, end_l2.z),
+		Vector3(-6.0, 28.0, -212.0),       # Straight approach entry aligned with jump chute
+		Vector3(-24.0, 39.0, -212.0),      # Straight ramp incline along -X
+		Vector3(-36.0, 41.5, -212.0),      # Tabletop Boost Jump Crest (level-straight along -X!)
+		Vector3(-74.0, 30.0, -212.0),      # Straight downslope landing zone
+		Vector3(-96.0, 30.0, -212.0),      # Straight landing runout holding exact z=-212
+		Vector3(-118.0, 30.0, -212.0),     # Extended straight landing bay through max Nitro range
+		Vector3(-144.0, 52.0, -186.0),     # Climb to NW Spiral 2 top
 		Vector3(-164.0, 58.0, -174.0)
 	]
 	var sec4_pts: Array[Vector3] = [
@@ -158,8 +162,9 @@ func _build_track_frames() -> void:
 		for ri: int in range(r_pts.size() - 1):
 			var p: Vector3 = r_pts[ri]
 			var flat_grid := (p.x > -58.0 and p.x < 22.0 and absf(p.z - 72.0) < 6.0)
-			var crest_boost := (p.x <= -28.0 and p.x >= -42.0 and p.z < -198.0 and p.z > -226.0)
-			raw_frames.append({"pos": p, "is_loop": false, "loop_u": 0.0, "is_flat": flat_grid, "is_crest": crest_boost})
+			var flat_jump := (p.x <= -4.0 and p.x >= -122.0 and absf(p.z - (-212.0)) < 5.0)
+			var crest_boost := (p.x <= -32.0 and p.x >= -39.0 and absf(p.z - (-212.0)) < 5.0)
+			raw_frames.append({"pos": p, "is_loop": false, "loop_u": 0.0, "is_flat": flat_grid or flat_jump, "is_crest": crest_boost})
 		var l_pts: Array = sec["loop"]
 		for li: int in range(maxi(l_pts.size() - 1, 0)):
 			raw_frames.append(l_pts[li])
@@ -687,36 +692,36 @@ func _build_pit_stop_station() -> void:
 	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.24, 0.26, 0.30); steel.metallic = 0.85; steel.roughness = 0.28
 	var red_mat := StandardMaterial3D.new(); red_mat.albedo_color = Color(0.84, 0.16, 0.14); red_mat.roughness = 0.24; red_mat.metallic = 0.45; red_mat.clearcoat_enabled = true
 
-	# Pit Canopy Shelter on North Side (Z=-7.4 relative to Start Line)
-	var pad := BoxMesh.new(); pad.size = Vector3(16.0, 0.4, 7.2)
-	var pmi := MeshInstance3D.new(); pmi.mesh = pad; pmi.material_override = concrete; pmi.position = Vector3(0.0, -0.05, -8.4)
+	# Pit Canopy Shelter on North Side (shifted clear of Gantry Pillar at Z=-6.4)
+	var pad := BoxMesh.new(); pad.size = Vector3(16.0, 0.4, 7.6)
+	var pmi := MeshInstance3D.new(); pmi.mesh = pad; pmi.material_override = concrete; pmi.position = Vector3(0.0, -0.05, -9.8)
 	pit.add_child(pmi)
-	var sb_pad := StaticBody3D.new(); sb_pad.position = Vector3(0.0, -0.05, -8.4)
-	var cs_pad := CollisionShape3D.new(); var bs_pad := BoxShape3D.new(); bs_pad.size = Vector3(16.0, 0.4, 7.2)
+	var sb_pad := StaticBody3D.new(); sb_pad.position = Vector3(0.0, -0.05, -9.8)
+	var cs_pad := CollisionShape3D.new(); var bs_pad := BoxShape3D.new(); bs_pad.size = Vector3(16.0, 0.4, 7.6)
 	cs_pad.shape = bs_pad; sb_pad.add_child(cs_pad); pit.add_child(sb_pad)
 
 	for px: float in [-6.8, 6.8]:
 		var col := BoxMesh.new(); col.size = Vector3(0.45, 4.4, 0.45)
-		var cmi := MeshInstance3D.new(); cmi.mesh = col; cmi.material_override = red_mat; cmi.position = Vector3(px, 2.2, -10.4)
+		var cmi := MeshInstance3D.new(); cmi.mesh = col; cmi.material_override = red_mat; cmi.position = Vector3(px, 2.2, -12.8)
 		pit.add_child(cmi)
-		var cmi2 := MeshInstance3D.new(); cmi2.mesh = col; cmi2.material_override = red_mat; cmi2.position = Vector3(px, 2.2, -6.4)
+		var cmi2 := MeshInstance3D.new(); cmi2.mesh = col; cmi2.material_override = red_mat; cmi2.position = Vector3(px, 2.2, -7.0)
 		pit.add_child(cmi2)
 
-	var roof := BoxMesh.new(); roof.size = Vector3(15.6, 0.38, 6.4)
-	var rmi := MeshInstance3D.new(); rmi.mesh = roof; rmi.material_override = red_mat; rmi.position = Vector3(0.0, 4.55, -8.4)
+	var roof := BoxMesh.new(); roof.size = Vector3(15.6, 0.38, 6.8)
+	var rmi := MeshInstance3D.new(); rmi.mesh = roof; rmi.material_override = red_mat; rmi.position = Vector3(0.0, 4.55, -9.9)
 	pit.add_child(rmi)
 
 	var sign_lbl := Label3D.new()
 	sign_lbl.font = ConfigManager.get_ui_font()
 	sign_lbl.text = ConfigManager.t("sign_track")
-	sign_lbl.position = Vector3(0.0, 5.15, -5.0)
+	sign_lbl.position = Vector3(0.0, 5.15, -6.4)
 	sign_lbl.pixel_size = 0.0085
 	sign_lbl.font_size = 48
 	sign_lbl.modulate = Color(1.0, 0.90, 0.36)
 	pit.add_child(sign_lbl)
 
 	var pit_l := OmniLight3D.new()
-	pit_l.position = Vector3(0.0, 3.9, -6.4); pit_l.light_color = Color(1.0, 0.90, 0.72)
+	pit_l.position = Vector3(0.0, 3.9, -7.4); pit_l.light_color = Color(1.0, 0.90, 0.72)
 	pit_l.light_energy = 2.8; pit_l.omni_range = 18.0; pit_l.shadow_enabled = false
 	pit.add_child(pit_l)
 
@@ -767,7 +772,7 @@ func _build_pit_stop_station() -> void:
 	pit_decal.name = "PitZoneDecal"
 	pit_decal.texture_albedo = ImageTexture.create_from_image(pit_img)
 	pit_decal.size = Vector3(13.8, 0.50, 5.4)
-	pit_decal.position = Vector3(0.0, 0.16, -8.4)
+	pit_decal.position = Vector3(0.0, 0.16, -9.8)
 	pit_decal.upper_fade = 0.08
 	pit_decal.lower_fade = 0.08
 	pit_decal.albedo_mix = 0.90
@@ -814,9 +819,9 @@ func _build_pit_stop_station() -> void:
 	_gantry_light.distance_fade_length = 8.0
 	pit.add_child(_gantry_light)
 
-	# Parked Player Car waiting beside Pit Canopy (-X = -16, Z = -6.8)
+	# Parked Player Car waiting inside Pit Canopy clear of Start/Finish Gantry Pillar (-16, 62.2)
 	pit_parked_car = build_sports_car_mesh(Color(0.14, 0.48, 0.96), false)
-	pit_parked_car.position = Vector3(0.0, 0.25, -7.2)
+	pit_parked_car.position = Vector3(0.0, 0.25, -9.8)
 	pit_parked_car.rotation.y = -PI * 0.5
 	pit.add_child(pit_parked_car)
 
@@ -824,7 +829,7 @@ func _build_pit_stop_station() -> void:
 	inter.name = "RaceStartInteract"
 	inter.collision_layer = 2
 	inter.collision_mask = 0
-	inter.position = Vector3(0.0, 1.1, -7.2)
+	inter.position = Vector3(0.0, 1.1, -9.8)
 	var ics := CollisionShape3D.new()
 	var ibox := BoxShape3D.new(); ibox.size = Vector3(5.8, 2.2, 3.4)
 	ics.shape = ibox
@@ -1431,17 +1436,19 @@ func sample_at_s(s_dist: float) -> Dictionary:
 	}
 
 
-func find_closest_frame(world_pos: Vector3, hint_idx: int = -1) -> Dictionary:
+func find_closest_frame(world_pos: Vector3, hint_idx: int = -1, allow_global: bool = true) -> Dictionary:
 	var best_i := 0
 	var best_d2 := 1e12
 	var n := frames.size()
 	if hint_idx >= 0 and hint_idx < n:
-		for off: int in range(-12, 16):
+		var win_min := -12 if allow_global else -3
+		var win_max := 16 if allow_global else 58
+		for off: int in range(win_min, win_max):
 			var idx := posmod(hint_idx + off, n)
 			var d2 := world_pos.distance_squared_to(frames[idx]["pos"] as Vector3)
 			if d2 < best_d2:
 				best_d2 = d2; best_i = idx
-		if best_d2 < 180.0:
+		if best_d2 < 180.0 or not allow_global:
 			var f_h: Dictionary = frames[best_i].duplicate()
 			f_h["idx"] = best_i
 			return f_h

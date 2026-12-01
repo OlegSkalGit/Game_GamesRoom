@@ -1459,11 +1459,13 @@ func _build_cobblestone_and_trails() -> void:
 			st.set_uv(uv0); st.add_vertex(a); st.set_uv(uv1); st.add_vertex(b); st.set_uv(uv2); st.add_vertex(c)
 			st.set_uv(uv0); st.add_vertex(a); st.set_uv(uv2); st.add_vertex(c); st.set_uv(uv3); st.add_vertex(d)
 
-		if i % 8 == 3:
-			var side_s := 1.0 if ((i / 8) % 2 == 0) else -1.0
+		if i % 7 == 3:
+			var side_s := 1.0 if ((i / 7) % 2 == 0) else -1.0
 			var lpos := c0 + rt * side_s * 1.18
 			lpos.y = sample_height(lpos.x, lpos.z) - 0.12
-			lantern_pts.append(lpos)
+			# Keep road lantern posts out of the Race Pit Stop bay & parked car area
+			if not (absf(lpos.x - (-16.0)) < 9.2 and lpos.z > 57.5):
+				lantern_pts.append(lpos)
 
 	var road_mesh := st.commit()
 	for ti: int in range(26):
