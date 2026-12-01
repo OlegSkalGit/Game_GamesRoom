@@ -97,6 +97,10 @@ func _run_checks() -> void:
 		post_cfg.erase_section("launcher")
 	post_cfg.save(cfg_path)
 	_restore_orig_cfg()
+	ConfigManager._test_config_path = "user://self_check_tmp_config.cfg"
+	if FileAccess.file_exists("user://self_check_tmp_config.cfg"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://self_check_tmp_config.cfg"))
+	ConfigManager.save_config()
 	print("[PASS] ConfigManager slider-only schema & game/config.cfg")
 
 	# 2. Load Main scene cleanly
@@ -667,7 +671,18 @@ func _run_checks() -> void:
 	var has_gfx_top_lbl: bool = (main._menu._sub_vbox.get_child_count() > 0) and (main._menu._sub_vbox.get_child(0) is Label)
 	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
 	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
-		if not _check(sld != null and sld.get_parent().get_child_count() == 2, "Graphics slider row missing or invalid child count"): return
+		if not _check(sld != null and not sld.scrollable and sld.get_parent().get_child_count() == 2, "Graphics slider row missing, scrollable, or invalid child count"): return
+	if not _check(not main._menu._sld_weather.scrollable and not main._menu._sld_time.scrollable, "World weather/time sliders must disable mouse wheel scrolling"): return
+	await get_tree().process_frame
+	var pre_wheel_val: float = main._menu._sld_scale.value
+	var wheel_ev := InputEventMouseButton.new()
+	wheel_ev.pressed = true
+	wheel_ev.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel_ev.position = main._menu._sld_scale.get_global_rect().get_center()
+	wheel_ev.global_position = wheel_ev.position
+	main._menu.get_viewport().push_input(wheel_ev)
+	await get_tree().process_frame
+	if not _check(is_equal_approx(main._menu._sld_scale.value, pre_wheel_val), "Mouse wheel unexpectedly changed slider value"): return
 	for ch_node in main._menu._sub_vbox.get_children():
 		if ch_node is HBoxContainer and ch_node.get_child_count() >= 2:
 			var ctrl_c: Node = ch_node.get_child(1)
@@ -1408,6 +1423,11 @@ func _run_checks() -> void:
 
 	main.queue_free()
 	await get_tree().process_frame
+	ConfigManager._test_config_path = ""
+	if FileAccess.file_exists("user://self_check_tmp_config.cfg"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://self_check_tmp_config.cfg"))
+	if FileAccess.file_exists("user://savegame.cfg"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://savegame.cfg"))
 	if prev_cfg_bytes.is_empty():
 		ConfigManager.graphics = prev_cfg_gfx
 		ConfigManager.display = prev_cfg_display

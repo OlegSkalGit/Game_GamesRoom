@@ -138,6 +138,7 @@ var _languages: Array[Dictionary] = []
 var _strings: Dictionary = {}
 var _fallback_strings: Dictionary = {}
 var minigame_states: Dictionary = {}
+var _test_config_path: String = ""
 
 
 func _ready() -> void:
@@ -280,6 +281,8 @@ func t(key: String, default_text: String = "") -> String:
 
 
 func get_config_path() -> String:
+	if _test_config_path != "":
+		return _test_config_path
 	var res_cfg := ProjectSettings.globalize_path("res://config.cfg")
 	if not OS.has_feature("standalone"):
 		return res_cfg

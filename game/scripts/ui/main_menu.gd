@@ -569,6 +569,7 @@ func _add_row(label_text: String, control: Control) -> void:
 
 func _make_slider(label_key: String, min_v: float, max_v: float, step_v: float, fmt_cb: Callable, on_changed: Callable, disabled: bool = false) -> HSlider:
 	var sld := HSlider.new()
+	sld.scrollable = false
 	sld.min_value = min_v
 	sld.max_value = max_v
 	sld.step = step_v
