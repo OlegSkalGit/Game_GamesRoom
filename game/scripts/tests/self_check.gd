@@ -900,7 +900,7 @@ func _run_checks() -> void:
 		if not _check(not world.labyrinth.is_tile_open(35, res_tz), "Labyrinth carved corridor/ceiling into stairwell tile (35, %d)!" % res_tz): return
 	if not _check(world.labyrinth.get_node_or_null("LabyrinthOccluder") is OccluderInstance3D, "BasementLabyrinth ArrayOccluder3D missing"): return
 	if not _check(not world.labyrinth.visible, "BasementLabyrinth must NOT render while player is upstairs/outdoors"): return
-	if not _check(world.labyrinth.get_teleports().size() == 10 and world.labyrinth.get_monsters_count() >= 6, "Labyrinth teleports (10) or horror monsters missing"): return
+	if not _check(world.labyrinth.get_teleports().size() == 18 and world.labyrinth.get_monsters_count() >= 28 and world.labyrinth.get_clues_total() >= 36 and world.labyrinth._curios.size() >= 20 and world.labyrinth.get_fun_props_count() >= 10, "Labyrinth expanded monsters/clues/teleports/curios/attractions missing (tp=%d mon=%d clues=%d cur=%d fun=%d)" % [world.labyrinth.get_teleports().size(), world.labyrinth.get_monsters_count(), world.labyrinth.get_clues_total(), world.labyrinth._curios.size(), world.labyrinth.get_fun_props_count()]): return
 	# Verify jumping clears floor teleport trap whereas low walk triggers it one-way
 	var floor_tp: Dictionary = {}
 	for tp_item: Dictionary in world.labyrinth.get_teleports():
@@ -1022,12 +1022,15 @@ func _run_checks() -> void:
 	var marks_saved: int = world.labyrinth.get_wall_marks_count()
 	if not _check(marks_saved == 1, "Failed placing wall/floor splat mark after random door warp: %d" % marks_saved): return
 	world.labyrinth.activate_curio("lab_curio_0", player)
+	world.labyrinth.activate_fun_prop("lab_gong_0", player)
 	player.set_lantern_enabled(false)
+	ConfigManager.save_minigame_state("pacman", {"score": 777, "_level": 3})
 	main._input(func_make_key(KEY_F5, true))
 	if not _check(ConfigManager.has_save(), "F5 Quick Save inside Labyrinth failed"): return
 
-	# Mutate post-save: open another curio + add extra mark via [E] (and verify [M] & [RMB] no longer add marks), then New Game reset!
+	# Mutate post-save: open another curio + fun prop + add extra mark via [E] (and verify [M] & [RMB] no longer add marks), then New Game reset!
 	world.labyrinth.activate_curio("lab_curio_1", player)
+	world.labyrinth.activate_fun_prop("lab_dice_0", player)
 	player._input(func_make_key(KEY_M, true))
 	var rmb_disabled := InputEventMouseButton.new()
 	rmb_disabled.pressed = true
@@ -1037,12 +1040,35 @@ func _run_checks() -> void:
 	player._input(func_make_key(KEY_E, true))
 	if not _check(world.labyrinth.get_wall_marks_count() == 2, "Extra post-save KEY_E mark failed"): return
 	main._on_new_game_requested()
-	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to reset Labyrinth state and spawn at Casino"): return
+	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and ConfigManager.minigame_states.is_empty() and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to clear minigames & Labyrinth state"): return
 
-	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, & flashlight OFF!
+	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, fun props & flashlight OFF!
 	main._input(func_make_key(KEY_F9, true))
 	await get_tree().process_frame
-	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and world.labyrinth._wall_mark_nodes[0].visible and not world.labyrinth._wall_mark_nodes[1].visible and world.labyrinth._wall_mark_nodes[0].global_position.distance_to(rand_pos_saved) < 6.0 and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, lantern & culling!"): return
+	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and world.labyrinth._wall_mark_nodes[0].visible and not world.labyrinth._wall_mark_nodes[1].visible and world.labyrinth._wall_mark_nodes[0].global_position.distance_to(rand_pos_saved) < 6.0 and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_dice_0"]["used"]) and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, attractions, lantern & culling!"): return
+
+	# Verify dynamic green light near Exit/clues and red light near monsters!
+	var exit_lamp: Dictionary = {}
+	for lmp: Dictionary in world.labyrinth._lamps:
+		if float(lmp.get("green_w", 0.0)) > 0.72:
+			exit_lamp = lmp; break
+	if not _check(not exit_lamp.is_empty(), "No green guidance lamp found near Exit Sanctuary/clues"): return
+	var lp_test: Vector3 = exit_lamp["pos"]
+	world.labyrinth._caught_cooldown = 5.0
+	player.global_position = Vector3(lp_test.x + 4.0, -13.9, lp_test.z)
+	for m_l: Dictionary in world.labyrinth._monsters:
+		(m_l["node"] as Node3D).global_position = Vector3(lp_test.x + 80.0, -14.0, lp_test.z + 80.0)
+	world.labyrinth._process(0.02)
+	var col_green: Color = exit_lamp["dyn_col"]
+	if not _check(col_green.g > col_green.r * 1.6, "Exit/clue lamp did not shift green: %s" % str(col_green)): return
+	(world.labyrinth._monsters[0]["node"] as Node3D).global_position = Vector3(lp_test.x, -14.0, lp_test.z)
+	world.labyrinth._process(0.02)
+	var col_red: Color = exit_lamp["dyn_col"]
+	if not _check(col_red.r > col_red.g * 1.6, "Monster-proximity lamp did not shift red: %s" % str(col_red)): return
+	world.labyrinth.reset_state()
+	player.global_position = rand_pos_saved
+	main._input(func_make_key(KEY_F9, true))
+	await get_tree().process_frame
 
 	# Pause & Resume (Esc -> Continue) inside Labyrinth preserves position, wall marks & curios!
 	main._pause_to_menu()

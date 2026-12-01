@@ -943,6 +943,7 @@ func _on_new_game_requested() -> void:
 			_race_banner_panel.visible = false
 	if _quests:
 		_quests.apply_save_state({})
+	ConfigManager.clear_all_minigame_states()
 	_labyrinth_entered_once = false
 	_was_deep_underground = false
 	if _world and _world.casino_room:
@@ -1194,6 +1195,49 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						if _quests: _quests.add_chips(f_amt)
 						_flash_horror_overlay(Color(1.0, 0.95, 0.72, 0.55))
 						_show_toast(ConfigManager.t("toast_lab_curio_flare") % f_amt)
+					"speed":
+						var s_amt := int(res.get("chips", 40))
+						if _quests: _quests.add_chips(s_amt)
+						if _player and _player.has_method("grant_speed_boost"):
+							_player.grant_speed_boost(12.0)
+						_flash_horror_overlay(Color(0.24, 0.96, 1.0, 0.52))
+						_show_toast(ConfigManager.t("toast_lab_curio_speed") % s_amt)
+					"jackpot":
+						var j_amt := int(res.get("chips", 120))
+						if _quests: _quests.add_chips(j_amt)
+						_flash_horror_overlay(Color(1.0, 0.85, 0.22, 0.58))
+						_show_toast(ConfigManager.t("toast_lab_curio_jackpot") % j_amt)
+			elif (prop_id.begins_with("lab_dice_") or prop_id.begins_with("lab_gong_")) and _world and _world.labyrinth and _world.labyrinth.has_method("activate_fun_prop"):
+				var fres: Dictionary = _world.labyrinth.activate_fun_prop(prop_id, _player)
+				if fres.is_empty():
+					return
+				match str(fres.get("kind", "")):
+					"dice_chips":
+						var da := int(fres.get("chips", 150))
+						if _quests: _quests.add_chips(da)
+						_flash_horror_overlay(Color(0.98, 0.84, 0.24, 0.60))
+						_show_toast(ConfigManager.t("toast_lab_dice_chips") % da)
+					"dice_warp":
+						_world.set_world_focus(_player, true)
+						if _world.weather:
+							_world.weather.sync_visuals_now(false)
+						_flash_horror_overlay(Color(0.28, 0.95, 0.65, 0.65))
+						_show_toast(ConfigManager.t("toast_lab_dice_warp"))
+					"dice_beacon":
+						var ba := int(fres.get("chips", 50))
+						if _quests: _quests.add_chips(ba)
+						_flash_horror_overlay(Color(1.0, 0.92, 0.42, 0.55))
+						_show_toast(ConfigManager.t("toast_lab_dice_beacon") % ba)
+					"dice_jester":
+						var ja := int(fres.get("chips", 30))
+						if _quests: _quests.add_chips(ja)
+						_flash_horror_overlay(Color(0.84, 0.08, 0.22, 0.62))
+						_show_toast(ConfigManager.t("toast_lab_dice_jester") % ja)
+					"gong":
+						var ga := int(fres.get("chips", 25))
+						if _quests: _quests.add_chips(ga)
+						_flash_horror_overlay(Color(0.96, 0.72, 0.24, 0.52))
+						_show_toast(ConfigManager.t("toast_lab_gong") % ga)
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:

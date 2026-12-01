@@ -32,6 +32,7 @@ var _boundary_start_yaw: float = 0.0
 var _boundary_yaw_delta: float = PI
 var _boundary_push_dir: Vector3 = Vector3.ZERO
 var _boundary_cd: float = 0.0
+var _speed_boost_t: float = 0.0
 
 var _camera: Camera3D
 var _ray: RayCast3D
@@ -101,9 +102,14 @@ func set_lantern_enabled(enabled: bool) -> void:
 		_lantern.visible = enabled
 
 
+func grant_speed_boost(dur: float) -> void:
+	_speed_boost_t = maxf(_speed_boost_t, dur)
+
+
 func reset_to_casino_spawn() -> void:
 	global_position = Vector3(0.0, 6.12, 4.4)
 	velocity = Vector3.ZERO
+	_speed_boost_t = 0.0
 	_yaw = 0.0 # Facing North (-Z) toward the Roulette table & paintings!
 	_pitch = -0.04
 	rotation = Vector3.ZERO
@@ -119,13 +125,15 @@ func get_save_state() -> Dictionary:
 		"pos": global_position,
 		"yaw": _yaw,
 		"pitch": _pitch,
-		"lantern": _lantern_on
+		"lantern": _lantern_on,
+		"speed_boost": _speed_boost_t
 	}
 
 
 func apply_save_state(st: Dictionary) -> void:
 	global_position = st.get("pos", Vector3(0.0, 6.12, 4.4)) as Vector3
 	velocity = Vector3.ZERO
+	_speed_boost_t = float(st.get("speed_boost", 0.0))
 	_yaw = float(st.get("yaw", 0.0))
 	_pitch = clampf(float(st.get("pitch", -0.04)), -1.35, 1.35)
 	_lantern_on = bool(st.get("lantern", false))
@@ -211,6 +219,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_boundary_cd = maxf(0.0, _boundary_cd - delta)
+	_speed_boost_t = maxf(0.0, _speed_boost_t - delta)
 	var deep_underground := global_position.y < -6.0
 	var in_basement_interior := global_position.y < 2.6 and absf(global_position.x) < 19.6 and absf(global_position.z) < 8.6
 	var in_stair_tunnel := global_position.y < 0.8 and global_position.x > 12.0 and global_position.x < 17.0 and global_position.z > -27.5 and global_position.z < -1.5
@@ -291,6 +300,8 @@ func _physics_process(delta: float) -> void:
 		wish_dir = wish_dir.normalized()
 
 	var spd := SPRINT_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
+	if _speed_boost_t > 0.0:
+		spd *= 1.42
 	if in_water_zone:
 		spd *= clampf(0.84 - clampf(sub_depth, 0.0, 2.5) * 0.16, 0.50, 0.84)
 	velocity.x = lerpf(velocity.x, wish_dir.x * spd, delta * (7.5 if in_deep_water else 11.0))

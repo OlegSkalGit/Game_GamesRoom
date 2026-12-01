@@ -463,6 +463,12 @@ func clear_minigame_state(game_id: String) -> void:
 		save_config()
 
 
+func clear_all_minigame_states() -> void:
+	if not minigame_states.is_empty():
+		minigame_states.clear()
+		save_config()
+
+
 func is_compatibility_renderer() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 

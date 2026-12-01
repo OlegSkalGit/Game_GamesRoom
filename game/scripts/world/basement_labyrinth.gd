@@ -32,6 +32,8 @@ var _vortex_rings: Array[Node3D] = []
 var _clues: Array[Dictionary] = []
 var _clues_found: int = 0
 var _curios: Dictionary = {}
+var _fun_props: Dictionary = {}
+var _fun_spin_nodes: Array[Node3D] = []
 var _maze_body: StaticBody3D
 var _wall_mark_nodes: Array[MeshInstance3D] = []
 var _wall_mark_tfs: Array[Transform3D] = []
@@ -72,9 +74,19 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_clues()
 	_build_exit_sanctuary()
 	_build_curios()
+	_build_fun_attractions()
+	_precompute_lamp_guidance()
 	_spawn_monsters()
 	ConfigManager.graphics_changed.connect(_sync_chunk_shadows)
 	set_process(true)
+
+
+func get_fun_props_count() -> int:
+	return _fun_props.size()
+
+
+func get_clues_total() -> int:
+	return _clues.size()
 
 
 func tile_to_world(tx: int, tz: int) -> Vector3:
@@ -476,13 +488,13 @@ func _build_lamps() -> void:
 		for tx in range(1, GRID_N - 1, 2):
 			if not is_tile_open(tx, tz):
 				continue
-			# Keep ~74% of cells dim shadowy stretches while ensuring regular lantern landmarks
-			var near_ent := (Vector2i(tx, tz) - ENTRANCE_TILE).length() < 3.0
-			if not near_ent and rng.randf() > 0.26:
+			var tile := Vector2i(tx, tz)
+			var near_ent := (tile - ENTRANCE_TILE).length() < 3.0
+			var near_exit := (tile - _exit_tile).length() < 2.2
+			if not near_ent and not near_exit and rng.randf() > 0.36:
 				continue
 			var pos := tile_to_world(tx, tz) + Vector3(0.0, WALL_H - 0.18, 0.0)
-			var eerie_sickly := rng.randf() < 0.35
-			var col := Color(0.86, 0.32, 0.22) if (eerie_sickly and not near_ent) else Color(1.0, 0.72, 0.36)
+			var col := Color(0.96, 0.72, 0.36)
 			var idx := lamp_positions.size()
 			lamp_positions.append(pos)
 			lamp_colors.append(col * 2.6)
@@ -490,9 +502,11 @@ func _build_lamps() -> void:
 				"idx": idx,
 				"pos": pos - Vector3(0.0, 0.45, 0.0),
 				"col": col,
+				"dyn_col": col,
+				"green_w": 0.0,
 				"phase": rng.randf() * 50.0,
-				"broken": (not near_ent) and rng.randf() < 0.65,
-				"energy": rng.randf_range(2.6, 4.0) if near_ent else rng.randf_range(2.4, 3.8)
+				"broken": (not near_ent and not near_exit) and rng.randf() < 0.58,
+				"energy": rng.randf_range(2.8, 4.1) if (near_ent or near_exit) else rng.randf_range(2.5, 3.8)
 			})
 
 	var n_lamps := lamp_positions.size()
@@ -526,13 +540,24 @@ func _build_lamps() -> void:
 	for i in range(4):
 		var l := OmniLight3D.new()
 		l.name = "LabFlickerLight_%d" % i
-		l.omni_range = 17.5
-		l.omni_attenuation = 1.35
+		l.omni_range = 18.5
+		l.omni_attenuation = 1.30
 		l.shadow_enabled = false
 		l.light_energy = 0.0
 		l.visible = true
 		add_child(l)
 		_light_pool.append(l)
+
+
+func _precompute_lamp_guidance() -> void:
+	for lmp: Dictionary in _lamps:
+		var lp: Vector3 = lmp["pos"]
+		var w_exit := clampf(1.0 - lp.distance_to(_sanctuary_pos) / 36.0, 0.0, 1.0)
+		var min_c := 9999.0
+		for cl: Dictionary in _clues:
+			min_c = minf(min_c, lp.distance_to(cl["pos"] as Vector3))
+		var w_clue := clampf(1.0 - min_c / 15.0, 0.0, 1.0)
+		lmp["green_w"] = maxf(w_exit, w_clue * 0.90)
 
 
 func _is_corridor_tile(tx: int, tz: int) -> int:
@@ -628,7 +653,7 @@ func _build_horror_props() -> void:
 					decoy_tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, yaw, 0.0)), corner + Vector3(0.0, 1.05, 0.0)))
 
 			# Atmospheric wall graffiti notes facing into open corridors
-			if wall_notes.size() < 16 and Vector2i(tx, tz).distance_to(ENTRANCE_TILE) < 34.0 and rng.randf() < 0.055:
+			if wall_notes.size() < 32 and Vector2i(tx, tz).distance_to(ENTRANCE_TILE) < 56.0 and rng.randf() < 0.075:
 				var walls_here: Array[Array] = []
 				if not n_op: walls_here.append([Vector3(0.0, 1.85, -2.92), 0.0])
 				if not s_op: walls_here.append([Vector3(0.0, 1.85, 2.92), PI])
@@ -675,7 +700,7 @@ func _build_horror_props() -> void:
 		var wn: Dictionary = wall_notes[ni]
 		var lbl := Label3D.new()
 		lbl.font = ConfigManager.get_ui_font()
-		lbl.text = ConfigManager.t("lab_wall_msg_%d" % (ni % 5))
+		lbl.text = ConfigManager.t("lab_wall_msg_%d" % (ni % 10))
 		lbl.position = wn["pos"] as Vector3
 		lbl.rotation.y = float(wn["yaw"])
 		lbl.pixel_size = 0.0046
@@ -760,17 +785,17 @@ func _build_teleports() -> void:
 
 	var placed_floor := 0
 	for fc: Dictionary in floor_candidates:
-		if placed_floor >= 6:
+		if placed_floor >= 10:
 			break
 		var t: Vector2i = fc["tile"]
 		var too_close := false
 		for u: Vector2i in used_spots:
-			if (u - t).length() < 6.0:
+			if (u - t).length() < 3.8:
 				too_close = true; break
 		if too_close:
 			continue
 		used_spots.append(t)
-		var is_shortcut := (placed_floor == 2 or placed_floor == 5)
+		var is_shortcut := (placed_floor == 2 or placed_floor == 5 or placed_floor == 8)
 		placed_floor += 1
 		var wpos := tile_to_world(t.x, t.y)
 		var axis := int(fc["axis"])
@@ -817,17 +842,17 @@ func _build_teleports() -> void:
 
 	var placed_corr := 0
 	for cc: Dictionary in corr_candidates:
-		if placed_corr >= 4:
+		if placed_corr >= 8:
 			break
 		var t: Vector2i = cc["tile"]
 		var too_close := false
 		for u: Vector2i in used_spots:
-			if (u - t).length() < 5.5:
+			if (u - t).length() < 3.8:
 				too_close = true; break
 		if too_close:
 			continue
 		used_spots.append(t)
-		var is_shortcut := (placed_corr == 1)
+		var is_shortcut := (placed_corr == 1 or placed_corr == 4 or placed_corr == 6)
 		placed_corr += 1
 		var wpos := tile_to_world(t.x, t.y)
 		var axis := int(cc["axis"])
@@ -875,19 +900,25 @@ func _build_clues() -> void:
 	clue_mat.emission = Color(0.18, 0.98, 0.56)
 	clue_mat.emission_energy_multiplier = 2.6
 
-	# Pick ~24 unmistakable directional runes along _bfs_path (starting right at index 2 near entrance & prioritizing corners!)
-	var chosen_idxs: Array[int] = [2]
+	# Pick up to 48 directional runes spread all the way from entrance to Exit Sanctuary
+	var all_cands: Array[int] = [2]
 	var last_i := 2
 	for p_i in range(4, _bfs_path.size() - 2):
 		var d_prev := _bfs_path[p_i] - _bfs_path[p_i - 1]
 		var d_next := _bfs_path[p_i + 1] - _bfs_path[p_i]
 		var is_turn := (d_prev != d_next)
 		var gap := p_i - last_i
-		if (is_turn and gap >= 4) or gap >= 7:
-			chosen_idxs.append(p_i)
+		if (is_turn and gap >= 2) or gap >= 4:
+			all_cands.append(p_i)
 			last_i = p_i
-			if chosen_idxs.size() >= 24:
-				break
+	var chosen_idxs: Array[int] = []
+	if all_cands.size() <= 48:
+		chosen_idxs = all_cands
+	else:
+		for k in range(48):
+			var idx := int(round(float(k) * float(all_cands.size() - 1) / 47.0))
+			if chosen_idxs.is_empty() or all_cands[idx] != chosen_idxs[chosen_idxs.size() - 1]:
+				chosen_idxs.append(all_cands[idx])
 
 	var shaft_m := BoxMesh.new(); shaft_m.size = Vector3(0.18, 0.08, 0.72); shaft_m.material = clue_mat
 	var tip_m := PrismMesh.new(); tip_m.size = Vector3(0.56, 0.62, 0.12); tip_m.material = clue_mat
@@ -989,11 +1020,11 @@ func _build_curios() -> void:
 
 	var chest_mat := StandardMaterial3D.new(); chest_mat.albedo_color = Color(0.22, 0.20, 0.23); chest_mat.roughness = 0.65; chest_mat.metallic = 0.25
 	var seal_mats: Array[StandardMaterial3D] = []
-	for sc: Color in [Color(0.22, 0.96, 0.62), Color(0.98, 0.78, 0.24), Color(0.92, 0.16, 0.24), Color(0.45, 0.72, 1.0)]:
+	for sc: Color in [Color(0.22, 0.96, 0.62), Color(0.98, 0.78, 0.24), Color(0.92, 0.16, 0.24), Color(0.45, 0.72, 1.0), Color(0.18, 0.96, 1.0), Color(0.98, 0.36, 0.88)]:
 		var sm := StandardMaterial3D.new(); sm.albedo_color = sc; sm.emission_enabled = true; sm.emission = sc; sm.emission_energy_multiplier = 3.2
 		seal_mats.append(sm)
 
-	var count := mini(14, alcoves.size())
+	var count := mini(22, alcoves.size())
 	for ci in range(count):
 		var c_tile := alcoves[ci]
 		var wp := tile_to_world(c_tile.x, c_tile.y)
@@ -1017,7 +1048,7 @@ func _build_curios() -> void:
 
 		var gem := MeshInstance3D.new()
 		var gm := BoxMesh.new(); gm.size = Vector3(0.28, 0.22, 0.28)
-		gem.mesh = gm; gem.material_override = seal_mats[ci % 4]; gem.position = pos + Vector3(0, 1.02, 0)
+		gem.mesh = gm; gem.material_override = seal_mats[ci % 6]; gem.position = pos + Vector3(0, 1.02, 0)
 		gem.visibility_range_end = 48.0
 		add_child(gem)
 
@@ -1030,7 +1061,7 @@ func _build_curios() -> void:
 		body.set_meta("interact_id", cid)
 		body.set_meta("interact_title", ConfigManager.t("prop_lab_curio"))
 		add_child(body)
-		_curios[cid] = {"pos": pos, "used": false, "kind": ci % 4, "lid": lid, "gem": gem, "body": body}
+		_curios[cid] = {"pos": pos, "tile": c_tile, "used": false, "kind": ci % 6, "lid": lid, "gem": gem, "body": body}
 
 
 func _set_curio_visual(c: Dictionary, used: bool) -> void:
@@ -1062,7 +1093,7 @@ func activate_curio(cid: String, p_player: Node3D) -> Dictionary:
 
 	var kind := int(c["kind"])
 	if kind == 0:
-		_beacon_t = 15.0
+		_beacon_t = 18.0
 		if is_instance_valid(_beacon_pillar):
 			_beacon_pillar.visible = true
 		var delta_v := _sanctuary_pos - (p_player.global_position if p_player else (c["pos"] as Vector3))
@@ -1075,7 +1106,7 @@ func activate_curio(cid: String, p_player: Node3D) -> Dictionary:
 		return {"kind": "compass", "dir": dir_str, "dist": dist_m}
 	elif kind == 1:
 		AudioSfx.play_horror_curio(false)
-		return {"kind": "chips", "chips": 50}
+		return {"kind": "chips", "chips": 75}
 	elif kind == 2:
 		_blackout_t = 4.5
 		for m: Dictionary in _monsters:
@@ -1086,11 +1117,201 @@ func activate_curio(cid: String, p_player: Node3D) -> Dictionary:
 		AudioSfx.play_horror_scare()
 		AudioSfx.play_horror_curio(true)
 		return {"kind": "curse"}
-	else:
+	elif kind == 3:
 		for m: Dictionary in _monsters:
-			m["stagger_t"] = 3.2
+			m["stagger_t"] = 3.5
 		AudioSfx.play_horror_curio(false)
-		return {"kind": "flare", "chips": 25}
+		return {"kind": "flare", "chips": 35}
+	elif kind == 4:
+		AudioSfx.play_boost_whoosh()
+		return {"kind": "speed", "chips": 40}
+	else:
+		AudioSfx.play_fanfare()
+		return {"kind": "jackpot", "chips": 120}
+
+
+func _build_fun_attractions() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 51515
+	var occ_tiles: Dictionary = {ENTRANCE_TILE: true, TUNNEL_LINK_TILE: true, _exit_tile: true}
+	for cid in _curios.keys():
+		occ_tiles[_curios[cid]["tile"]] = true
+
+	var spots: Array[Vector2i] = []
+	for tz in range(3, GRID_N - 3, 2):
+		for tx in range(3, GRID_N - 3, 2):
+			var t := Vector2i(tx, tz)
+			if not is_tile_open(tx, tz) or occ_tiles.has(t):
+				continue
+			if (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 3.5:
+				continue
+			spots.append(t)
+	_shuffle_with_rng(spots, rng)
+
+	var chosen: Array[Vector2i] = []
+	for s_t: Vector2i in spots:
+		var far_ok := true
+		for c_t: Vector2i in chosen:
+			if (c_t - s_t).length() < 6.5:
+				far_ok = false; break
+		if far_ok:
+			chosen.append(s_t)
+			if chosen.size() >= 12:
+				break
+
+	var stone_mat := StandardMaterial3D.new(); stone_mat.albedo_color = Color(0.18, 0.16, 0.22); stone_mat.roughness = 0.72
+	var dice_mat := StandardMaterial3D.new()
+	dice_mat.albedo_color = Color(0.62, 0.28, 1.0)
+	dice_mat.emission_enabled = true; dice_mat.emission = Color(0.66, 0.30, 1.0); dice_mat.emission_energy_multiplier = 3.2
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.86, 0.64, 0.22); brass_mat.metallic = 0.85; brass_mat.roughness = 0.28
+	var glow_ring_mat := StandardMaterial3D.new()
+	glow_ring_mat.albedo_color = Color(1.0, 0.82, 0.24)
+	glow_ring_mat.emission_enabled = true; glow_ring_mat.emission = Color(1.0, 0.80, 0.22); glow_ring_mat.emission_energy_multiplier = 3.0
+
+	var dice_i := 0
+	var gong_i := 0
+	for si in range(chosen.size()):
+		var tile := chosen[si]
+		var wp := tile_to_world(tile.x, tile.y)
+		var is_dice := (si % 2 == 0)
+		var fid := ("lab_dice_%d" % dice_i) if is_dice else ("lab_gong_%d" % gong_i)
+		if is_dice:
+			dice_i += 1
+			var ped := MeshInstance3D.new()
+			var pm := CylinderMesh.new(); pm.top_radius = 0.44; pm.bottom_radius = 0.56; pm.height = 1.05; pm.radial_segments = 8
+			ped.mesh = pm; ped.material_override = stone_mat; ped.position = wp + Vector3(0, 0.52, 0)
+			ped.visibility_range_end = 50.0; add_child(ped)
+
+			var die := MeshInstance3D.new()
+			var dm := BoxMesh.new(); dm.size = Vector3(0.46, 0.46, 0.46)
+			die.mesh = dm; die.material_override = dice_mat; die.position = wp + Vector3(0, 1.48, 0)
+			die.rotation = Vector3(0.45, 0.65, 0.35)
+			die.visibility_range_end = 50.0; add_child(die)
+			_fun_spin_nodes.append(die)
+
+			var ring := MeshInstance3D.new()
+			var rm := CylinderMesh.new(); rm.top_radius = 0.62; rm.bottom_radius = 0.62; rm.height = 0.05; rm.radial_segments = 12
+			ring.mesh = rm; ring.material_override = glow_ring_mat; ring.position = wp + Vector3(0, 0.04, 0)
+			ring.visibility_range_end = 50.0; add_child(ring)
+
+			var dbody := StaticBody3D.new()
+			dbody.collision_layer = 2; dbody.collision_mask = 0
+			dbody.position = wp + Vector3(0, 1.15, 0)
+			var dcs := CollisionShape3D.new(); var dbox := BoxShape3D.new(); dbox.size = Vector3(1.4, 2.0, 1.4); dcs.shape = dbox
+			dbody.add_child(dcs)
+			dbody.set_meta("interact_id", fid)
+			dbody.set_meta("interact_title", ConfigManager.t("prop_lab_dice"))
+			add_child(dbody)
+			_fun_props[fid] = {"pos": wp, "type": "dice", "used": false, "spin_node": die, "glow_node": ring, "body": dbody}
+		else:
+			gong_i += 1
+			for sx: float in [-0.75, 0.75]:
+				var post := MeshInstance3D.new()
+				var psm := BoxMesh.new(); psm.size = Vector3(0.16, 2.45, 0.16)
+				post.mesh = psm; post.material_override = stone_mat; post.position = wp + Vector3(sx, 1.22, 0)
+				post.visibility_range_end = 50.0; add_child(post)
+			var bar := MeshInstance3D.new()
+			var brm := BoxMesh.new(); brm.size = Vector3(1.85, 0.18, 0.22)
+			bar.mesh = brm; bar.material_override = stone_mat; bar.position = wp + Vector3(0, 2.42, 0)
+			bar.visibility_range_end = 50.0; add_child(bar)
+
+			var disc := MeshInstance3D.new()
+			var dcm := CylinderMesh.new(); dcm.top_radius = 0.56; dcm.bottom_radius = 0.56; dcm.height = 0.10; dcm.radial_segments = 16
+			disc.mesh = dcm; disc.material_override = brass_mat; disc.position = wp + Vector3(0, 1.42, 0)
+			disc.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			disc.visibility_range_end = 50.0; add_child(disc)
+
+			var gring := MeshInstance3D.new()
+			var grm := CylinderMesh.new(); grm.top_radius = 0.72; grm.bottom_radius = 0.72; grm.height = 0.05; grm.radial_segments = 12
+			gring.mesh = grm; gring.material_override = glow_ring_mat; gring.position = wp + Vector3(0, 0.04, 0)
+			gring.visibility_range_end = 50.0; add_child(gring)
+
+			var gbody := StaticBody3D.new()
+			gbody.collision_layer = 2; gbody.collision_mask = 0
+			gbody.position = wp + Vector3(0, 1.25, 0)
+			var gcs := CollisionShape3D.new(); var gbox := BoxShape3D.new(); gbox.size = Vector3(1.7, 2.3, 1.4); gcs.shape = gbox
+			gbody.add_child(gcs)
+			gbody.set_meta("interact_id", fid)
+			gbody.set_meta("interact_title", ConfigManager.t("prop_lab_gong"))
+			add_child(gbody)
+			_fun_props[fid] = {"pos": wp, "type": "gong", "used": false, "spin_node": disc, "glow_node": gring, "body": gbody}
+
+
+func _set_fun_visual(f: Dictionary, used: bool) -> void:
+	f["used"] = used
+	var sn: Node3D = f.get("spin_node")
+	if is_instance_valid(sn):
+		if str(f["type"]) == "dice":
+			sn.scale = Vector3(0.62, 0.62, 0.62) if used else Vector3.ONE
+		else:
+			sn.rotation.z = 0.25 if used else 0.0
+	var gn: Node3D = f.get("glow_node")
+	if is_instance_valid(gn):
+		gn.visible = not used
+	var body: StaticBody3D = f.get("body")
+	if is_instance_valid(body):
+		body.collision_layer = 0 if used else 2
+
+
+func activate_fun_prop(fid: String, p_player: Node3D) -> Dictionary:
+	if not _fun_props.has(fid):
+		return {}
+	var f: Dictionary = _fun_props[fid]
+	if bool(f["used"]):
+		return {}
+	_set_fun_visual(f, true)
+	if str(f["type"]) == "gong":
+		AudioSfx.play_tone(112.0, 0.90, "sine", 94.0, 0.42)
+		AudioSfx.play_tone(168.0, 0.72, "triangle", 148.0, 0.24, 0.0, 0.02)
+		_beacon_t = maxf(_beacon_t, 10.0)
+		if is_instance_valid(_beacon_pillar):
+			_beacon_pillar.visible = true
+		var p_pos := p_player.global_position if p_player else (f["pos"] as Vector3)
+		for m: Dictionary in _monsters:
+			var m_pos := (m["node"] as Node3D).global_position
+			if m_pos.distance_to(p_pos) < 42.0:
+				m["stagger_t"] = 5.0
+				m["chasing"] = false
+		return {"kind": "gong", "chips": 25}
+
+	var roll := randi() % 4
+	if roll == 0:
+		AudioSfx.play_fanfare()
+		return {"kind": "dice_chips", "chips": 150}
+	elif roll == 1 and _bfs_path.size() >= 14 and p_player != null:
+		var idx := clampi(int(round(float(_bfs_path.size()) * randf_range(0.60, 0.80))), 4, _bfs_path.size() - 3)
+		var pick := _bfs_path[idx]
+		var dest := tile_to_world(pick.x, pick.y) + Vector3(0.0, 0.08, 0.0)
+		_tp_cooldown = 1.6
+		p_player.global_position = dest
+		p_player.velocity = Vector3.ZERO
+		for dir_v: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+			if is_tile_open(pick.x + dir_v.x, pick.y + dir_v.y):
+				var open_yaw := atan2(float(-dir_v.x), float(-dir_v.y))
+				if "_yaw" in p_player:
+					p_player.set("_yaw", open_yaw)
+				if p_player.has_method("get_camera"):
+					var cam: Camera3D = p_player.get_camera()
+					if cam:
+						cam.rotation = Vector3(float(p_player.get("_pitch")), open_yaw, 0.0)
+						cam.reset_physics_interpolation()
+				break
+		if p_player.has_method("reset_physics_interpolation"):
+			p_player.reset_physics_interpolation()
+		AudioSfx.play_horror_teleport()
+		return {"kind": "dice_warp"}
+	elif roll == 2:
+		_beacon_t = 16.0
+		if is_instance_valid(_beacon_pillar):
+			_beacon_pillar.visible = true
+		for m: Dictionary in _monsters:
+			m["stagger_t"] = 3.5
+		AudioSfx.play_horror_clue()
+		return {"kind": "dice_beacon", "chips": 50}
+	else:
+		AudioSfx.play_horror_scare()
+		return {"kind": "dice_jester", "chips": 30}
 
 
 func _build_monster_mesh(variant: int, mats: Dictionary) -> Node3D:
@@ -1150,8 +1371,8 @@ func _spawn_monsters() -> void:
 	_shuffle_with_rng(near_cells, rng)
 	_shuffle_with_rng(far_cells, rng)
 	var chosen: Array[Vector2i] = []
-	chosen.append_array(near_cells.slice(0, 4))
-	chosen.append_array(far_cells.slice(0, 18 - chosen.size()))
+	chosen.append_array(near_cells.slice(0, 9))
+	chosen.append_array(far_cells.slice(0, 30 - chosen.size()))
 
 	var stalker_skin := StandardMaterial3D.new()
 	stalker_skin.albedo_color = Color(0.05, 0.04, 0.06); stalker_skin.roughness = 0.85
@@ -1469,6 +1690,10 @@ func get_save_state() -> Dictionary:
 	for cid in _curios.keys():
 		if bool(_curios[cid]["used"]):
 			curios_used.append(str(cid))
+	var fun_used: Array = []
+	for fid in _fun_props.keys():
+		if bool(_fun_props[fid]["used"]):
+			fun_used.append(str(fid))
 	var mon_st: Array = []
 	for m: Dictionary in _monsters:
 		var nd: Node3D = m["node"]
@@ -1486,6 +1711,7 @@ func get_save_state() -> Dictionary:
 		"wall_total": _wall_marks_total,
 		"clues_found_idxs": clues_found_idxs,
 		"curios_used": curios_used,
+		"fun_used": fun_used,
 		"sanctuary_claimed": _sanctuary_claimed,
 		"beacon_t": _beacon_t,
 		"blackout_t": _blackout_t,
@@ -1523,6 +1749,12 @@ func apply_save_state(st: Dictionary) -> void:
 		curio_set[str(cid_v)] = true
 	for cid in _curios.keys():
 		_set_curio_visual(_curios[cid], curio_set.has(str(cid)))
+
+	var fun_set: Dictionary = {}
+	for fid_v in (st.get("fun_used", []) as Array):
+		fun_set[str(fid_v)] = true
+	for fid in _fun_props.keys():
+		_set_fun_visual(_fun_props[fid], fun_set.has(str(fid)))
 
 	_sanctuary_claimed = bool(st.get("sanctuary_claimed", false))
 	if _altar_crystal:
@@ -1607,6 +1839,16 @@ func _process(delta: float) -> void:
 	for sp: Node3D in _vortex_rings:
 		if is_instance_valid(sp):
 			sp.rotate_object_local(Vector3.FORWARD, delta * 1.65)
+	for fd: Node3D in _fun_spin_nodes:
+		if is_instance_valid(fd):
+			fd.rotate_y(delta * 1.45)
+
+	# Collect active monster positions once so lamps shift red near monsters and green near exit/clues!
+	var mon_positions: Array[Vector3] = []
+	for m_l: Dictionary in _monsters:
+		var mn: Node3D = m_l["node"]
+		if is_instance_valid(mn):
+			mon_positions.append(mn.global_position)
 
 	# Flickering sparse cage lamps (keep ONLY 4 closest hardware lights active, blackout or chase flicker!)
 	var b_d2: Array[float] = [1e9, 1e9, 1e9, 1e9]
@@ -1618,6 +1860,16 @@ func _process(delta: float) -> void:
 		var lp: Vector3 = lmp["pos"]
 		var d2 := lp.distance_squared_to(p_pos)
 		if d2 < 900.0:
+			var min_m_d2 := 9999.0
+			for m_pos_d: Vector3 in mon_positions:
+				var md2 := lp.distance_squared_to(m_pos_d)
+				if md2 < min_m_d2:
+					min_m_d2 = md2
+			var danger_w := clampf(1.0 - sqrt(min_m_d2) / 22.0, 0.0, 1.0)
+			var green_w := float(lmp.get("green_w", 0.0))
+			var dyn_col := (lmp["col"] as Color).lerp(Color(0.14, 1.0, 0.44), green_w * 0.94).lerp(Color(1.0, 0.08, 0.08), danger_w * 0.96)
+			lmp["dyn_col"] = dyn_col
+
 			var mult := 0.08 if surge_dark else 1.0
 			if not surge_dark and bool(lmp["broken"]):
 				var ph := float(lmp["phase"])
@@ -1629,8 +1881,11 @@ func _process(delta: float) -> void:
 						AudioSfx.play_horror_flicker(0.0)
 				elif s < 0.05:
 					mult = 0.45
+			if not surge_dark and danger_w > 0.35:
+				mult = maxf(mult, 0.52)
+			var e_mult := mult * (1.0 + danger_w * 0.35 + green_w * 0.18)
 			if _bulb_mm:
-				_bulb_mm.set_instance_color(int(lmp["idx"]), (lmp["col"] as Color) * (2.6 * mult))
+				_bulb_mm.set_instance_color(int(lmp["idx"]), dyn_col * (2.6 * e_mult))
 			for k in range(4):
 				if d2 < b_d2[k]:
 					for m_shift in range(3, k, -1):
@@ -1639,7 +1894,7 @@ func _process(delta: float) -> void:
 						b_m[m_shift] = b_m[m_shift - 1]
 					b_d2[k] = d2
 					b_i[k] = li
-					b_m[k] = mult
+					b_m[k] = e_mult
 					break
 	for pi in range(_light_pool.size()):
 		var ol := _light_pool[pi]
@@ -1647,7 +1902,7 @@ func _process(delta: float) -> void:
 		if idx >= 0:
 			var lmp: Dictionary = _lamps[idx]
 			ol.global_position = lmp["pos"]
-			ol.light_color = lmp["col"]
+			ol.light_color = lmp["dyn_col"] as Color
 			ol.light_energy = float(lmp["energy"]) * b_m[pi]
 		else:
 			ol.light_energy = 0.0
