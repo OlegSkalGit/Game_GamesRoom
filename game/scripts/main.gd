@@ -625,6 +625,8 @@ func _process(delta: float) -> void:
 		if deep_underground:
 			if not _labyrinth_entered_once:
 				_labyrinth_entered_once = true
+				if _player and not _player.is_lantern_on():
+					_player.set_lantern_enabled(true)
 				_show_toast(ConfigManager.t("toast_lab_enter"))
 			if _status_lbl and _world.labyrinth:
 				_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()

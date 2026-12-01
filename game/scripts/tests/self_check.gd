@@ -896,6 +896,8 @@ func _run_checks() -> void:
 	# Underground Horror Labyrinth under East Basement Stairs + Strict Zone Culling & Maze Occluder
 	if not _check(world.terrain.data.get_control_hole(Vector3(14.5, 0.0, -5.0)), "Terrain3D stairwell hole missing at Labyrinth entrance"): return
 	if not _check(world.labyrinth != null and world.labyrinth.verify_bfs_solvable() >= 45, "Underground BasementLabyrinth missing or BFS unsolvable!"): return
+	for res_tz in [31, 32, 33, 34]:
+		if not _check(not world.labyrinth.is_tile_open(35, res_tz), "Labyrinth carved corridor/ceiling into stairwell tile (35, %d)!" % res_tz): return
 	if not _check(world.labyrinth.get_node_or_null("LabyrinthOccluder") is OccluderInstance3D, "BasementLabyrinth ArrayOccluder3D missing"): return
 	if not _check(not world.labyrinth.visible, "BasementLabyrinth must NOT render while player is upstairs/outdoors"): return
 	if not _check(world.labyrinth.get_teleports().size() == 10 and world.labyrinth.get_monsters_count() >= 6, "Labyrinth teleports (10) or horror monsters missing"): return
@@ -926,15 +928,31 @@ func _run_checks() -> void:
 	Input.parse_input_event(func_make_key(KEY_W, false))
 	if not _check(player.global_position.y < -10.0 and player.global_position.z < -18.0, "Player got blocked descending East Basement Labyrinth stairs (y=%.2f z=%.2f)" % [player.global_position.y, player.global_position.z]): return
 
-	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest) + strict underground-only culling inside deep maze!
+	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest) + strict underground-only culling & Low-graphics visibility!
+	var prev_low := {
+		"shadows": ConfigManager.graphics.get("shadows", 1),
+		"gi_quality": ConfigManager.graphics.get("gi_quality", 0),
+		"ssil_quality": ConfigManager.graphics.get("ssil_quality", 0),
+		"glow_quality": ConfigManager.graphics.get("glow_quality", 1),
+	}
+	for k_low: String in prev_low.keys():
+		ConfigManager.graphics[k_low] = 0
+	ConfigManager.apply_graphics()
 	player.global_position = world.labyrinth.get_exit_pos() + Vector3(0, 0.1, 0)
 	for _cf in range(4):
 		await get_tree().process_frame
+	var ug_env: Environment = world.sky3d.environment
 	if not _check(world.labyrinth.visible and not world.casino_room.visible and not world.terrain.visible and not water_root.visible and not world.sky3d.sky_enabled and not world.sky3d.lights_enabled, "Deep inside dungeon must cull exterior world, sky, AND CasinoRoom"): return
+	if not _check(player.is_lantern_on() and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR and ug_env.ambient_light_energy >= 0.50 and ug_env.ambient_light_color.v >= 0.25 and ug_env.fog_light_color.v >= 0.08, "Low-graphics dungeon lighting too dark (src=%d e=%.2f col=%s fog=%s)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy, str(ug_env.ambient_light_color), str(ug_env.fog_light_color)]): return
 	main._on_interact_prop_requested("labyrinth_altar")
 	for _rf in range(3):
 		await get_tree().process_frame
 	if not _check(player.global_position.y >= 1.8 and main._quests.chips >= 400 and world.casino_room.visible and world.terrain.visible and water_root.visible and world.sky3d.sky_enabled, "Labyrinth Sanctuary claim failed to reward 400 chips and restore Casino/Exterior/Sky!"): return
+	if not _check(ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and ug_env.ambient_light_energy >= 0.45, "Exiting dungeon failed to restore outdoor ambient source/energy (src=%d e=%.2f)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy]): return
+	for k_low: String in prev_low.keys():
+		ConfigManager.graphics[k_low] = prev_low[k_low]
+	ConfigManager.apply_graphics()
+	player.set_lantern_enabled(false)
 	player.set_controls_active(false)
 	player.reset_to_casino_spawn()
 	world.update_zone_visibility(player.global_position)

@@ -352,11 +352,15 @@ func _apply_visual_state(rate: float) -> void:
 				if sky3d.sky.has_method("_update_moon_light_energy"):
 					sky3d.sky.call("_update_moon_light_energy")
 			if env != null and sky3d != null:
+				env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 				var ret_contrib := sky3d.sky_contribution
 				if not sky3d.is_day() and sky3d.night_ambient_boost:
 					ret_contrib = minf(sky3d.night_sky_contribution, sky3d.sky_contribution)
 				env.ambient_light_sky_contribution = ret_contrib
+				env.ambient_light_energy = float(get_meta("_base_ambient_e", 0.48))
 			_sync_darkness_lights()
+		if env != null and not _ug_was_active:
+			set_meta("_base_ambient_e", env.ambient_light_energy)
 		if sl:
 			_base_sun_e = sl.light_energy
 		if ml:
@@ -364,6 +368,8 @@ func _apply_visual_state(rate: float) -> void:
 	else:
 		if not _ug_was_active:
 			_ug_was_active = true
+			if env != null:
+				set_meta("_base_ambient_e", env.ambient_light_energy)
 			if sl:
 				_base_sun_e = sl.light_energy
 			if ml:
@@ -384,11 +390,15 @@ func _apply_visual_state(rate: float) -> void:
 			if tw is Tween:
 				(tw as Tween).kill()
 			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
-		env.background_energy_multiplier = lerpf(1.0, 0.02, ug_t)
-		env.ambient_light_color = Color(0.055, 0.050, 0.068)
-		env.ambient_light_energy = lerpf(sky3d.ambient_energy, 0.14, ug_t)
-		env.fog_light_color = Color(0.55, 0.65, 0.78).lerp(Color(0.014, 0.012, 0.018), ug_t)
-		env.fog_density = lerpf(0.00001, 0.022, ug_t)
+		var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
+		var target_ug_amb_e := 0.58 if low_gi else 0.44
+		var base_amb_e := float(get_meta("_base_ambient_e", 0.48))
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
+		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
+		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(Color(0.24, 0.27, 0.34), ug_t)
+		env.ambient_light_energy = lerpf(base_amb_e, target_ug_amb_e, ug_t)
+		env.fog_light_color = Color(0.55, 0.65, 0.78).lerp(Color(0.065, 0.074, 0.098), ug_t)
+		env.fog_density = lerpf(0.00001, 0.016, ug_t)
 
 	var wb := get_parent()
 	if wb != null:
@@ -423,6 +433,8 @@ func _apply_visual_state(rate: float) -> void:
 			sky3d.sun_energy = t_sun
 		elif rate > 0.0 and absf(sky3d.sun_energy - t_sun) > 0.01:
 			sky3d.sun_energy = lerpf(sky3d.sun_energy, t_sun, rate)
+	elif sky3d.sky and deep_underground and sky3d.sky.fog_visible:
+		sky3d.sky.fog_visible = false
 
 	if sky3d.environment and not ConfigManager.is_compatibility_renderer():
 		if sky3d.environment.volumetric_fog_enabled and not deep_underground:

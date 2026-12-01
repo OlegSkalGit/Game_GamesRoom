@@ -112,6 +112,9 @@ func _generate_maze() -> void:
 	rng.seed = 66613
 
 	var visited: Dictionary = {}
+	# Reserve the Casino East stairwell footprint (tx=35, tz=31..34 -> Z=-21..+3) so no maze ceiling/corridor slices through the stairs
+	visited[Vector2i(35, 31)] = true
+	visited[Vector2i(35, 33)] = true
 	var stack: Array[Vector2i] = [ENTRANCE_TILE]
 	visited[ENTRANCE_TILE] = true
 	_set_open(ENTRANCE_TILE.x, ENTRANCE_TILE.y)
@@ -145,18 +148,24 @@ func _generate_maze() -> void:
 			visited[nxt] = true
 			stack.append(nxt)
 
-	# Braid ~16% of dead-end walls into scary looping chase routes
+	# Braid ~16% of dead-end walls into scary looping chase routes (never breaching stairwell reserve)
 	for cz in range(1, GRID_N - 2, 2):
 		for cx in range(1, GRID_N - 2, 2):
 			if rng.randf() < 0.16:
 				var d: Vector2i = dirs[rng.randi() % dirs.size()]
 				var mid := Vector2i(cx + d.x / 2, cz + d.y / 2)
+				if mid.x == 35 and mid.y >= 30 and mid.y <= 34:
+					continue
+				if cx + d.x == 35 and cz + d.y >= 31 and cz + d.y <= 34:
+					continue
 				if mid.x > 1 and mid.y > 1 and mid.x < GRID_N - 2 and mid.y < GRID_N - 2:
 					if is_tile_open(cx + d.x, cz + d.y):
 						_set_open(mid.x, mid.y)
 
-	# Open stairwell threshold tile (35, 30) connecting cleanly to Casino East descending tunnel
+	# Open stairwell threshold tile (35, 30) and enforce solid reserve behind stairwell (tz=31..34)
 	_grid[TUNNEL_LINK_TILE.y * GRID_N + TUNNEL_LINK_TILE.x] = 0
+	for res_tz in [31, 32, 33, 34]:
+		_grid[res_tz * GRID_N + 35] = 1
 
 	# BFS from Entrance to locate farthest sanctuary chamber without teleports
 	var parent: Dictionary = {ENTRANCE_TILE: ENTRANCE_TILE}
@@ -203,10 +212,10 @@ func _make_catacomb_materials() -> Array[StandardMaterial3D]:
 			var mortar := (y % 16 == 0) or ((x + (y / 16) * 8) % 16 == 0)
 			var n := rng.randf_range(-0.04, 0.04)
 			var damp := 0.07 if ((x * 7 + y * 13) % 29 == 0) else 0.0
-			var wv := (0.09 if mortar else 0.17) + n - damp * 0.4
-			wall_img.set_pixel(x, y, Color(wv * 0.92, wv * 0.86, wv * 0.82))
-			var fv := (0.07 if ((x % 16 == 0) or (y % 16 == 0)) else 0.13) + n
-			floor_img.set_pixel(x, y, Color(fv * 0.85, fv * 0.88, fv * 0.92))
+			var wv := (0.15 if mortar else 0.28) + n - damp * 0.35
+			wall_img.set_pixel(x, y, Color(wv * 0.92, wv * 0.88, wv * 0.86))
+			var fv := (0.12 if ((x % 16 == 0) or (y % 16 == 0)) else 0.22) + n
+			floor_img.set_pixel(x, y, Color(fv * 0.86, fv * 0.90, fv * 0.95))
 	wall_img.generate_mipmaps()
 	floor_img.generate_mipmaps()
 
@@ -390,9 +399,9 @@ func _build_lamps() -> void:
 		for tx in range(1, GRID_N - 1, 2):
 			if not is_tile_open(tx, tz):
 				continue
-			# Leave ~80% of cells completely unlit dark corners for terrifying shadows!
+			# Keep ~74% of cells dim shadowy stretches while ensuring regular lantern landmarks
 			var near_ent := (Vector2i(tx, tz) - ENTRANCE_TILE).length() < 3.0
-			if not near_ent and rng.randf() > 0.16:
+			if not near_ent and rng.randf() > 0.26:
 				continue
 			var pos := tile_to_world(tx, tz) + Vector3(0.0, WALL_H - 0.18, 0.0)
 			var eerie_sickly := rng.randf() < 0.35

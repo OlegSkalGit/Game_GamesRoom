@@ -70,7 +70,7 @@ func _ready() -> void:
 	_lantern.light_color = Color(1.0, 0.92, 0.78)
 	_lantern.light_energy = 3.6
 	_lantern.spot_range = 32.0
-	_lantern.spot_angle = 36.0
+	_lantern.spot_angle = 42.0
 	_lantern.shadow_enabled = int(ConfigManager.graphics.get("shadows", 3)) >= 2
 	_lantern.shadow_bias = 0.04
 	_lantern.shadow_blur = 1.4
