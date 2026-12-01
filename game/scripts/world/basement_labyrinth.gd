@@ -1399,8 +1399,8 @@ func _spawn_monsters() -> void:
 			"tile": cell,
 			"target_pos": tile_to_world(cell.x, cell.y),
 			"crawler": variant == 1,
-			"speed": 5.1 if variant == 1 else (4.5 if variant == 2 else 4.2),
-			"chase_speed": 7.8 if variant == 1 else (7.1 if variant == 2 else 6.8),
+			"speed": 4.6 if variant == 1 else (4.1 if variant == 2 else 3.8),
+			"chase_speed": 6.6 if variant == 1 else (6.0 if variant == 2 else 5.7),
 			"chasing": false,
 			"groan_cd": rng.randf_range(1.5, 6.0),
 			"step_cd": rng.randf_range(0.1, 0.5),
@@ -1981,7 +1981,7 @@ func _process(delta: float) -> void:
 					if not is_tile_open(step_x, cur_tile.y):
 						clear_x = false; break
 				sees_player = clear_x
-			elif dist < (12.5 if flashlight_on else 7.2):
+			elif dist < (7.0 if flashlight_on else 3.6):
 				sees_player = true
 
 		var pan := clampf(cam_right.dot((m_pos - p_pos).normalized()) if dist > 0.2 else 0.0, -1.0, 1.0)
@@ -2006,14 +2006,14 @@ func _process(delta: float) -> void:
 		if dist < 26.0:
 			max_threat = maxf(max_threat, clampf(1.0 - dist / 26.0, 0.0, 1.0))
 
-		if flashlight_on and dist < 9.5 and sees_player and p_cam:
+		if flashlight_on and dist < 11.5 and sees_player and p_cam:
 			var to_m := (m_pos - p_pos).normalized()
-			if (-p_cam.global_transform.basis.z).dot(to_m) > 0.84:
-				m["stagger_t"] = 0.28
+			if (-p_cam.global_transform.basis.z).dot(to_m) > 0.72:
+				m["stagger_t"] = maxf(float(m["stagger_t"]), 0.90)
 
 		var spd := float(m["chase_speed"] if sees_player else m["speed"])
 		if float(m["stagger_t"]) > 0.0:
-			spd *= 0.42
+			spd *= 0.25
 
 		var tgt_pos: Vector3 = m["target_pos"]
 		if sees_player:
@@ -2044,7 +2044,8 @@ func _process(delta: float) -> void:
 			node.rotation.y = lerp_angle(node.rotation.y, desired_yaw, clampf(delta * 6.5, 0.0, 1.0))
 			node.rotation.z = sin(t_now * spd * 1.4 + float(m["phase"])) * 0.08
 
-		if dist < 1.45 and _caught_cooldown <= 0.0 and p_pos.distance_to(get_entrance_pos()) > 7.0:
+		var can_jump_past := bool(m["crawler"]) and p_pos.y > FLOOR_Y + 0.55
+		if dist < 0.90 and float(m["stagger_t"]) <= 0.0 and not can_jump_past and _caught_cooldown <= 0.0 and p_pos.distance_to(get_entrance_pos()) > 7.0:
 			_caught_cooldown = 2.0
 			_player.global_position = get_entrance_pos()
 			_player.velocity = Vector3.ZERO

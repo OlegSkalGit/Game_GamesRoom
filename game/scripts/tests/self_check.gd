@@ -9,9 +9,25 @@ const RouletteOverlayScript := preload("res://scripts/ui/roulette_overlay.gd")
 # 4. Physical KEY_E interaction works regardless of Shift modifier
 # 5. All 9 classic mini-games load, step, handle input, and clean up without errors
 
+var _orig_cfg_path: String = ""
+var _orig_cfg_bytes: PackedByteArray = PackedByteArray()
+
+
 func _ready() -> void:
 	await get_tree().process_frame
 	_run_checks()
+
+
+func _exit_tree() -> void:
+	_restore_orig_cfg()
+
+
+func _restore_orig_cfg() -> void:
+	if _orig_cfg_path != "" and not _orig_cfg_bytes.is_empty():
+		var cw := FileAccess.open(_orig_cfg_path, FileAccess.WRITE)
+		if cw:
+			cw.store_buffer(_orig_cfg_bytes)
+			cw.close()
 
 
 func func_make_key(phys: int, is_pressed: bool) -> InputEventKey:
@@ -23,6 +39,7 @@ func func_make_key(phys: int, is_pressed: bool) -> InputEventKey:
 
 func _check(cond: bool, msg: String) -> bool:
 	if not cond:
+		_restore_orig_cfg()
 		push_error("[FAIL] " + msg)
 		print("[FAIL] " + msg)
 		get_tree().quit(1)
@@ -36,6 +53,8 @@ func _run_checks() -> void:
 	# 1. ConfigManager (sliders only, NO presets) & game/config.cfg root check
 	var cfg_path := ConfigManager.get_config_path()
 	var prev_cfg_bytes: PackedByteArray = FileAccess.get_file_as_bytes(cfg_path) if FileAccess.file_exists(cfg_path) else PackedByteArray()
+	_orig_cfg_path = cfg_path
+	_orig_cfg_bytes = prev_cfg_bytes
 	var prev_cfg_gfx: Dictionary = ConfigManager.graphics.duplicate()
 	var prev_cfg_display: Dictionary = ConfigManager.display.duplicate()
 	var prev_lang: String = ConfigManager.get_current_language()
@@ -77,6 +96,7 @@ func _run_checks() -> void:
 	else:
 		post_cfg.erase_section("launcher")
 	post_cfg.save(cfg_path)
+	_restore_orig_cfg()
 	print("[PASS] ConfigManager slider-only schema & game/config.cfg")
 
 	# 2. Load Main scene cleanly
@@ -1050,7 +1070,7 @@ func _run_checks() -> void:
 	# Verify dynamic green light near Exit/clues and red light near monsters!
 	var exit_lamp: Dictionary = {}
 	for lmp: Dictionary in world.labyrinth._lamps:
-		if float(lmp.get("green_w", 0.0)) > 0.72:
+		if float(lmp.get("green_w", 0.0)) > 0.72 and (lmp["pos"] as Vector3).distance_to(world.labyrinth.get_entrance_pos()) > 12.0:
 			exit_lamp = lmp; break
 	if not _check(not exit_lamp.is_empty(), "No green guidance lamp found near Exit Sanctuary/clues"): return
 	var lp_test: Vector3 = exit_lamp["pos"]
@@ -1065,6 +1085,24 @@ func _run_checks() -> void:
 	world.labyrinth._process(0.02)
 	var col_red: Color = exit_lamp["dyn_col"]
 	if not _check(col_red.r > col_red.g * 1.6, "Monster-proximity lamp did not shift red: %s" % str(col_red)): return
+
+	# Verify staggered monster or lateral corridor dodge (>0.90m) does NOT catch player, while direct contact (<0.90m) does!
+	var m0_dict: Dictionary = world.labyrinth._monsters[0]
+	var m0_node: Node3D = m0_dict["node"]
+	var p_test_pos := Vector3(lp_test.x, -13.9, lp_test.z)
+	player.global_position = p_test_pos
+	world.labyrinth._caught_cooldown = 0.0
+	m0_node.global_position = Vector3(lp_test.x + 0.6, -14.0, lp_test.z)
+	m0_dict["stagger_t"] = 0.8
+	world.labyrinth._process(0.02)
+	if not _check(player.global_position.distance_to(p_test_pos) < 1.5, "Stunned/staggered monster wrongly caught player at close range!"): return
+	m0_dict["stagger_t"] = 0.0
+	m0_node.global_position = Vector3(lp_test.x + 1.25, -14.0, lp_test.z)
+	world.labyrinth._process(0.02)
+	if not _check(player.global_position.distance_to(p_test_pos) < 1.5, "Monster caught player from too far away when dodging along corridor wall!"): return
+	m0_node.global_position = Vector3(lp_test.x + 0.45, -14.0, lp_test.z)
+	world.labyrinth._process(0.02)
+	if not _check(player.global_position.distance_to(world.labyrinth.get_entrance_pos()) < 1.5, "Direct un-staggered monster collision failed to catch player"): return
 	world.labyrinth.reset_state()
 	player.global_position = rand_pos_saved
 	main._input(func_make_key(KEY_F9, true))
