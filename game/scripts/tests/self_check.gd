@@ -358,6 +358,24 @@ func _run_checks() -> void:
 		if in_lp and not prev_in_loop:
 			loop_cnt += 1
 		prev_in_loop = in_lp
+		if not in_lp or float(rf["loop_u"]) <= 0.14 or float(rf["loop_u"]) >= 0.86:
+			var th_chk: float = world.sample_height(rp.x, rp.z)
+			if not _check(th_chk <= rp.y - 0.35, "Terrain poked above race track at %s (terrain=%.2f track=%.2f)" % [rp, th_chk, rp.y]): return
+
+	# Verify Jolt top-surface trimesh collider hits from above along track (no inverted winding!)
+	await get_tree().physics_frame
+	var rt_space: PhysicsDirectSpaceState3D = rt.get_world_3d().direct_space_state
+	var ray_misses := 0
+	for rf_i: int in range(0, rt.frames.size(), 6):
+		var rf_c: Dictionary = rt.frames[rf_i]
+		var rp_c: Vector3 = rf_c["pos"]
+		var up_c: Vector3 = rf_c["up"]
+		if up_c.y < 0.3:
+			continue
+		var rq := PhysicsRayQueryParameters3D.create(rp_c + up_c * 1.5, rp_c - up_c * 0.4, 1)
+		if rt_space.intersect_ray(rq).is_empty():
+			ray_misses += 1
+	if not _check(ray_misses == 0, "Track top trimesh collider had %d downward raycast misses (inverted faces?)" % ray_misses): return
 	if not _check(max_rx >= 220.0 and max_rz >= 220.0, "Track must hug valley edge, got max_x=%.1f max_z=%.1f" % [max_rx, max_rz]): return
 	if not _check(loop_cnt >= 4, "Expected >= 4 vertical loops, got %d" % loop_cnt): return
 	if not _check((max_rad - min_rad) >= 120.0 and (max_y - min_y) >= 50.0 and max_y >= 60.0, "Expected double spirals + steep hills (y: %.1f..%.1f)" % [min_y, max_y]): return
@@ -388,7 +406,7 @@ func _run_checks() -> void:
 	for rv in rt.rivals:
 		if not _check(float(rv["cur_spd"]) == 0.0 and float(rv["progress_dist"]) < 0.0, "AI rivals must wait on grid at countdown"): return
 	for _t in range(195): # 3.25s at 60Hz -> transitions 3 -> 2 -> 1 -> GO!
-		rt._process(1.0 / 60.0)
+		rt._physics_process(1.0 / 60.0)
 		car._physics_process(1.0 / 60.0)
 	if not _check(car._phase == 1, "Race did not transition to RACING after 3-2-1 countdown"): return
 	# Test crisp mouse chase look lifted UP (+30 deg) never clips below track/terrain + 3-point climb check
@@ -405,7 +423,7 @@ func _run_checks() -> void:
 		if not _check(float(rv["cur_spd"]) > 5.0, "AI rival did not launch simultaneously on GO"): return
 	rt.player_progress_dist = 75.0
 	for _rs in range(90):
-		rt._process(1.0 / 60.0)
+		rt._physics_process(1.0 / 60.0)
 	var max_ai_spd := 0.0
 	for rv in rt.rivals:
 		max_ai_spd = maxf(max_ai_spd, float(rv["cur_spd"]))
@@ -422,11 +440,57 @@ func _run_checks() -> void:
 	var max_lat_step := 0.0
 	var prev_r1_lat := float(rt.rivals[1]["lat"])
 	for _av in range(60):
-		rt._process(1.0 / 60.0)
+		rt._physics_process(1.0 / 60.0)
 		car._physics_process(1.0 / 60.0)
 		max_lat_step = maxf(max_lat_step, absf(float(rt.rivals[1]["lat"]) - prev_r1_lat))
 		prev_r1_lat = float(rt.rivals[1]["lat"])
 	if not _check(absf(float(rt.rivals[1]["lat"]) - float(rt.rivals[0]["lat"])) > 0.65 and max_lat_step < 0.25, "AI rivals failed smooth lane separation (gap=%.2f, max_step=%.3f)" % [absf(float(rt.rivals[1]["lat"]) - float(rt.rivals[0]["lat"])), max_lat_step]): return
+
+	# Solid longitudinal collision: fast player directly behind rival cannot pass through rival
+	rt.rivals[0]["s"] = 200.0
+	rt.rivals[0]["lat"] = 0.0
+	rt.rivals[0]["cur_spd"] = 25.0
+	car._track_s = 197.5
+	car._lat = 0.0
+	car._speed = 58.0
+	car._airborne = false
+	for _col_t in range(15):
+		rt._physics_process(1.0 / 60.0)
+		car._physics_process(1.0 / 60.0)
+		var ds_bump := wrapf(float(rt.rivals[0]["s"]) - car._track_s, -rt.total_length * 0.5, rt.total_length * 0.5)
+		if absf(car._lat - float(rt.rivals[0]["lat"])) < rt.CAR_LAT_SEP:
+			if not _check(ds_bump >= rt.CAR_LEN_SEP * 0.85, "Player ghosted through rival car longitudinally (ds=%.2f)" % ds_bump): return
+
+	# Tabletop Crest Jump stability at both 38 m/s and 66 m/s (must launch & land cleanly, never fall through track)
+	var crest_s := -1.0
+	for rf_c2 in rt.frames:
+		if bool(rf_c2.get("is_crest_boost", false)):
+			crest_s = float(rf_c2["s"])
+			break
+	if not _check(crest_s >= 0.0, "Tabletop crest boost section missing"): return
+	for test_spd: float in [38.0, 66.0]:
+		car._track_s = fposmod(crest_s - 2.0, rt.total_length)
+		car._lat = 0.0
+		car._speed = test_spd
+		car._airborne = false
+		car._crest_cooldown = 0.0
+		var saw_air := false
+		var landed_ok := false
+		for _cj in range(150):
+			car._physics_process(1.0 / 60.0)
+			if car._airborne:
+				saw_air = true
+			elif saw_air:
+				landed_ok = true
+				break
+			if not _check(car.global_position.y > 10.0, "Car fell under tabletop crest jump at spd=%.1f (y=%.2f)" % [test_spd, car.global_position.y]): return
+		if not _check(saw_air and landed_ok and not car._airborne, "Car did not cleanly launch and land crest jump at spd=%.1f (air=%s landed=%s)" % [test_spd, str(saw_air), str(landed_ok)]): return
+
+	# Spatial rival audio distance attenuation & stereo panning check
+	rt.rivals[0]["node"].global_position = car._cam.global_position + car._cam.global_transform.basis.x * 6.0
+	rt.rivals[1]["node"].global_position = car._cam.global_position - car._cam.global_transform.basis.x * 48.0
+	var r_aud: Array = rt.get_rivals_audio_info(car._cam.global_position, car._cam.global_transform.basis.x, Vector3.ZERO)
+	if not _check(r_aud.size() >= 2 and float(r_aud[0]["gain"]) > float(r_aud[1]["gain"]) * 4.0 and float(r_aud[0]["pan"]) > 0.5 and float(r_aud[1]["pan"]) < -0.5, "Rival engine audio distance/pan scaling invalid: %s" % str(r_aud)): return
 	rt.player_progress_dist = car._progress_dist
 
 	# Test slow-speed entry & climb through a vertical loop + smooth steering left/right
@@ -477,6 +541,9 @@ func _run_checks() -> void:
 	AudioSfx.play_whistle()
 	AudioSfx.play_countdown_beep(false)
 	AudioSfx.play_countdown_beep(true)
+	AudioSfx.play_car_bump(0.7, -0.3)
+	AudioSfx.set_race_audio_state(true, true, 42.0, 1.0, true, false, [{"gain": 0.6, "pan": 0.4, "speed": 45.0, "rel_speed": 2.0}])
+	AudioSfx.set_race_audio_state(false)
 	AudioSfx.play_race_finish()
 	print("[PASS] AudioSfx world & minigame sound API")
 
@@ -667,6 +734,25 @@ func _run_checks() -> void:
 	main._menu._opt_win_mode.select(0)
 	main._menu._opt_win_mode.item_selected.emit(0)
 	if not _check(not main._menu._opt_res.disabled, "Resolution selector must be enabled in windowed mode"): return
+	main._menu._opt_vsync.select(1)
+	main._menu._opt_vsync.item_selected.emit(1)
+	if not _check(main._menu._opt_fps.disabled, "Max FPS selector must be disabled when VSync is On"): return
+	main._menu._opt_vsync.select(2)
+	main._menu._opt_vsync.item_selected.emit(2)
+	if not _check(main._menu._opt_fps.disabled, "Max FPS selector must be disabled when VSync is Adaptive"): return
+	main._menu._opt_vsync.select(0)
+	main._menu._opt_vsync.item_selected.emit(0)
+	if not _check(not main._menu._opt_fps.disabled, "Max FPS selector must be enabled when VSync is Off"): return
+	ConfigManager.display["vsync"] = 1
+	ConfigManager.display["max_fps"] = 60
+	ConfigManager.apply_display()
+	if not _check(Engine.max_fps == 0, "Engine.max_fps must stay unlimited (0) when VSync is enabled"): return
+	ConfigManager.display["vsync"] = 0
+	ConfigManager.apply_display()
+	if not _check(Engine.max_fps == 60, "Engine.max_fps should apply when VSync is disabled"): return
+	ConfigManager.display["vsync"] = 1
+	ConfigManager.display["max_fps"] = 0
+	ConfigManager.apply_display()
 	main._menu._open_subtab("graphics")
 	var has_gfx_top_lbl: bool = (main._menu._sub_vbox.get_child_count() > 0) and (main._menu._sub_vbox.get_child(0) is Label)
 	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
@@ -723,16 +809,24 @@ func _run_checks() -> void:
 			uk_opt_idx = i
 			break
 	if not _check(uk_opt_idx >= 0, "Ukrainian entry missing from Display Language dropdown"): return
+	var en_lang_cfg := ConfigFile.new()
+	if not _check(en_lang_cfg.load("res://lang/en.cfg") == OK, "Failed to load reference en.cfg"): return
+	var en_keys := en_lang_cfg.get_section_keys("strings")
 	for l_entry in ConfigManager.get_languages():
 		var lcfg := ConfigFile.new()
 		if not _check(lcfg.load(str(l_entry["path"])) == OK, "Failed to load lang file: " + str(l_entry["path"])): return
+		var code_s := str(l_entry["code"])
+		var lkeys := lcfg.get_section_keys("strings")
+		if not _check(lkeys.size() == en_keys.size(), "Language '%s' key count %d != en.cfg %d" % [code_s, lkeys.size(), en_keys.size()]): return
+		for ek: String in en_keys:
+			if not _check(lcfg.has_section_key("strings", ek), "Language '%s' missing key '%s'" % [code_s, ek]): return
 		var note_val := str(lcfg.get_value("strings", "gfx_compat_note", ""))
-		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [str(l_entry["code"]), note_val]): return
+		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [code_s, note_val]): return
 	ConfigManager.set_language("uk", true)
 	await get_tree().process_frame
 	if not _check(main._menu._btn_game.text == "Гра" and main._status_lbl.text.contains("Погода:") and ConfigManager.t("gfx_compat_note") == "Режим OpenGL. Деякі налаштування неактивні.", "Live language switch or Ukrainian OpenGL note mismatch"): return
 	var saved_lang_cfg := ConfigFile.new()
-	if not _check(saved_lang_cfg.load(cfg_path) == OK and str(saved_lang_cfg.get_value("display", "language", "")) == "uk", "Language selection was not saved to config.cfg"): return
+	if not _check(saved_lang_cfg.load(ConfigManager.get_config_path()) == OK and str(saved_lang_cfg.get_value("display", "language", "")) == "uk", "Language selection was not saved to config.cfg"): return
 	ConfigManager.set_language("en", true)
 	await get_tree().process_frame
 	if not _check(main._menu._btn_game.text == "Game" and main._status_lbl.text.contains("Weather:"), "Live language switch back to English failed"): return
@@ -1144,6 +1238,82 @@ func _run_checks() -> void:
 	world.update_zone_visibility(player.global_position)
 	if not _check(not world.labyrinth.visible, "Returning to 1F Casino must hide BasementLabyrinth again"): return
 
+	# 14. Sky Parkour Clouds (~100 hovering clouds from Ferris top across valley, super-jump, bonus chips, save/load/reset)
+	var sc_node = world.sky_clouds
+	if not _check(sc_node != null and sc_node.clouds.size() >= 90 and sc_node.clouds.size() <= 115, "SkyClouds missing or count out of ~100 range: %d" % (sc_node.clouds.size() if sc_node else -1)): return
+	if not _check(sc_node.is_all_reachable_from_start(), "SkyClouds graph must be 100%% reachable from Cloud #0"): return
+	var c0_p: Vector3 = sc_node.clouds[0]["pos"]
+	var c0_r: float = float(sc_node.clouds[0]["radius"])
+	var fw_top: Vector3 = (fw as Node3D).position + Vector3(0.0, 21.56, 0.0)
+	var fw_gap_xz: float = Vector2(c0_p.x - fw_top.x, c0_p.z - fw_top.z).length() - c0_r
+	if not _check(fw_gap_xz <= 4.5 and absf(c0_p.y - fw_top.y) <= 1.6, "Cloud #0 must be reachable from Ferris top cabin (gap_xz=%.2f dy=%.2f)" % [fw_gap_xz, c0_p.y - fw_top.y]): return
+	var sc_min_x := 1e9; var sc_max_x := -1e9; var sc_min_z := 1e9; var sc_max_z := -1e9; var sc_min_y := 1e9; var sc_max_y := -1e9
+	for sc_d: Dictionary in sc_node.clouds:
+		var sp: Vector3 = sc_d["pos"]
+		sc_min_x = minf(sc_min_x, sp.x); sc_max_x = maxf(sc_max_x, sp.x)
+		sc_min_z = minf(sc_min_z, sp.z); sc_max_z = maxf(sc_max_z, sp.z)
+		sc_min_y = minf(sc_min_y, sp.y); sc_max_y = maxf(sc_max_y, sp.y)
+	if not _check(sc_min_x <= -140.0 and sc_max_x >= 140.0 and sc_min_z <= -110.0 and sc_max_z >= 110.0 and sc_min_y >= 30.0 and sc_max_y >= 120.0, "SkyClouds must cover entire valley across high altitude levels"): return
+
+	var sc_save_bak: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
+	var chips_before_c0: int = main._quests.chips
+	sc_node.reset_state()
+	player.set_controls_active(true)
+	player.velocity = Vector3.ZERO
+	player.global_position = c0_p + Vector3(0.0, 0.12, 0.0)
+	player._standing_cloud_idx = -1
+	for _cf in range(14):
+		await get_tree().physics_frame
+	var chips_after_c0: int = main._quests.chips
+	if not _check(player.is_on_floor() and absf(player.velocity.y) < 0.05 and absf(player.global_position.y - c0_p.y) < 0.25, "Player must stand stably on cloud without pressing Jump (on_floor=%s vy=%.2f y=%.2f)" % [str(player.is_on_floor()), player.velocity.y, player.global_position.y]): return
+	if not _check(sc_node.get_visited_count() == 1 and chips_after_c0 > chips_before_c0, "Landing on Cloud #0 should award bonus chips once (vis=%d before=%d after=%d stand=%d slides=%d)" % [sc_node.get_visited_count(), chips_before_c0, chips_after_c0, player._standing_cloud_idx, player.get_slide_collision_count()]): return
+	# Re-landing on same cloud must not re-award bonus chips
+	player._standing_cloud_idx = -1
+	for _cf2 in range(4):
+		await get_tree().physics_frame
+	if not _check(main._quests.chips == chips_after_c0 and sc_node.get_visited_count() == 1, "Re-landing on visited cloud must not duplicate bonus"): return
+	# Pressing Space on cloud launches several times higher than normal jump
+	Input.parse_input_event(func_make_key(KEY_SPACE, true))
+	Input.flush_buffered_events()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, false))
+	Input.flush_buffered_events()
+	var launch_vy: float = player.velocity.y
+	if not _check(launch_vy >= player.CLOUD_JUMP_VELOCITY - 0.5 and launch_vy > player.JUMP_VELOCITY * 2.5, "Cloud jump velocity must be multiplied (got %.2f vs normal %.2f, on_floor=%s stand=%d)" % [launch_vy, player.JUMP_VELOCITY, str(player.is_on_floor()), player._standing_cloud_idx]): return
+	var peak_cloud_y: float = player.global_position.y
+	for _ja in range(72):
+		await get_tree().physics_frame
+		peak_cloud_y = maxf(peak_cloud_y, player.global_position.y)
+	if not _check(peak_cloud_y - c0_p.y >= 7.0, "Cloud jump peak height too low: %.2f m" % (peak_cloud_y - c0_p.y)): return
+	# Land on a high-tier cloud, save F5, check extra cloud + New Game reset + F9 load
+	var top_ci: int = sc_node.clouds.size() - 1
+	var top_p: Vector3 = sc_node.clouds[top_ci]["pos"]
+	player.velocity = Vector3.ZERO
+	player.global_position = top_p + Vector3(0.0, 0.12, 0.0)
+	player._standing_cloud_idx = -1
+	for _ct in range(10):
+		await get_tree().physics_frame
+	if not _check(sc_node.get_visited_count() == 2 and main._quests.chips > chips_after_c0, "Landing on second high cloud failed to award tier bonus"): return
+	main._input(func_make_key(KEY_F5, true))
+	sc_node.visit_cloud(mini(2, sc_node.clouds.size() - 1))
+	if not _check(sc_node.get_visited_count() == 3, "Expected 3 visited clouds pre-reset"): return
+	main._on_new_game_requested()
+	if not _check(sc_node.get_visited_count() == 0, "New Game must reset visited sky clouds"): return
+	main._input(func_make_key(KEY_F9, true))
+	if not _check(sc_node.get_visited_count() == 2, "F9 Quick Load must restore saved visited sky clouds"): return
+	if sc_save_bak.is_empty():
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+	else:
+		var fwc := FileAccess.open(save_path, FileAccess.WRITE)
+		fwc.store_buffer(sc_save_bak)
+		fwc.close()
+	main._on_new_game_requested()
+	player.set_controls_active(false)
+	player.reset_to_casino_spawn()
+	world.update_zone_visibility(player.global_position)
+	print("[PASS] Sky Parkour Clouds (%d clouds, Ferris top access, super jump, bonus chips, save/reset)" % sc_node.clouds.size())
+
 	# Verify main._process preserves Python 3D biome track & check minigame fixes
 	host.open_game("python3d")
 	var p3_act = host.get_active_game()
@@ -1175,15 +1345,26 @@ func _run_checks() -> void:
 	# 14. New 8 Games (Playability, Multi-Level Counts & Rule Compliance) + Upgraded Classic Games Verification!
 	if not _check(MinigameHost.GAME_SCRIPTS.size() == 42 and world.casino_room.paintings.size() == 42, "Expected 42 games & 42 paintings"): return
 
-	# Connect 4: 15 levels (12 verified puzzles + 3 AI duels), winning drop & undo
+	# Connect 4: 15 levels (12 verified puzzles + 3 AI duels), deferred drop win, pass-through immunity & undo
 	if not _check(host.open_game("connect4"), "Failed to open connect4"): return
 	var c4 = host.get_active_game()
 	if not _check(c4.TOTAL_LEVELS == 15 and c4.PUZZLES.size() == 12, "Connect4 level count mismatch"): return
 	var hc0: int = int(c4.PUZZLES[0]["hint_col"])
 	c4._place_disc(hc0, 1)
-	if not _check(c4._winner == 1 and c4.score > 0, "Connect4 Puzzle #1 winning hint_col did not win"): return
+	if not _check(c4._winner == 0 and not c4._drop_anim.is_empty(), "Connect4 must not declare win before disc finishes dropping"): return
+	for _c4s in range(40):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 1 and c4.score > 0 and c4._drop_anim.is_empty(), "Connect4 Puzzle #1 winning hint_col did not win after landing"): return
 	c4._load_level(13)
+	# Row 2 has 3 red discs at cols 0..2 while col 3 drops past row 2 down to empty row 5 -> must NOT trigger 4-in-row!
+	c4._grid[2][0] = 1; c4._grid[2][1] = 1; c4._grid[2][2] = 1
 	c4._place_disc(3, 1)
+	for _c4p in range(15):
+		c4.step_game(1.0 / 60.0)
+		if not _check(c4._winner == 0, "Connect4 triggered false 4-in-row while falling past row 2"): return
+	for _c4p2 in range(45):
+		c4.step_game(1.0 / 60.0)
+	if not _check(c4._winner == 0 and int(c4._grid[2][3]) == 0 and int(c4._grid[5][3]) == 1, "Connect4 disc landed wrong or triggered false 4-in-row"): return
 	c4._do_undo()
 	if not _check(int(c4._grid[5][3]) == 0, "Connect4 Undo failed to clear disc"): return
 	host.close_game()

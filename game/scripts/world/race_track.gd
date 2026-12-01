@@ -11,6 +11,8 @@ extends Node3D
 const TRACK_WIDTH := 10.6
 const PIT_POS := Vector3(-16.0, 6.2, 72.0)
 const LAPS_TOTAL := 3
+const CAR_LEN_SEP := 4.85
+const CAR_LAT_SEP := 2.16
 
 var frames: Array[Dictionary] = []
 var total_length: float = 0.0
@@ -156,7 +158,7 @@ func _build_track_frames() -> void:
 		for ri: int in range(r_pts.size() - 1):
 			var p: Vector3 = r_pts[ri]
 			var flat_grid := (p.x > -58.0 and p.x < 22.0 and absf(p.z - 72.0) < 6.0)
-			var crest_boost := (p.x > -40.0 and p.x < -4.0 and p.z < -198.0 and p.z > -226.0)
+			var crest_boost := (p.x <= -28.0 and p.x >= -42.0 and p.z < -198.0 and p.z > -226.0)
 			raw_frames.append({"pos": p, "is_loop": false, "loop_u": 0.0, "is_flat": flat_grid, "is_crest": crest_boost})
 		var l_pts: Array = sec["loop"]
 		for li: int in range(maxi(l_pts.size() - 1, 0)):
@@ -414,7 +416,6 @@ func _build_track_geometry_and_collision() -> void:
 	rail_mat.vertex_color_use_as_albedo = true
 	rail_mat.metallic = 0.28
 	rail_mat.roughness = 0.44
-	rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var r_nor := load("res://assets/textures/pbr/marble_01/nor.jpg") as Texture2D
 	if r_nor:
 		rail_mat.normal_enabled = true; rail_mat.normal_texture = r_nor; rail_mat.normal_scale = 0.55
@@ -484,15 +485,15 @@ func _build_track_geometry_and_collision() -> void:
 
 		var ra_in: Vector3 = ra * 0.86
 		var rb_in: Vector3 = rb * 0.86
-		_add_quad_uv(st, pa - ra_in, pa + ra_in, pb + rb_in, pb - rb_in, ua, ub, c_road, Vector2(0.05, v0), Vector2(0.95, v0), Vector2(0.95, v1), Vector2(0.05, v1))
-		_add_quad_uv(st, pa - ra, pa - ra_in, pb - rb_in, pb - rb, ua, ub, c_curb, Vector2(0.0, v0), Vector2(0.04, v0), Vector2(0.04, v1), Vector2(0.0, v1))
-		_add_quad_uv(st, pa + ra_in, pa + ra, pb + rb, pb + rb_in, ua, ub, c_curb, Vector2(0.96, v0), Vector2(1.0, v0), Vector2(1.0, v1), Vector2(0.96, v1))
+		_add_quad_uv(st, pa - ra_in, pa + ra_in, pb + rb_in, pb - rb_in, ua, ub, c_road, Vector2(0.05, v0), Vector2(0.95, v0), Vector2(0.95, v1), Vector2(0.05, v1), true)
+		_add_quad_uv(st, pa - ra, pa - ra_in, pb - rb_in, pb - rb, ua, ub, c_curb, Vector2(0.0, v0), Vector2(0.04, v0), Vector2(0.04, v1), Vector2(0.0, v1), true)
+		_add_quad_uv(st, pa + ra_in, pa + ra, pb + rb, pb + rb_in, ua, ub, c_curb, Vector2(0.96, v0), Vector2(1.0, v0), Vector2(1.0, v1), Vector2(0.96, v1), true)
 
 		var thick_a: Vector3 = -ua * 0.52
 		var thick_b: Vector3 = -ub * 0.52
 		_add_quad_uv(st, pb - rb + thick_b, pb + rb + thick_b, pa + ra + thick_a, pa - ra + thick_a, -ub, -ua, Color(0.16, 0.17, 0.20), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
-		_add_quad_uv(st, pa - ra + thick_a, pa - ra, pb - rb, pb - rb + thick_b, -ra_u, -rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
-		_add_quad_uv(st, pa + ra, pa + ra + thick_a, pb + rb + thick_b, pb + rb, ra_u, rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
+		_add_quad_uv(st, pa - ra + thick_a, pa - ra, pb - rb, pb - rb + thick_b, -ra_u, -rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
+		_add_quad_uv(st, pa + ra, pa + ra + thick_a, pb + rb + thick_b, pb + rb, ra_u, rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
 
 		for s_dir: float in [-1.0, 1.0]:
 			var h_a := rail_h_left[i] if s_dir < 0.0 else rail_h_right[i]
@@ -514,9 +515,10 @@ func _build_track_geometry_and_collision() -> void:
 
 			var wall_c := Color(0.68, 0.72, 0.77) if not bool(a["is_loop"]) else Color(0.24, 0.34, 0.44)
 			var cap_c := Color(0.92, 0.30, 0.18) if (bool(a["is_crest_boost"]) or bool(a["is_boost"])) else (Color(0.20, 0.86, 1.0) if bool(a["is_loop"]) else Color(0.86, 0.88, 0.92))
-			_add_quad_uv(rail_st, a_ib, a_it, b_it, b_ib, -dir_out_a, -dir_out_b, wall_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
-			_add_quad_uv(rail_st, a_it, a_ot, b_ot, b_it, ua, ub, cap_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
-			_add_quad_uv(rail_st, a_ot, a_ob, b_ob, b_ot, dir_out_a, dir_out_b, wall_c.darkened(0.14), Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1))
+			var flip_r := (s_dir > 0.0)
+			_add_quad_uv(rail_st, a_ib, a_it, b_it, b_ib, -dir_out_a, -dir_out_b, wall_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1), flip_r)
+			_add_quad_uv(rail_st, a_it, a_ot, b_ot, b_it, ua, ub, cap_c, Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1), flip_r)
+			_add_quad_uv(rail_st, a_ot, a_ob, b_ob, b_ot, dir_out_a, dir_out_b, wall_c.darkened(0.14), Vector2(0, v0), Vector2(1, v0), Vector2(1, v1), Vector2(0, v1), flip_r)
 
 		if not bool(a["is_loop"]) and i % 6 == 0:
 			var ground_c := _query_terrain_height(pa.x, pa.z)
@@ -631,13 +633,21 @@ func _add_mm(mesh: Mesh, mat: Material, tfs: Array[Transform3D]) -> MultiMeshIns
 	return mmi
 
 
-func _add_quad_uv(st: SurfaceTool, v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3, n0: Vector3, n1: Vector3, col: Color, uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2) -> void:
-	st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
-	st.set_color(col); st.set_normal(n0); st.set_uv(uv1); st.add_vertex(v1)
-	st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
-	st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
-	st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
-	st.set_color(col); st.set_normal(n1); st.set_uv(uv3); st.add_vertex(v3)
+func _add_quad_uv(st: SurfaceTool, v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3, n0: Vector3, n1: Vector3, col: Color, uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2, flip_face: bool = false) -> void:
+	if flip_face:
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv1); st.add_vertex(v1)
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv3); st.add_vertex(v3)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
+	else:
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv1); st.add_vertex(v1)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
+		st.set_color(col); st.set_normal(n0); st.set_uv(uv0); st.add_vertex(v0)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv2); st.add_vertex(v2)
+		st.set_color(col); st.set_normal(n1); st.set_uv(uv3); st.add_vertex(v3)
 
 
 func _build_loop_neon_rings(lamp_positions: Array[Vector3]) -> void:
@@ -1278,6 +1288,7 @@ func _spawn_ai_rivals() -> void:
 			"finish_time": 0.0,
 			"weave_phase": float(i) * 1.57,
 			"lane_pref": -1.0 if (i % 2 == 0) else 1.0,
+			"overtake_side": -1.0 if (i % 2 == 0) else 1.0,
 			"avoid_lat": 0.0
 		})
 
@@ -1298,6 +1309,7 @@ func prepare_race_start() -> void:
 		r["progress_dist"] = -back
 		r["lat"] = lane
 		r["base_lat"] = lane
+		r["overtake_side"] = -1.0 if (i % 2 == 0) else 1.0
 		r["avoid_lat"] = 0.0
 		r["cur_spd"] = 0.0
 		r["lap"] = 1
@@ -1317,14 +1329,33 @@ func set_race_mode(mode: String) -> void:
 
 
 func _sync_rival_transform(r: Dictionary, delta: float) -> void:
-	var sp := sample_at_s(float(r["s"]))
+	var rs := float(r["s"])
+	var sp := sample_at_s(rs)
 	if sp.is_empty():
 		return
-	var pos := (sp["pos"] as Vector3) + (sp["right"] as Vector3) * float(r["lat"])
-	var car: Node3D = r["node"]
+	var r_lat := float(r["lat"])
 	var fwd: Vector3 = sp["fwd"]
 	var right: Vector3 = sp["right"]
 	var up: Vector3 = sp["up"]
+	var pos := (sp["pos"] as Vector3) + right * r_lat
+	var sp_r := sample_at_s(fposmod(rs - 1.45, total_length))
+	var sp_f := sample_at_s(fposmod(rs + 1.45, total_length))
+	if not sp_r.is_empty() and not sp_f.is_empty() and (sp_f["up"] as Vector3).dot(sp_r["up"] as Vector3) > 0.35:
+		var p_r := (sp_r["pos"] as Vector3) + (sp_r["right"] as Vector3) * r_lat
+		var p_f := (sp_f["pos"] as Vector3) + (sp_f["right"] as Vector3) * r_lat
+		var chord := p_f - p_r
+		if chord.length_squared() > 0.1:
+			var fit_fwd := chord.normalized()
+			var fit_right := fit_fwd.cross(up)
+			if fit_right.length_squared() > 0.01:
+				right = fit_right.normalized()
+				fwd = fit_fwd
+				up = right.cross(fwd).normalized()
+		var sag_lift := maxf(0.0, (((p_r + p_f) * 0.5) - pos).dot(up))
+		pos += up * (0.04 + sag_lift)
+	else:
+		pos += up * 0.04
+	var car: Node3D = r["node"]
 	car.global_transform = Transform3D(Basis(right, up, -fwd), pos)
 	if delta > 0.0:
 		var wheels: Array = car.get_meta("wheels", [])
@@ -1428,7 +1459,7 @@ func get_pit_start_s() -> float:
 	return float(f.get("s", 0.0))
 
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if frames.is_empty():
 		return
 	if _race_mode == "countdown":
@@ -1474,7 +1505,8 @@ func _process(delta: float) -> void:
 					target_spd += smoothstep(0.35, 0.85, surge) * 7.5
 				target_spd = clampf(target_spd, 34.0, 68.0)
 
-		# Smooth traffic lane selection & following distance against AI rivals and player car (prevents overlap/jitter!)
+		# Smooth predictive lane selection using left/right clearance + hysteresis (no zero-crossing jitter)
+		var half_w := (float(sp_now["width"]) * 0.5 - 1.25) if not sp_now.is_empty() else 3.4
 		var steer_bias := 0.0
 		var obstacles: Array[Dictionary] = []
 		for j: int in range(snap.size()):
@@ -1483,23 +1515,33 @@ func _process(delta: float) -> void:
 		if player_driving:
 			obstacles.append({"s": player_track_s, "lat": player_lat, "spd": player_speed})
 
+		var closest_threat_ds := 999.0
+		var left_clear := 99.0
+		var right_clear := 99.0
+		var threat_close := false
 		for obs: Dictionary in obstacles:
 			var ds_rel := wrapf(float(obs["s"]) - my_s, -total_length * 0.5, total_length * 0.5)
 			var obs_lat := float(obs["lat"])
 			var dlat := my_lat - obs_lat
-			if ds_rel > -4.5 and ds_rel < 15.0 and absf(dlat) < 2.45:
-				var prox_w := clampf(1.0 - maxf(ds_rel, 0.0) / 15.0, 0.0, 1.0)
-				var pass_side := float(r.get("lane_pref", 1.0))
-				if absf(obs_lat) > 0.45:
-					pass_side = -signf(obs_lat)
-				elif absf(dlat) > 0.35:
-					pass_side = signf(dlat)
-				steer_bias += pass_side * (1.6 + prox_w * 1.8)
-				if ds_rel > 0.2 and ds_rel < 6.8 and absf(dlat) < 1.35:
-					var blk_k := clampf(1.0 - (ds_rel - 3.2) / 3.6, 0.0, 1.0)
-					target_spd = minf(target_spd, lerpf(target_spd, maxf(float(obs["spd"]) * 0.96, 26.0), blk_k))
+			if ds_rel > -4.5 and ds_rel < 18.0:
+				left_clear = minf(left_clear, absf(-half_w * 0.85 - obs_lat))
+				right_clear = minf(right_clear, absf(half_w * 0.85 - obs_lat))
+				if absf(dlat) < 2.65:
+					threat_close = true
+					closest_threat_ds = minf(closest_threat_ds, ds_rel)
+					if ds_rel > 0.2 and ds_rel < 8.5 and absf(dlat) < 1.75:
+						var blk_k := clampf(1.0 - (ds_rel - 4.8) / 3.7, 0.0, 1.0)
+						target_spd = minf(target_spd, lerpf(target_spd, maxf(float(obs["spd"]) * 0.96, 22.0), blk_k))
+		if threat_close:
+			var cur_side := float(r.get("overtake_side", float(r.get("lane_pref", 1.0))))
+			var bias_l := left_clear + (0.45 if cur_side < 0.0 else 0.0)
+			var bias_r := right_clear + (0.45 if cur_side > 0.0 else 0.0)
+			var side := -1.0 if bias_l > bias_r + 0.05 else (1.0 if bias_r > bias_l + 0.05 else cur_side)
+			r["overtake_side"] = side
+			var prox_w := clampf(1.0 - maxf(closest_threat_ds, 0.0) / 18.0, 0.0, 1.0)
+			steer_bias = side * (1.8 + prox_w * 1.9)
 
-		var next_avoid := lerpf(float(r.get("avoid_lat", 0.0)), clampf(steer_bias, -2.5, 2.5), clampf(delta * 2.8, 0.0, 1.0))
+		var next_avoid := lerpf(float(r.get("avoid_lat", 0.0)), clampf(steer_bias, -2.6, 2.6), clampf(delta * 3.2, 0.0, 1.0))
 		r["avoid_lat"] = next_avoid
 
 		var cur_spd := move_toward(float(r["cur_spd"]), target_spd, delta * 34.0)
@@ -1515,12 +1557,118 @@ func _process(delta: float) -> void:
 				r["finished"] = true
 				r["finish_time"] = _race_elapsed
 
-		# Smooth racing line + overtaking offset
 		r["weave_phase"] = float(r["weave_phase"]) + delta * 0.42
-		var target_lat := float(r["base_lat"]) + sin(float(r["weave_phase"])) * 0.65 + next_avoid
-		r["lat"] = lerpf(my_lat, clampf(target_lat, -3.3, 3.3), clampf(delta * 3.2, 0.0, 1.0))
+		var target_lat := float(r["base_lat"]) + sin(float(r["weave_phase"])) * 0.55 + next_avoid
+		r["lat"] = lerpf(my_lat, clampf(target_lat, -half_w, half_w), clampf(delta * 3.4, 0.0, 1.0))
 
+	# Solid car-to-car separation between AI rivals (prevents overlap/ghosting)
+	for _it: int in range(2):
+		for i: int in range(rivals.size()):
+			for j: int in range(i + 1, rivals.size()):
+				var ri: Dictionary = rivals[i]
+				var rj: Dictionary = rivals[j]
+				var ds := wrapf(float(rj["s"]) - float(ri["s"]), -total_length * 0.5, total_length * 0.5)
+				var dlat := float(rj["lat"]) - float(ri["lat"])
+				if absf(ds) >= CAR_LEN_SEP or absf(dlat) >= CAR_LAT_SEP:
+					continue
+				var pen_s := CAR_LEN_SEP - absf(ds)
+				var pen_lat := CAR_LAT_SEP - absf(dlat)
+				if (pen_s / CAR_LEN_SEP) <= (pen_lat / CAR_LAT_SEP):
+					var sgn_s := 1.0 if ds >= 0.0 else -1.0
+					var shift_s := (pen_s * 0.5) * sgn_s
+					ri["s"] = fposmod(float(ri["s"]) - shift_s, total_length)
+					rj["s"] = fposmod(float(rj["s"]) + shift_s, total_length)
+					if _race_mode == "racing":
+						ri["progress_dist"] = float(ri["progress_dist"]) - shift_s
+						rj["progress_dist"] = float(rj["progress_dist"]) + shift_s
+					if sgn_s > 0.0 and float(ri["cur_spd"]) > float(rj["cur_spd"]):
+						ri["cur_spd"] = float(rj["cur_spd"]) * 0.96
+						rj["cur_spd"] = minf(float(rj["cur_spd"]) + 2.5, 68.0)
+					elif sgn_s < 0.0 and float(rj["cur_spd"]) > float(ri["cur_spd"]):
+						rj["cur_spd"] = float(ri["cur_spd"]) * 0.96
+						ri["cur_spd"] = minf(float(ri["cur_spd"]) + 2.5, 68.0)
+				else:
+					var sgn_l := signf(dlat) if absf(dlat) >= 0.05 else (-1.0 if float(ri["lat"]) > 0.0 else 1.0)
+					var push_l := minf(pen_lat * 0.5, 0.16) * sgn_l
+					ri["lat"] = clampf(float(ri["lat"]) - push_l, -3.5, 3.5)
+					rj["lat"] = clampf(float(rj["lat"]) + push_l, -3.5, 3.5)
+
+	for r in rivals:
 		_sync_rival_transform(r, delta)
+
+
+func resolve_player_collisions(p_s: float, p_prog: float, p_lat: float, p_spd: float, half_w: float, cam_right: Vector3, cam_pos: Vector3) -> Dictionary:
+	var s_out := p_s
+	var prog_out := p_prog
+	var lat_out := p_lat
+	var spd_out := p_spd
+	var hit_intensity := 0.0
+	var hit_pan := 0.0
+	for _it: int in range(2):
+		for r: Dictionary in rivals:
+			var r_s := float(r["s"])
+			var r_lat := float(r["lat"])
+			var ds := wrapf(r_s - s_out, -total_length * 0.5, total_length * 0.5)
+			var dlat := lat_out - r_lat
+			if absf(ds) >= CAR_LEN_SEP or absf(dlat) >= CAR_LAT_SEP:
+				continue
+			var pen_s := CAR_LEN_SEP - absf(ds)
+			var pen_lat := CAR_LAT_SEP - absf(dlat)
+			var r_node: Node3D = r["node"]
+			var cur_pan := clampf((r_node.global_position - cam_pos).dot(cam_right) * 0.35, -1.0, 1.0) if is_instance_valid(r_node) else 0.0
+			if (pen_s / CAR_LEN_SEP) <= (pen_lat / CAR_LAT_SEP):
+				# Solid bumper-to-bumper separation along track + momentum exchange
+				var sgn_s := 1.0 if ds >= 0.0 else -1.0
+				var shift_p := pen_s * 0.58 * sgn_s
+				var shift_r := pen_s * 0.42 * sgn_s
+				s_out = fposmod(s_out - shift_p, total_length)
+				prog_out -= shift_p
+				r["s"] = fposmod(r_s + shift_r, total_length)
+				if _race_mode == "racing":
+					r["progress_dist"] = float(r["progress_dist"]) + shift_r
+				var r_spd := float(r["cur_spd"])
+				var rel_impact := absf(spd_out - r_spd)
+				if sgn_s > 0.0 and spd_out > r_spd:
+					spd_out = lerpf(spd_out, r_spd * 0.94, 0.72)
+					r["cur_spd"] = minf(r_spd + minf(rel_impact * 0.28, 6.0), 68.0)
+				elif sgn_s < 0.0 and r_spd > spd_out:
+					spd_out = maxf(spd_out, lerpf(spd_out, r_spd * 0.98, 0.55))
+					r["cur_spd"] = r_spd * 0.94
+				hit_intensity = maxf(hit_intensity, clampf(0.25 + rel_impact * 0.035, 0.25, 1.0))
+				hit_pan = cur_pan
+			else:
+				var sgn_l := signf(dlat) if absf(dlat) >= 0.08 else (-1.0 if r_lat >= 0.0 else 1.0)
+				var push_tot := minf(pen_lat, 0.36)
+				var new_p := clampf(lat_out + push_tot * 0.5 * sgn_l, -half_w, half_w)
+				var used_p := absf(new_p - lat_out)
+				var rem_r := push_tot - used_p
+				lat_out = new_p
+				r["lat"] = clampf(r_lat - rem_r * sgn_l, -half_w, half_w)
+				spd_out *= 0.992
+				hit_intensity = maxf(hit_intensity, clampf(0.20 + pen_lat * 0.25, 0.20, 0.75))
+				hit_pan = cur_pan
+			_sync_rival_transform(r, 0.0)
+	return {"s": s_out, "progress": prog_out, "lat": lat_out, "speed": spd_out, "hit_intensity": hit_intensity, "hit_pan": hit_pan}
+
+
+func get_rivals_audio_info(cam_pos: Vector3, cam_right: Vector3, player_vel: Vector3, max_dist: float = 85.0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for r: Dictionary in rivals:
+		var r_node: Node3D = r.get("node")
+		if not is_instance_valid(r_node):
+			continue
+		var r_pos := r_node.global_position
+		var to_r := r_pos - cam_pos
+		var d := to_r.length()
+		if d > max_dist:
+			continue
+		var gain := clampf(1.0 / (1.0 + pow(d / 16.0, 2.0)) - 0.02, 0.0, 1.0)
+		var pan := clampf(to_r.dot(cam_right) / maxf(d, 2.0), -1.0, 1.0)
+		var r_fwd := -r_node.global_transform.basis.z
+		var r_vel := r_fwd * float(r.get("cur_spd", 0.0))
+		var rel_spd := (r_vel - player_vel).dot(to_r / maxf(d, 0.1))
+		out.append({"gain": gain, "pan": pan, "speed": float(r.get("cur_spd", 0.0)), "rel_speed": rel_spd})
+	return out
 
 
 func get_track_clearance_pos(cand_pos: Vector3, near_idx: int = -1, min_height: float = 0.85) -> Vector3:

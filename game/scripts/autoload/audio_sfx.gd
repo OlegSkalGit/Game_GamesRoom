@@ -13,6 +13,8 @@ var _ambient_player: AudioStreamPlayer
 var _ambient_playback: AudioStreamGeneratorPlayback
 var _music_player: AudioStreamPlayer
 var _music_playback: AudioStreamGeneratorPlayback
+var _race_player: AudioStreamPlayer
+var _race_playback: AudioStreamGeneratorPlayback
 
 var _active_tones: Array[Dictionary] = []
 var _noise_seed: int = 12345
@@ -30,6 +32,21 @@ var _ambient_indoors: float = 1.0
 var _ambient_water: float = 0.0
 var _ambient_roulette: float = 0.0
 var _roulette_tick_t: float = 0.0
+
+var _race_active: bool = false
+var _race_in_car: bool = false
+var _race_speed: float = 0.0
+var _race_throttle: float = 0.0
+var _race_boost: bool = false
+var _race_airborne: bool = false
+var _race_rivals_audio: Array[Dictionary] = []
+var _eng_p1: float = 0.0
+var _eng_p2: float = 0.0
+var _eng_sub: float = 0.0
+var _turbo_p: float = 0.0
+var _eng_lp: float = 0.0
+var _race_wind_lp: float = 0.0
+var _rival_phases: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
 var _music_mode: String = "menu" # "menu", "casino", "forest", "minigame"
 var _music_game_id: String = ""
@@ -51,6 +68,16 @@ func _ready() -> void:
 	_sfx_playback = _make_stream(-3.0, 0.16, true)
 	_ambient_playback = _make_stream(-9.0, 0.25, false)
 	_music_playback = _make_stream(-16.0, 0.25, false, true)
+	var r_gen := AudioStreamGenerator.new()
+	r_gen.mix_rate = SAMPLE_RATE
+	r_gen.buffer_length = 0.12
+	_race_player = AudioStreamPlayer.new()
+	_race_player.stream = r_gen
+	_race_player.volume_db = -7.0
+	_race_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_race_player)
+	_race_player.play()
+	_race_playback = _race_player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
 func _make_stream(vol_db: float, buf_len: float, is_sfx: bool, is_music: bool = false) -> AudioStreamGeneratorPlayback:
@@ -78,6 +105,25 @@ func set_ambient_state(rain: float, wind: float, indoors: float, water_prox: flo
 	_ambient_indoors = clampf(indoors, 0.0, 1.0)
 	_ambient_water = clampf(water_prox, 0.0, 1.0)
 	_ambient_roulette = clampf(roulette_prox, 0.0, 1.0)
+
+
+func set_race_audio_state(active: bool, in_car: bool = false, speed: float = 0.0, throttle: float = 0.0, boosting: bool = false, airborne: bool = false, rivals_info: Array = []) -> void:
+	_race_active = active
+	_race_in_car = in_car
+	_race_speed = speed
+	_race_throttle = clampf(throttle, 0.0, 1.0)
+	_race_boost = boosting
+	_race_airborne = airborne
+	_race_rivals_audio.clear()
+	for item in rivals_info:
+		if item is Dictionary:
+			_race_rivals_audio.append(item)
+
+
+func play_car_bump(intensity: float = 0.6, pan: float = 0.0) -> void:
+	var v := clampf(intensity, 0.2, 1.0)
+	play_tone(125.0, 0.13, "noise", 48.0, 0.28 * v, pan)
+	play_tone(92.0, 0.10, "triangle", 42.0, 0.22 * v, pan, 0.01)
 
 
 func set_music_mode(mode: String, game_id: String = "") -> void:
@@ -178,6 +224,16 @@ func play_slot_spin() -> void:
 func play_boing_launch() -> void:
 	play_tone(180.0, 0.34, "sine", 820.0, 0.24)
 	play_tone(260.0, 0.28, "triangle", 1100.0, 0.16, 0.0, 0.04)
+
+
+func play_cloud_jump() -> void:
+	play_tone(260.0, 0.26, "sine", 780.0, 0.22)
+	play_tone(520.0, 0.20, "triangle", 1140.0, 0.13, 0.0, 0.03)
+
+
+func play_cloud_bonus() -> void:
+	play_tone(587.3, 0.08, "triangle", 659.3, 0.16, 0.0, 0.0)
+	play_tone(880.0, 0.14, "sine", 1174.7, 0.18, 0.0, 0.07)
 
 
 func play_race_lap() -> void:
@@ -447,10 +503,12 @@ func _process(delta: float) -> void:
 		_flush_silence(_sfx_playback)
 		_flush_silence(_ambient_playback)
 		_flush_silence(_music_playback)
+		_flush_silence(_race_playback)
 		return
 	_fill_sfx_buffer()
 	_fill_ambient_buffer(delta)
 	_fill_music_buffer(delta)
+	_fill_race_buffer()
 
 
 func _next_noise() -> float:
@@ -501,6 +559,73 @@ func _fill_sfx_buffer() -> void:
 			mix_l += s * clampf(1.0 - maxf(pan, 0.0), 0.25, 1.0)
 			mix_r += s * clampf(1.0 + minf(pan, 0.0), 0.25, 1.0)
 		_sfx_playback.push_frame(Vector2(clampf(mix_l, -0.85, 0.85), clampf(mix_r, -0.85, 0.85)))
+
+
+func _fill_race_buffer() -> void:
+	if _race_playback == null:
+		return
+	if not _race_active or (get_tree() and get_tree().paused):
+		_flush_silence(_race_playback)
+		return
+	var frames := _race_playback.get_frames_available()
+	if frames <= 0:
+		return
+	var dt := 1.0 / SAMPLE_RATE
+	var norm_spd := clampf(absf(_race_speed) / 66.0, 0.0, 1.0)
+	var gear_cycle := fmod(norm_spd * 5.4, 1.0)
+	var rpm := clampf(0.18 + norm_spd * 0.56 + gear_cycle * 0.20 + _race_throttle * 0.14 + (0.16 if _race_boost else 0.0), 0.16, 1.0)
+	var eng_freq := lerpf(46.0, 188.0, rpm)
+	var turbo_freq := lerpf(420.0, 960.0, rpm)
+	var eng_gain := (0.14 + _race_throttle * 0.09 + norm_spd * 0.12 + (0.10 if _race_boost else 0.0)) if _race_in_car else 0.0
+	var tire_gain := (norm_spd * (0.04 if _race_airborne else 0.12) + (0.11 if _race_boost else 0.0)) if _race_in_car else 0.0
+
+	var riv_count := mini(_race_rivals_audio.size(), _rival_phases.size())
+	var r_freqs := PackedFloat32Array()
+	var r_gains := PackedFloat32Array()
+	var r_pans := PackedFloat32Array()
+	r_freqs.resize(riv_count); r_gains.resize(riv_count); r_pans.resize(riv_count)
+	for ri: int in range(riv_count):
+		var rv: Dictionary = _race_rivals_audio[ri]
+		var rg := clampf(float(rv.get("gain", 0.0)), 0.0, 1.0)
+		r_gains[ri] = rg * 0.34
+		r_pans[ri] = clampf(float(rv.get("pan", 0.0)), -1.0, 1.0)
+		var rs := clampf(absf(float(rv.get("speed", 0.0))) / 66.0, 0.0, 1.0)
+		var r_rpm := clampf(0.20 + rs * 0.65 + fmod(rs * 5.0, 1.0) * 0.15, 0.18, 1.0)
+		var doppler := clampf(1.0 - float(rv.get("rel_speed", 0.0)) * 0.0045, 0.82, 1.20)
+		r_freqs[ri] = lerpf(48.0, 184.0, r_rpm) * doppler * (0.93 + float(ri) * 0.045)
+
+	for _i: int in range(frames):
+		var own_l := 0.0
+		var own_r := 0.0
+		if _race_in_car:
+			_eng_p1 = fmod(_eng_p1 + eng_freq * dt, 1.0)
+			_eng_p2 = fmod(_eng_p2 + eng_freq * 2.0 * dt, 1.0)
+			_eng_sub = fmod(_eng_sub + eng_freq * 0.5 * dt, 1.0)
+			var raw_eng := sin(_eng_sub * TAU) * 0.42 + _sample_wave("saw", _eng_p1) * 0.34 + _sample_wave("triangle", _eng_p2) * 0.24
+			_eng_lp = lerpf(_eng_lp, raw_eng, 0.18 + norm_spd * 0.16)
+			var own_s := _eng_lp * eng_gain
+			if _race_boost:
+				_turbo_p = fmod(_turbo_p + turbo_freq * dt, 1.0)
+				own_s += sin(_turbo_p * TAU) * 0.11
+			var n := _next_noise()
+			_race_wind_lp = lerpf(_race_wind_lp, n, 0.14 if _race_airborne else (0.10 + norm_spd * 0.12))
+			own_s += _race_wind_lp * tire_gain
+			own_l = own_s
+			own_r = own_s
+
+		var riv_l := 0.0
+		var riv_r := 0.0
+		for ri: int in range(riv_count):
+			if r_gains[ri] <= 0.002:
+				continue
+			var rp := fmod(_rival_phases[ri] + r_freqs[ri] * dt, 1.0)
+			_rival_phases[ri] = rp
+			var r_wave := (sin(rp * TAU) * 0.46 + _sample_wave("saw", rp) * 0.32 + sin(fmod(rp * 2.0, 1.0) * TAU) * 0.22) * r_gains[ri]
+			var pan := r_pans[ri]
+			riv_l += r_wave * clampf(1.0 - maxf(pan, 0.0), 0.18, 1.0)
+			riv_r += r_wave * clampf(1.0 + minf(pan, 0.0), 0.18, 1.0)
+
+		_race_playback.push_frame(Vector2(clampf(own_l + riv_l, -0.82, 0.82), clampf(own_r + riv_r, -0.82, 0.82)))
 
 
 func _fill_ambient_buffer(delta: float) -> void:

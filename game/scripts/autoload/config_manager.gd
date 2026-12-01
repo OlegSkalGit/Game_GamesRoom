@@ -499,6 +499,9 @@ func apply_audio() -> void:
 
 
 func apply_display() -> void:
+	var vsync := int(display.get("vsync", 1))
+	var max_fps := int(display.get("max_fps", 0))
+	Engine.max_fps = 0 if vsync != 0 else max_fps
 	if DisplayServer.get_name() == "headless":
 		display_changed.emit()
 		return
@@ -506,8 +509,6 @@ func apply_display() -> void:
 	var h := maxi(480, int(display.get("height", 1080)))
 	var mode := clampi(int(display.get("window_mode", 0)), 0, 1)
 	display["window_mode"] = mode
-	var vsync := int(display.get("vsync", 1))
-	var max_fps := int(display.get("max_fps", 0))
 
 	var screen_idx := DisplayServer.window_get_current_screen()
 	var screen_pos := DisplayServer.screen_get_position(screen_idx)
@@ -532,7 +533,6 @@ func apply_display() -> void:
 		2:
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ADAPTIVE)
 
-	Engine.max_fps = max_fps
 	display_changed.emit()
 
 

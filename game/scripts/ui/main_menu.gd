@@ -736,7 +736,10 @@ func _build_display_panel() -> void:
 	for i in range(ConfigManager.VSYNC_NAMES.size()):
 		var k: String = vsync_keys[i] if i < vsync_keys.size() else "opt_off"
 		_opt_vsync.add_item(ConfigManager.t(k, ConfigManager.VSYNC_NAMES[i]))
-	_opt_vsync.item_selected.connect(func(idx: int): _pending_disp["vsync"] = idx)
+	_opt_vsync.item_selected.connect(func(idx: int):
+		_sync_fps_disabled()
+		_pending_disp["vsync"] = idx
+	)
 	_add_row(ConfigManager.t("disp_vsync"), _opt_vsync)
 
 	_opt_fps = OptionButton.new()
@@ -796,6 +799,11 @@ func _sync_res_disabled() -> void:
 		_opt_res.disabled = (_opt_win_mode.selected == 1)
 
 
+func _sync_fps_disabled() -> void:
+	if _opt_fps and _opt_vsync:
+		_opt_fps.disabled = (_opt_vsync.selected != 0)
+
+
 func _sync_display_controls() -> void:
 	if _opt_res == null:
 		return
@@ -808,6 +816,7 @@ func _sync_display_controls() -> void:
 	_opt_win_mode.selected = clampi(int(d.get("window_mode", 0)), 0, ConfigManager.WINDOW_MODE_NAMES.size() - 1)
 	_sync_res_disabled()
 	_opt_vsync.selected = clampi(int(d.get("vsync", 1)), 0, ConfigManager.VSYNC_NAMES.size() - 1)
+	_sync_fps_disabled()
 	var fps_target := int(d.get("max_fps", 0))
 	for i in range(_opt_fps.item_count):
 		if _opt_fps.get_item_id(i) == fps_target:

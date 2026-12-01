@@ -4,6 +4,7 @@ extends Node3D
 const RaceTrackScript := preload("res://scripts/world/race_track.gd")
 const FerrisWheelScript := preload("res://scripts/world/ferris_wheel.gd")
 const BasementLabyrinthScript := preload("res://scripts/world/basement_labyrinth.gd")
+const SkyCloudsScript := preload("res://scripts/world/sky_clouds.gd")
 
 const WATER_LEVEL := 1.6
 const TERRAIN_HALF := 256.0
@@ -18,6 +19,7 @@ var casino_room: CasinoRoom
 var labyrinth
 var race_track
 var ferris_wheel
+var sky_clouds
 var _reflection_probe: ReflectionProbe
 
 var _noise_hills: FastNoiseLite
@@ -89,6 +91,11 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	ferris_wheel.position = Vector3(FERRIS_POS.x, sample_height(FERRIS_POS.x, FERRIS_POS.y), FERRIS_POS.y)
 	ferris_wheel.rotation.y = 0.58
 	add_child(ferris_wheel)
+
+	sky_clouds = SkyCloudsScript.new()
+	sky_clouds.name = "SkyClouds"
+	add_child(sky_clouds)
+	sky_clouds.setup(ferris_wheel.position, ferris_wheel.rotation.y)
 
 	casino_room = CasinoRoom.new()
 	casino_room.name = "CasinoRoom"
@@ -209,9 +216,13 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 	if is_instance_valid(race_track):
 		race_track.visible = ext_vis
 		race_track.set_process(ext_vis)
+		race_track.set_physics_process(ext_vis)
 	if is_instance_valid(ferris_wheel):
 		ferris_wheel.visible = ext_vis
 		ferris_wheel.set_process(ext_vis)
+	if is_instance_valid(sky_clouds):
+		sky_clouds.visible = ext_vis
+		sky_clouds.set_process(ext_vis)
 	if is_instance_valid(wildlife):
 		wildlife.visible = ext_vis
 		wildlife.set_process(ext_vis)
@@ -752,11 +763,11 @@ func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: 
 	if race_track == null or race_track.frames.is_empty():
 		return
 	var n: int = race_track.frames.size()
-	for idx: int in range(0, n, 2):
+	for idx: int in range(n):
 		var f: Dictionary = race_track.frames[idx]
 		if bool(f.get("is_loop", false)):
 			var lu := float(f.get("loop_u", 0.0))
-			if lu > 0.12 and lu < 0.88:
+			if lu > 0.18 and lu < 0.82:
 				continue
 		var fp: Vector3 = f["pos"]
 		var r_vec: Vector3 = f["right"]

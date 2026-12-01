@@ -39,7 +39,9 @@ var _lap: int = 1
 var _airborne: bool = false
 var _air_vel: Vector3 = Vector3.ZERO
 var _air_t: float = 0.0
+var _air_prev_rel_h: float = 0.0
 var _crest_cooldown: float = 0.0
+var _bump_sfx_cd: float = 0.0
 var _hood_cam: bool = false
 var _cam_pos_smooth: Vector3 = Vector3.ZERO
 var _cam_up_smooth: Vector3 = Vector3.UP
@@ -83,7 +85,9 @@ func start_race() -> void:
 	_lap = 1
 	_airborne = false
 	_air_t = 0.0
+	_air_prev_rel_h = 0.0
 	_crest_cooldown = 0.0
+	_bump_sfx_cd = 0.0
 	_race_time = 0.0
 	_finished_rank = 0
 
@@ -117,6 +121,7 @@ func stop_race() -> void:
 	_active = false
 	visible = false
 	_cam.current = false
+	AudioSfx.set_race_audio_state(false)
 	race_banner_updated.emit("", Color.WHITE, false)
 	if _track:
 		_track.set_player_driving(false)
@@ -175,6 +180,8 @@ func _physics_process(delta: float) -> void:
 
 	if _crest_cooldown > 0.0:
 		_crest_cooldown = maxf(0.0, _crest_cooldown - delta)
+	if _bump_sfx_cd > 0.0:
+		_bump_sfx_cd = maxf(0.0, _bump_sfx_cd - delta)
 
 	if _banner_hold_t > 0.0:
 		_banner_hold_t -= delta
@@ -213,7 +220,7 @@ func _physics_process(delta: float) -> void:
 			(_wheel_pivots[i] as Node3D).rotation.y = _steer_input * 0.42
 		if _body_pivot and raw_accel > 0.0:
 			_body_pivot.rotation.x = sin(Time.get_ticks_msec() * 0.05) * 0.006
-		_update_camera_and_hud(false, false, delta)
+		_update_camera_and_hud(false, false, delta, maxf(raw_accel, 0.0))
 		return
 
 	if _phase == Phase.RACING:
@@ -290,38 +297,37 @@ func _physics_process(delta: float) -> void:
 
 		var half_w := float(sp["width"]) * 0.5 - 1.25
 		_lat += lat_move
-		# Smooth hysteresis car-to-car bumper push against AI rivals (zero zero-crossing jitter)
-		var lat_nudge := 0.0
-		var contact_hit := false
-		for r in _track.rivals:
-			var ds_r := absf(wrapf(float(r["s"]) - _track_s, -t_len * 0.5, t_len * 0.5))
-			if ds_r < 3.9:
-				var r_lat := float(r["lat"])
-				var dlat := _lat - r_lat
-				if absf(dlat) < 2.15:
-					contact_hit = true
-					var push_dir := signf(dlat) if absf(dlat) >= 0.25 else (-1.0 if r_lat >= 0.0 else 1.0)
-					var pen := (2.15 - absf(dlat)) / 2.15
-					lat_nudge += push_dir * (1.5 + pen * 3.2) * delta
-		if contact_hit:
-			_lat += clampf(lat_nudge, -4.2 * delta, 4.2 * delta)
-			_speed *= (1.0 - delta * 0.45)
-
 		if absf(_lat) > half_w:
+			if _bump_sfx_cd <= 0.0 and absf(_speed) > 14.0 and absf(_lat) > half_w + 0.05:
+				AudioSfx.play_car_bump(clampf(absf(_speed) / 55.0, 0.25, 0.7), signf(_lat) * 0.65)
+				_bump_sfx_cd = 0.28
 			_lat = signf(_lat) * half_w
 			_rel_yaw = move_toward(_rel_yaw, 0.0, delta * 8.0)
 			_speed *= (1.0 - delta * 0.35)
+
+		var col_res: Dictionary = _track.resolve_player_collisions(_track_s, _progress_dist, _lat, _speed, half_w, global_transform.basis.x, _cam.global_position)
+		_track_s = float(col_res["s"])
+		_progress_dist = float(col_res["progress"])
+		_lat = float(col_res["lat"])
+		_speed = float(col_res["speed"])
+		_track.player_progress_dist = _progress_dist
+		var hit_int := float(col_res["hit_intensity"])
+		if hit_int > 0.05 and _bump_sfx_cd <= 0.0:
+			AudioSfx.play_car_bump(hit_int, float(col_res["hit_pan"]))
+			_bump_sfx_cd = 0.22
 
 		_track.player_track_s = _track_s
 		_track.player_lat = _lat
 		_track.player_speed = _speed
 
 		var sp_next: Dictionary = _track.sample_at_s(_track_s)
-		# Tabletop crest jump only launches fast cars (slow cars ride cleanly over the solid deck!)
+		# Tabletop crest jump only launches fast cars at peak (slow cars ride cleanly over the solid deck!)
 		if bool(sp_next.get("is_crest_boost", false)) and _speed >= 36.0 and _crest_cooldown <= 0.0:
 			_airborne = true
 			_air_t = 0.0
+			_air_prev_rel_h = 0.25
 			_crest_cooldown = 2.4
+			global_position += up * 0.16
 			_air_vel = (fwd * _speed) + up * maxf(_speed * 0.16, 4.8)
 			AudioSfx.play_jump()
 		else:
@@ -364,17 +370,26 @@ func _physics_process(delta: float) -> void:
 		var f_pos: Vector3 = f_near["pos"]
 		var f_up: Vector3 = f_near["up"]
 		var f_right: Vector3 = f_near["right"]
+		var f_fwd: Vector3 = f_near["fwd"]
 		var rel_h: float = (global_position - f_pos).dot(f_up)
 		var lat_off: float = (global_position - f_pos).dot(f_right)
-		if rel_h <= 0.42 and rel_h >= -0.95 and absf(lat_off) <= float(f_near["width"]) * 0.55 and _air_t > 0.25:
+		var air_half_w := float(f_near["width"]) * 0.5 - 1.15
+		if rel_h < 1.35 and absf(lat_off) > air_half_w and absf(lat_off) <= float(f_near["width"]) * 0.72:
+			var excess := lat_off - signf(lat_off) * air_half_w
+			global_position -= f_right * excess
+			lat_off = signf(lat_off) * air_half_w
+		var crossed_deck := (_air_prev_rel_h >= -0.25 and rel_h <= 0.45)
+		var fell_inside_deck := (_air_t > 0.16 and rel_h <= 0.45 and rel_h >= -4.8)
+		if (crossed_deck or fell_inside_deck) and absf(lat_off) <= float(f_near["width"]) * 0.60 and _air_t > 0.14:
 			_airborne = false
-			_lat = clampf(lat_off, -float(f_near["width"]) * 0.42, float(f_near["width"]) * 0.42)
+			_lat = clampf(lat_off, -air_half_w, air_half_w)
 			_speed = clampf(_air_vel.length(), 20.0, 66.0)
 			_rel_yaw = 0.0
-			global_position = f_pos + f_right * _lat + f_up * 0.06
+			global_transform = Transform3D(Basis(f_right, f_up, -f_fwd), f_pos + f_right * _lat + f_up * 0.06)
 			AudioSfx.play_player_land(false)
 		elif _air_t > 2.4 or global_position.y < -2.0:
 			reset_to_track()
+		_air_prev_rel_h = rel_h
 
 	# Spin wheels cleanly on +X axle, turn front wheels visibly, apply suspension body roll & pitch
 	for w: Node3D in _wheels:
@@ -388,10 +403,10 @@ func _physics_process(delta: float) -> void:
 		_body_pivot.rotation.z = lerpf(_body_pivot.rotation.z, target_roll, clampf(delta * 9.0, 0.0, 1.0))
 		_body_pivot.rotation.x = lerpf(_body_pivot.rotation.x, target_pitch, clampf(delta * 8.0, 0.0, 1.0))
 
-	_update_camera_and_hud(boosting, true, delta)
+	_update_camera_and_hud(boosting, true, delta, maxf(raw_accel, 0.0))
 
 
-func _update_camera_and_hud(boosting: bool, allow_speed_fov: bool, delta: float) -> void:
+func _update_camera_and_hud(boosting: bool, allow_speed_fov: bool, delta: float, throttle: float = 0.0) -> void:
 	if _cam_look_idle_t > 0.0:
 		_cam_look_idle_t = maxf(0.0, _cam_look_idle_t - delta)
 	elif absf(_speed) > 6.0:
@@ -447,6 +462,10 @@ func _update_camera_and_hud(boosting: bool, allow_speed_fov: bool, delta: float)
 	var rank := _finished_rank if _phase == Phase.FINISHED else _compute_rank()
 	var kmh := int(round(absf(_speed) * 3.6))
 	hud_updated.emit(ConfigManager.t("race_hud") % [kmh, rank, _track.rivals.size() + 1, _lap, LAPS_TOTAL, _format_time(_race_time), int(round(_nitro))])
+	if _track:
+		var p_vel := (-global_transform.basis.z * _speed) if not _airborne else _air_vel
+		var riv_aud: Array[Dictionary] = _track.get_rivals_audio_info(_cam.global_position, _cam.global_transform.basis.x, p_vel)
+		AudioSfx.set_race_audio_state(true, true, _speed, throttle, boosting, _airborne, riv_aud)
 
 
 func _compute_rank() -> int:

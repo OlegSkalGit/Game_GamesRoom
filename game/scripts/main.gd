@@ -120,6 +120,14 @@ func _ready() -> void:
 					_show_toast(ConfigManager.t("toast_lab_mark"))
 	)
 	_player.world_boundary_triggered.connect(func(): _show_toast(ConfigManager.t("toast_world_boundary")))
+	_player.cloud_landed.connect(func(cloud_idx: int):
+		if _world and _world.sky_clouds:
+			_world.sky_clouds.visit_cloud(cloud_idx)
+	)
+	_player.cloud_jumped.connect(func(cloud_idx: int):
+		if _world and _world.sky_clouds:
+			_world.sky_clouds.trigger_jump_puff(cloud_idx)
+	)
 
 	_quests = QuestMgrScript.new()
 	_quests.state_changed.connect(_refresh_quest_ui)
@@ -156,6 +164,13 @@ func _ready() -> void:
 		_world.labyrinth.player_caught.connect(func():
 			_flash_horror_overlay(Color(0.88, 0.04, 0.06, 0.85))
 			_show_toast(ConfigManager.t("toast_lab_caught"))
+		)
+	if _world and _world.sky_clouds:
+		_world.sky_clouds.cloud_bonus_awarded.connect(func(_cloud_idx: int, bonus: int, vis_cnt: int, tot_cnt: int):
+			if _quests:
+				_quests.add_chips(bonus)
+			AudioSfx.play_cloud_bonus()
+			_show_toast(ConfigManager.t("toast_cloud_bonus") % [vis_cnt, tot_cnt, bonus])
 		)
 
 	_roulette_ui = RouletteOverlayScript.new()
@@ -660,6 +675,13 @@ func _process(delta: float) -> void:
 		var water_prox := 0.0 if deep_underground else clampf(1.0 - maxf(lake_dist, 0.0) / 36.0, 0.0, 1.0)
 		var roulette_prox := 0.0 if deep_underground else (clampf(1.0 - Vector2(p.x, p.z - 0.2).length() / 6.5, 0.0, 1.0) * indoors)
 		AudioSfx.set_ambient_state(_world.weather.get_rain_amount(), _world.weather.get_wind_strength(), indoors, water_prox, roulette_prox)
+		if not _is_driving:
+			if not deep_underground and indoors < 0.5 and not (_minigame_host and _minigame_host.is_active()) and not (_menu and _menu.visible) and is_instance_valid(_world.race_track) and _player and _player.get_camera():
+				var p_cam := _player.get_camera()
+				var ext_riv: Array[Dictionary] = _world.race_track.get_rivals_audio_info(p_cam.global_position, p_cam.global_transform.basis.x, _player.velocity, 75.0)
+				AudioSfx.set_race_audio_state(not ext_riv.is_empty(), false, 0.0, 0.0, false, false, ext_riv)
+			else:
+				AudioSfx.set_race_audio_state(false)
 
 		if _minigame_host and _minigame_host.is_active():
 			var music_id := _active_painting_id
@@ -836,6 +858,8 @@ func quick_save() -> bool:
 		world_st["ferris_angle"] = _world.ferris_wheel.get_save_angle()
 	if _world and _world.casino_room:
 		world_st["disco_mode"] = _world.casino_room.is_disco_enabled()
+	if _world and _world.sky_clouds:
+		world_st["sky_clouds"] = _world.sky_clouds.get_save_state()
 	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
 	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
@@ -874,6 +898,8 @@ func quick_load() -> bool:
 			_world.ferris_wheel.set_save_angle(float(world_st["ferris_angle"]))
 		if _world.casino_room and world_st.has("disco_mode"):
 			_world.casino_room.set_disco_enabled(bool(world_st["disco_mode"]))
+		if _world.sky_clouds:
+			_world.sky_clouds.apply_save_state(world_st.get("sky_clouds", {}) as Dictionary)
 		if _world.weather:
 			_world.weather.apply_save_state(world_st)
 	var lab_st: Dictionary = st.get("labyrinth", {}) as Dictionary
@@ -950,6 +976,8 @@ func _on_new_game_requested() -> void:
 		_world.casino_room.set_disco_enabled(false)
 	if _world and _world.labyrinth and _world.labyrinth.has_method("reset_state"):
 		_world.labyrinth.reset_state()
+	if _world and _world.sky_clouds:
+		_world.sky_clouds.reset_state()
 	_menu.close_menu()
 	_menu.set_game_started(true)
 	_set_world_paused(false)

@@ -144,15 +144,29 @@ func _do_undo() -> void:
 
 
 func _place_disc(col: int, player: int) -> bool:
+	if not _drop_anim.is_empty():
+		return false
 	var r := _drop_row(col)
 	if r < 0:
 		return false
 	if player == 1:
 		_push_undo()
 		_moves_used += 1
-	_grid[r][col] = player
 	_drop_anim = {"r": r, "c": col, "y": BOARD_POS.y - CELL * 0.5, "target_y": BOARD_POS.y + (float(r) + 0.5) * CELL, "p": player}
 	_hint_col = -1
+	_player_turn = false
+	queue_redraw()
+	return true
+
+
+func _finish_drop() -> void:
+	if _drop_anim.is_empty():
+		return
+	var r := int(_drop_anim["r"])
+	var col := int(_drop_anim["c"])
+	var player := int(_drop_anim["p"])
+	_drop_anim.clear()
+	_grid[r][col] = player
 	AudioSfx.play_brick_bump()
 
 	var res := _check_winner_grid(_grid)
@@ -177,10 +191,10 @@ func _place_disc(col: int, player: int) -> bool:
 		if _lvl <= PUZZLES.size() and _moves_used >= int(PUZZLES[_lvl - 1]["max_moves"]):
 			# Still let AI play its forced move if puzzle limit was > 1, otherwise player failed to solve in max_moves
 			_player_turn = false
-			_ai_timer = 0.25
+			_ai_timer = 0.20
 		else:
 			_player_turn = false
-			_ai_timer = 0.28
+			_ai_timer = 0.22
 			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
 	else:
 		_player_turn = true
@@ -192,7 +206,11 @@ func _place_disc(col: int, player: int) -> bool:
 		else:
 			status_changed.emit(ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used)
 	queue_redraw()
-	return true
+
+
+func export_state() -> Dictionary:
+	_finish_drop()
+	return super.export_state()
 
 
 func _score_window(w: Array) -> int:
@@ -298,7 +316,7 @@ func _choose_ai_col() -> int:
 
 
 func _trigger_hint() -> void:
-	if _winner != 0 or not _player_turn:
+	if _winner != 0 or not _player_turn or not _drop_anim.is_empty():
 		return
 	if _lvl <= PUZZLES.size() and _moves_used == 0:
 		_hint_col = int(PUZZLES[_lvl - 1]["hint_col"])
@@ -333,7 +351,7 @@ func on_mouse_click(pos: Vector2) -> void:
 	if BTN_HINT.has_point(pos):
 		_trigger_hint()
 		return
-	if game_over or _winner != 0 or not _player_turn:
+	if game_over or _winner != 0 or not _player_turn or not _drop_anim.is_empty():
 		return
 	var brect := Rect2(BOARD_POS, Vector2(float(COLS) * CELL, float(ROWS) * CELL))
 	if brect.has_point(pos) or (pos.x >= BOARD_POS.x and pos.x <= brect.end.x and pos.y >= 10.0 and pos.y <= brect.end.y):
@@ -357,7 +375,7 @@ func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_H:
 		_trigger_hint()
 		return
-	if game_over or _winner != 0 or not _player_turn:
+	if game_over or _winner != 0 or not _player_turn or not _drop_anim.is_empty():
 		return
 	if is_left_key(phys_key):
 		_hover_col = clampi(_hover_col - 1, 0, COLS - 1)
@@ -372,11 +390,13 @@ func on_key_pressed(phys_key: int) -> void:
 func step_game(delta: float) -> void:
 	if not _drop_anim.is_empty():
 		var ty := float(_drop_anim["target_y"])
-		var ny := move_toward(float(_drop_anim["y"]), ty, 780.0 * delta)
+		var ny := move_toward(float(_drop_anim["y"]), ty, 920.0 * delta)
 		_drop_anim["y"] = ny
 		if absf(ny - ty) < 1.0:
-			_drop_anim.clear()
-		queue_redraw()
+			_finish_drop()
+		else:
+			queue_redraw()
+		return
 	if _winner == 0 and not game_over and not _player_turn:
 		_ai_timer -= delta
 		if _ai_timer <= 0.0:

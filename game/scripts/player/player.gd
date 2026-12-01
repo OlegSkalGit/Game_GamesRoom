@@ -7,10 +7,13 @@ signal interact_prop_requested(prop_id: String)
 signal target_prop_changed(prop_id: String, title: String)
 signal mark_wall_requested
 signal world_boundary_triggered
+signal cloud_landed(cloud_idx: int)
+signal cloud_jumped(cloud_idx: int)
 
 const WALK_SPEED := 5.6
 const SPRINT_SPEED := 9.2
 const JUMP_VELOCITY := 5.4
+const CLOUD_JUMP_VELOCITY := 15.8
 const GRAVITY := 15.0
 const EYE_HEIGHT := 1.68
 
@@ -33,6 +36,7 @@ var _boundary_yaw_delta: float = PI
 var _boundary_push_dir: Vector3 = Vector3.ZERO
 var _boundary_cd: float = 0.0
 var _speed_boost_t: float = 0.0
+var _standing_cloud_idx: int = -1
 
 var _camera: Camera3D
 var _ray: RayCast3D
@@ -254,6 +258,26 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var on_floor := is_on_floor()
+	var cloud_idx := -1
+	if on_floor:
+		for ci: int in range(get_slide_collision_count()):
+			var sc := get_slide_collision(ci)
+			if sc.get_normal().y > 0.5:
+				var col := sc.get_collider()
+				if col is Object and (col as Object).has_meta("sky_cloud_idx"):
+					cloud_idx = int((col as Object).get_meta("sky_cloud_idx"))
+					break
+		if cloud_idx < 0:
+			var floor_hit := move_and_collide(Vector3(0.0, -0.14, 0.0), true)
+			if floor_hit != null and floor_hit.get_normal().y > 0.5:
+				var fcol := floor_hit.get_collider()
+				if fcol is Object and (fcol as Object).has_meta("sky_cloud_idx"):
+					cloud_idx = int((fcol as Object).get_meta("sky_cloud_idx"))
+	if cloud_idx != _standing_cloud_idx:
+		_standing_cloud_idx = cloud_idx
+		if cloud_idx >= 0:
+			cloud_landed.emit(cloud_idx)
+
 	var outside_casino := absf(global_position.x) > 22.5 or absf(global_position.z) > 12.5
 	var in_water_zone := outside_casino and not in_underground_shaft and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
 	var sub_depth := (WorldBuilder.WATER_LEVEL - global_position.y) if in_water_zone else 0.0
@@ -262,7 +286,10 @@ func _physics_process(delta: float) -> void:
 	if in_water_zone and not _was_in_water and (sub_depth > 0.28 or velocity.y < -2.2):
 		AudioSfx.play_player_land(true)
 	elif on_floor and not _was_on_floor and not in_deep_water:
-		AudioSfx.play_player_land(in_water_zone)
+		if cloud_idx >= 0:
+			AudioSfx.play_step("carpet")
+		else:
+			AudioSfx.play_player_land(in_water_zone)
 	_was_on_floor = on_floor
 	_was_in_water = in_water_zone
 
@@ -280,8 +307,14 @@ func _physics_process(delta: float) -> void:
 		if not on_floor:
 			velocity.y -= GRAVITY * delta
 		elif Input.is_physical_key_pressed(KEY_SPACE):
-			velocity.y = JUMP_VELOCITY
-			AudioSfx.play_player_jump()
+			if cloud_idx >= 0:
+				velocity.y = CLOUD_JUMP_VELOCITY
+				AudioSfx.play_cloud_jump()
+				cloud_jumped.emit(cloud_idx)
+				_standing_cloud_idx = -1
+			else:
+				velocity.y = JUMP_VELOCITY
+				AudioSfx.play_player_jump()
 
 	var move_2d := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
@@ -346,7 +379,7 @@ func _physics_process(delta: float) -> void:
 		_step_timer -= delta * (horiz_speed / WALK_SPEED)
 		if _step_timer <= 0.0:
 			_step_timer = 0.48 if in_deep_water else (0.36 if in_water_zone else 0.42)
-			var surf := "water" if in_water_zone else ("carpet" if on_carpet else ("stone" if on_stone else "grass"))
+			var surf := "water" if in_water_zone else ("carpet" if (on_carpet or cloud_idx >= 0) else ("stone" if on_stone else "grass"))
 			AudioSfx.play_step(surf)
 		if not in_water_zone and not on_carpet and not on_stone and horiz_speed > 2.2:
 			_rustle_timer -= delta
