@@ -199,6 +199,7 @@ func _ready() -> void:
 	_menu.visibility_changed.connect(_on_menu_visibility_changed)
 	_menu.new_game_requested.connect(_on_new_game_requested)
 	_menu.resume_requested.connect(_on_resume_requested)
+	_menu.save_game_requested.connect(quick_save)
 	_menu.load_game_requested.connect(quick_load)
 	_menu.weather_changed.connect(_on_weather_changed)
 	_menu.time_settings_changed.connect(_on_time_settings_changed)
@@ -872,6 +873,8 @@ func quick_save() -> bool:
 	if ConfigManager.save_game_state(payload) == OK:
 		AudioSfx.play_ui_click()
 		_show_toast(ConfigManager.t("toast_saved"))
+		if _menu and _menu.visible and _menu._active_tab == "game":
+			_menu._open_subtab("game")
 		return true
 	return false
 

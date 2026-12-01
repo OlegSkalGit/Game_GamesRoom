@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal new_game_requested
 signal resume_requested
+signal save_game_requested
 signal load_game_requested
 signal weather_changed(mode: int)
 signal time_settings_changed
@@ -20,6 +21,7 @@ var _sub_title: Label
 var _btn_game: Button
 var _btn_play: Button
 var _btn_resume: Button
+var _btn_save: Button
 var _btn_load: Button
 var _btn_settings: Button
 var _btn_tab_display: Button
@@ -384,7 +386,7 @@ func _toggle_settings_panel() -> void:
 
 
 func _clear_tab_widget_refs() -> void:
-	_btn_play = null; _btn_resume = null; _btn_load = null
+	_btn_play = null; _btn_resume = null; _btn_save = null; _btn_load = null
 	_opt_res = null; _opt_win_mode = null; _opt_vsync = null; _opt_fps = null; _opt_lang = null; _chk_show_fps = null
 	_sld_scale = null; _sld_aa = null; _sld_shadows = null; _sld_dist = null; _sld_lod_detail = null
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
@@ -438,6 +440,15 @@ func _build_game_panel() -> void:
 			resume_requested.emit()
 		)
 		_sub_vbox.add_child(_btn_resume)
+
+		_btn_save = Button.new()
+		_btn_save.text = ConfigManager.t("menu_save_f5")
+		_style_button(_btn_save, false, false)
+		_btn_save.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			save_game_requested.emit()
+		)
+		_sub_vbox.add_child(_btn_save)
 
 		if has_save:
 			_btn_load = Button.new()

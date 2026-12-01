@@ -842,7 +842,12 @@ func _run_checks() -> void:
 
 	main._menu.set_game_started(true)
 	main._menu.open_menu()
-	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and not ("_btn_save" in main._menu) and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
+	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
+	main._menu._btn_save.pressed.emit()
+	if not _check(ConfigManager.has_save() and main._menu._btn_load != null, "Menu Save Game (F5) button failed to save or reveal Load button"): return
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	main._menu._open_subtab("game")
 	main._menu._open_subtab("controls")
 	if not _check(main._menu._btn_tab_controls != null and main._menu._sub_vbox.get_child_count() >= 20, "Controls settings tab missing full control descriptions"): return
 	main._menu.close_menu()
@@ -917,7 +922,7 @@ func _run_checks() -> void:
 	if not _check(main._menu._btn_load != null, "Game panel must offer Load button when save exists"): return
 	main._menu.set_game_started(false)
 	main._menu._open_subtab("game")
-	if not _check(main._menu._btn_play != null and main._menu._btn_load != null, "Pre-game Game panel must offer Load alongside New Game when save exists"): return
+	if not _check(main._menu._btn_play != null and main._menu._btn_save == null and main._menu._btn_load != null, "Pre-game Game panel must offer Load alongside New Game without Save when save exists"): return
 	main._menu.close_menu()
 	main._menu.set_game_started(true)
 
