@@ -58,34 +58,88 @@ func _setup_level(lvl: int) -> void:
 	_reverse_t = 0.0
 	_combo = 0
 	var way: Array[Vector2] = []
-	var lv_idx := (lvl - 1) % 3
-	if lv_idx == 0:
-		# Classic Inward Temple Spiral around central Frog
-		_frog_pos = Vector2(326.0, 206.0)
-		for i in range(68):
-			var u := float(i) / 67.0
-			var ang := -0.45 + u * TAU * 2.15
-			var rx := lerpf(288.0, 74.0, u)
-			var ry := lerpf(174.0, 52.0, u)
-			way.append(Vector2(320.0 + cos(ang) * rx, 200.0 + sin(ang) * ry))
-	elif lv_idx == 1:
-		# Sweeping S-Serpentine Altar
-		_frog_pos = Vector2(320.0, 212.0)
-		way = [
-			Vector2(28, 42), Vector2(180, 34), Vector2(440, 34), Vector2(588, 72), Vector2(598, 160),
-			Vector2(510, 212), Vector2(150, 128), Vector2(56, 175), Vector2(58, 290),
-			Vector2(170, 354), Vector2(490, 354), Vector2(582, 295), Vector2(510, 248), Vector2(418, 248)
-		]
-	else:
-		# Twin Dragon Arena
-		_frog_pos = Vector2(320.0, 202.0)
-		for i in range(60):
-			var u := float(i) / 59.0
-			var ang := -PI * 0.9 + u * TAU * 1.85
-			var mod_r := 1.0 + 0.16 * sin(ang * 3.0)
-			var rx := lerpf(278.0, 82.0, u) * mod_r
-			var ry := lerpf(168.0, 58.0, u) * mod_r
-			way.append(Vector2(320.0 + cos(ang) * rx, 200.0 + sin(ang) * ry))
+	var lv_idx := (lvl - 1) % 12
+	match lv_idx:
+		0: # Classic Inward Temple Spiral
+			_frog_pos = Vector2(326.0, 206.0)
+			for i in range(68):
+				var u := float(i) / 67.0
+				var ang := -0.45 + u * TAU * 2.15
+				way.append(Vector2(320.0 + cos(ang) * lerpf(288.0, 74.0, u), 200.0 + sin(ang) * lerpf(174.0, 52.0, u)))
+		1: # Sweeping S-Serpentine Altar
+			_frog_pos = Vector2(320.0, 212.0)
+			way = [
+				Vector2(28, 42), Vector2(180, 34), Vector2(440, 34), Vector2(588, 72), Vector2(598, 160),
+				Vector2(510, 212), Vector2(150, 128), Vector2(56, 175), Vector2(58, 290),
+				Vector2(170, 354), Vector2(490, 354), Vector2(582, 295), Vector2(510, 248), Vector2(418, 248)
+			]
+		2: # Twin Dragon Arena
+			_frog_pos = Vector2(320.0, 202.0)
+			for i in range(60):
+				var u := float(i) / 59.0
+				var ang := -PI * 0.9 + u * TAU * 1.85
+				var mod_r := 1.0 + 0.16 * sin(ang * 3.0)
+				way.append(Vector2(320.0 + cos(ang) * lerpf(278.0, 82.0, u) * mod_r, 200.0 + sin(ang) * lerpf(168.0, 58.0, u) * mod_r))
+		3: # Emerald Diamond Loop
+			_frog_pos = Vector2(320.0, 200.0)
+			way = [
+				Vector2(44, 200), Vector2(140, 62), Vector2(320, 36), Vector2(516, 62), Vector2(596, 200),
+				Vector2(516, 338), Vector2(320, 364), Vector2(140, 338), Vector2(96, 200),
+				Vector2(190, 96), Vector2(450, 96), Vector2(534, 200), Vector2(450, 304), Vector2(215, 304)
+			]
+		4: # Canyon Switchback
+			_frog_pos = Vector2(520.0, 200.0)
+			way = [
+				Vector2(36, 38), Vector2(586, 38), Vector2(586, 104), Vector2(64, 104), Vector2(64, 172),
+				Vector2(420, 172), Vector2(420, 240), Vector2(64, 240), Vector2(64, 358),
+				Vector2(578, 358), Vector2(578, 292), Vector2(260, 292)
+			]
+		5: # Clover Four-Petal Orbit
+			_frog_pos = Vector2(320.0, 200.0)
+			for i in range(64):
+				var u := float(i) / 63.0
+				var ang := u * TAU * 1.9
+				var rad_m := 1.0 + 0.20 * cos(ang * 4.0)
+				way.append(Vector2(320.0 + cos(ang) * lerpf(250.0, 86.0, u) * rad_m, 200.0 + sin(ang) * lerpf(154.0, 60.0, u) * rad_m))
+		6: # Horseshoe Canyon
+			_frog_pos = Vector2(320.0, 224.0)
+			way = [
+				Vector2(40, 356), Vector2(40, 150), Vector2(140, 44), Vector2(500, 44), Vector2(600, 150),
+				Vector2(600, 356), Vector2(510, 356), Vector2(510, 165), Vector2(430, 106),
+				Vector2(210, 106), Vector2(130, 165), Vector2(130, 344), Vector2(246, 344)
+			]
+		7: # Counter-Clockwise Oval Whirlpool
+			_frog_pos = Vector2(320.0, 200.0)
+			for i in range(68):
+				var u := float(i) / 67.0
+				var ang := 1.2 - u * TAU * 2.2
+				way.append(Vector2(320.0 + cos(ang) * lerpf(286.0, 78.0, u), 200.0 + sin(ang) * lerpf(170.0, 56.0, u)))
+		8: # Zigzag Ziggurat
+			_frog_pos = Vector2(320.0, 188.0)
+			way = [
+				Vector2(46, 358), Vector2(46, 42), Vector2(210, 42), Vector2(594, 42), Vector2(594, 358),
+				Vector2(410, 358), Vector2(210, 358), Vector2(114, 290), Vector2(114, 108),
+				Vector2(526, 108), Vector2(526, 286), Vector2(418, 286)
+			]
+		9: # Sunburst Rose
+			_frog_pos = Vector2(320.0, 200.0)
+			for i in range(66):
+				var u := float(i) / 65.0
+				var ang := u * TAU * 1.95
+				var mod := 1.0 + 0.18 * sin(ang * 5.0)
+				way.append(Vector2(320.0 + cos(ang) * lerpf(256.0, 82.0, u) * mod, 200.0 + sin(ang) * lerpf(156.0, 58.0, u) * mod))
+		10: # Crown Gateways
+			_frog_pos = Vector2(160.0, 200.0)
+			way = [
+				Vector2(36, 36), Vector2(36, 364), Vector2(592, 364), Vector2(592, 36), Vector2(280, 36),
+				Vector2(280, 128), Vector2(506, 128), Vector2(506, 276), Vector2(290, 276), Vector2(290, 198), Vector2(415, 198)
+			]
+		_: # Grandmaster Vortex
+			_frog_pos = Vector2(320.0, 200.0)
+			for i in range(72):
+				var u := float(i) / 71.0
+				var ang := -0.8 + u * TAU * 2.4
+				way.append(Vector2(320.0 + cos(ang) * lerpf(292.0, 74.0, u), 200.0 + sin(ang) * lerpf(176.0, 54.0, u)))
 
 	_resample_path(way)
 	var num_cols := mini(4 + (lvl - 1) / 2, BALL_COLORS.size())

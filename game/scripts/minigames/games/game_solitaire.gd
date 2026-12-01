@@ -11,6 +11,8 @@ var _sel_kind: String = "" # "waste", "tab", "found"
 var _sel_idx: int = -1
 var _sel_card_i: int = -1
 var _won: bool = false
+var _undo_stack: Array = []
+const BTN_UNDO := Rect2(544.0, 352.0, 82.0, 30.0)
 
 
 func get_game_title() -> String:
@@ -18,12 +20,13 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — колода або перенос карт | ПКМ / Пробіл — авто-збір на базу | R — роздати | Esc — вийти"
+	return "ЛКМ — перенос карт (вкл. з бази) | ПКМ / Пробіл — авто-збір | Z — назад | R — роздати"
 
 
 func reset_game() -> void:
 	_won = false
 	_sel_kind = ""
+	_undo_stack.clear()
 	_stock.clear(); _waste.clear()
 	_foundations = [[], [], [], []]
 	_tableau = [[], [], [], [], [], [], []]
@@ -86,6 +89,28 @@ func _check_win() -> void:
 		status_changed.emit("На базі: %d / 52  |  Колода: %d" % [total, _stock.size()])
 
 
+func _push_undo() -> void:
+	_undo_stack.append({
+		"stock": _stock.duplicate(true), "waste": _waste.duplicate(true),
+		"found": _foundations.duplicate(true), "tab": _tableau.duplicate(true)
+	})
+	if _undo_stack.size() > 25:
+		_undo_stack.pop_front()
+
+
+func _do_undo() -> void:
+	if _undo_stack.is_empty() or _won:
+		return
+	var st: Dictionary = _undo_stack.pop_back()
+	_stock.assign(st["stock"])
+	_waste.assign(st["waste"])
+	_foundations = st["found"]
+	_tableau = st["tab"]
+	_sel_kind = ""
+	AudioSfx.play_ui_click()
+	queue_redraw()
+
+
 func _try_auto_foundation_from(kind: String, col: int) -> bool:
 	var card: Dictionary = {}
 	if kind == "waste" and not _waste.is_empty():
@@ -146,31 +171,41 @@ func _tab_card_pos(col: int, row: int) -> Vector2:
 func on_mouse_click(pos: Vector2) -> void:
 	if _won:
 		return
+	if BTN_UNDO.has_point(pos):
+		_do_undo(); return
 	# 1. Stock click
 	if Rect2(Vector2(46, 20), CARD_SZ).has_point(pos):
-		_draw_stock(); return
+		_push_undo(); _draw_stock(); return
 
 	# 2. Waste click
 	if Rect2(Vector2(126, 20), CARD_SZ).has_point(pos) and not _waste.is_empty():
 		if _sel_kind == "waste":
+			_push_undo()
 			if not _try_auto_foundation_from("waste", 0):
+				_undo_stack.pop_back()
 				_sel_kind = ""
 		else:
 			_sel_kind = "waste"
 			AudioSfx.play_ui_click()
 		queue_redraw(); return
 
-	# 3. Foundation click
+	# 3. Foundation click (place onto foundation OR select top foundation card to move down!)
 	for fi in range(4):
 		var fr := Rect2(Vector2(286.0 + float(fi) * 80.0, 20.0), CARD_SZ)
-		if fr.has_point(pos) and _sel_kind != "":
-			if _sel_kind == "waste" and not _waste.is_empty() and _can_place_foundation(_waste[_waste.size() - 1], fi):
-				(_foundations[fi] as Array).append(_waste.pop_back()); add_score(50); AudioSfx.play_puzzle_snap()
-			elif _sel_kind == "tab":
-				var tp: Array = _tableau[_sel_idx]
-				if _sel_card_i == tp.size() - 1 and _can_place_foundation(tp[_sel_card_i], fi):
-					(_foundations[fi] as Array).append(tp.pop_back()); _flip_exposed_tops(); add_score(50); AudioSfx.play_puzzle_snap()
-			_sel_kind = ""; _check_win(); queue_redraw(); return
+		if fr.has_point(pos):
+			if _sel_kind != "":
+				_push_undo()
+				var moved := false
+				if _sel_kind == "waste" and not _waste.is_empty() and _can_place_foundation(_waste[_waste.size() - 1], fi):
+					(_foundations[fi] as Array).append(_waste.pop_back()); add_score(50); AudioSfx.play_puzzle_snap(); moved = true
+				elif _sel_kind == "tab":
+					var tp: Array = _tableau[_sel_idx]
+					if _sel_card_i == tp.size() - 1 and _can_place_foundation(tp[_sel_card_i], fi):
+						(_foundations[fi] as Array).append(tp.pop_back()); _flip_exposed_tops(); add_score(50); AudioSfx.play_puzzle_snap(); moved = true
+				if not moved: _undo_stack.pop_back()
+				_sel_kind = ""; _check_win(); queue_redraw(); return
+			elif not (_foundations[fi] as Array).is_empty():
+				_sel_kind = "found"; _sel_idx = fi; AudioSfx.play_ui_click(); queue_redraw(); return
 
 	# 4. Tableau click (from top card downward!)
 	for col in range(7):
@@ -201,12 +236,21 @@ func _move_selection_to_tab(dst_col: int) -> bool:
 	if _sel_kind == "waste" and not _waste.is_empty():
 		var c: Dictionary = _waste[_waste.size() - 1]
 		if _can_stack_tab(c, dst_col):
+			_push_undo()
 			(_tableau[dst_col] as Array).append(_waste.pop_back())
 			_sel_kind = ""; add_score(20); AudioSfx.play_card_flip(); _check_win(); queue_redraw()
+			return true
+	elif _sel_kind == "found" and _sel_idx >= 0 and _sel_idx < 4:
+		var fp: Array = _foundations[_sel_idx]
+		if not fp.is_empty() and _can_stack_tab(fp[fp.size() - 1], dst_col):
+			_push_undo()
+			(_tableau[dst_col] as Array).append(fp.pop_back())
+			_sel_kind = ""; AudioSfx.play_card_flip(); queue_redraw()
 			return true
 	elif _sel_kind == "tab":
 		var src: Array = _tableau[_sel_idx]
 		if _sel_card_i >= 0 and _sel_card_i < src.size() and _can_stack_tab(src[_sel_card_i], dst_col):
+			_push_undo()
 			while _sel_card_i < src.size():
 				(_tableau[dst_col] as Array).append(src.pop_at(_sel_card_i))
 			_flip_exposed_tops()
@@ -225,6 +269,8 @@ func on_right_click(pos: Vector2) -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_Z:
+		_do_undo(); return
 	if is_action_key(phys_key):
 		_auto_any_step()
 
@@ -253,7 +299,9 @@ func _draw() -> void:
 			draw_suit_pip(self, fp + CARD_SZ * 0.5, fi, 12.0, Color(0.84, 0.68, 0.28, 0.35))
 		else:
 			var top: Dictionary = pile[pile.size() - 1]
-			draw_playing_card(self, fp, CARD_SZ, RANKS[int(top["rank"])], int(top["suit"]), true)
+			draw_playing_card(self, fp, CARD_SZ, RANKS[int(top["rank"])], int(top["suit"]), true, _sel_kind == "found" and _sel_idx == fi)
+
+	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and not _won, Color(0.32, 0.70, 0.94))
 
 	# Tableau
 	for col in range(7):

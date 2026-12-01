@@ -5,7 +5,7 @@ const ROWS := 11
 const CELL := 34.0
 const OX := 65.0
 const OY := 13.0
-const MOVE_DT := 0.135
+const TOTAL_STAGES := 12
 
 var _map: Array = []
 var _p_pos: Vector2i = Vector2i(1, 1)
@@ -13,10 +13,12 @@ var _p_vis: Vector2 = Vector2(1, 1)
 var _move_cd: float = 0.0
 var _bomb_range: int = 2
 var _max_bombs: int = 2
-var _bombs: Array[Dictionary] = []
-var _flames: Array[Dictionary] = []
-var _enemies: Array[Dictionary] = []
-var _powerups: Array[Dictionary] = []
+var _speed_lvl: int = 0
+var _shield: int = 0
+var _bombs: Array = []
+var _flames: Array = []
+var _enemies: Array = []
+var _powerups: Array = []
 var _anim_t: float = 0.0
 var _stage: int = 1
 
@@ -26,48 +28,59 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "WASD або Стрілки — рух | Пробіл — бомба | R — заново | Esc — вийти"
+	return "WASD / Стрілки — рух | Пробіл — бомба | Ланцюгові вибухи | PgUp/PgDn — етап (%d) | R — заново" % TOTAL_STAGES
 
 
 func reset_game() -> void:
 	_stage = 1
+	_shield = 0
 	_start_stage()
 	super.reset_game()
 
 
 func _start_stage() -> void:
 	_map = []
+	var seed_rng := RandomNumberGenerator.new()
+	seed_rng.seed = 4000 + _stage * 137
 	for r in range(ROWS):
 		var row := []
 		for c in range(COLS):
 			if r == 0 or r == ROWS - 1 or c == 0 or c == COLS - 1 or (r % 2 == 0 and c % 2 == 0):
 				row.append(1)
-			elif (r <= 2 and c <= 2):
+			elif _stage >= 4 and r == 5 and c in [5, 9]:
+				row.append(1) # Extra stone pillars on mid/late stages, still leaving open lanes above/below!
+			elif r <= 2 and c <= 2:
 				row.append(0)
-			elif randf() < 0.52:
+			elif seed_rng.randf() < minf(0.68, 0.44 + float(_stage) * 0.025):
 				row.append(2)
 			else:
 				row.append(0)
 		_map.append(row)
 	_p_pos = Vector2i(1, 1); _p_vis = Vector2(1, 1)
-	_bomb_range = 2; _max_bombs = 2
+	_bomb_range = 2; _max_bombs = 2; _speed_lvl = 0
 	_bombs.clear(); _flames.clear(); _powerups.clear()
 	_enemies = [
-		{"pos": Vector2i(COLS - 2, 1), "vis": Vector2(COLS - 2, 1), "timer": 0.0, "dir": Vector2i(-1, 0)},
-		{"pos": Vector2i(COLS - 2, ROWS - 2), "vis": Vector2(COLS - 2, ROWS - 2), "timer": 0.0, "dir": Vector2i(0, -1)},
-		{"pos": Vector2i(1, ROWS - 2), "vis": Vector2(1, ROWS - 2), "timer": 0.0, "dir": Vector2i(1, 0)}
+		{"pos": Vector2i(COLS - 2, 1), "vis": Vector2(COLS - 2, 1), "timer": 0.0, "dir": Vector2i(-1, 0), "kind": 0},
+		{"pos": Vector2i(COLS - 2, ROWS - 2), "vis": Vector2(COLS - 2, ROWS - 2), "timer": 0.0, "dir": Vector2i(0, -1), "kind": 1 if _stage >= 2 else 0},
+		{"pos": Vector2i(1, ROWS - 2), "vis": Vector2(1, ROWS - 2), "timer": 0.0, "dir": Vector2i(1, 0), "kind": 2 if _stage >= 4 else 0}
 	]
+	if _stage >= 3:
+		_enemies.append({"pos": Vector2i(7, 5), "vis": Vector2(7, 5), "timer": 0.0, "dir": Vector2i(1, 0), "kind": 1})
+	if _stage >= 7:
+		_enemies.append({"pos": Vector2i(7, 1), "vis": Vector2(7, 1), "timer": 0.0, "dir": Vector2i(-1, 0), "kind": 2})
 	for e in _enemies:
 		var p: Vector2i = e["pos"]
 		_map[p.y][p.x] = 0
-		if _map[p.y][p.x - 1] == 2: _map[p.y][p.x - 1] = 0
-	status_changed.emit("Етап %d  |  Бомб: %d  |  Сила: %d" % [_stage, _max_bombs, _bomb_range])
+		if p.x - 1 >= 1 and _map[p.y][p.x - 1] == 2: _map[p.y][p.x - 1] = 0
+		if p.x + 1 <= COLS - 2 and _map[p.y][p.x + 1] == 2: _map[p.y][p.x + 1] = 0
+	status_changed.emit("Етап %d/%d  |  Бомб: %d  |  Сила: %d" % [_stage, TOTAL_STAGES, _max_bombs, _bomb_range])
+	queue_redraw()
 
 
 func _is_free(p: Vector2i) -> bool:
 	if p.x < 0 or p.x >= COLS or p.y < 0 or p.y >= ROWS:
 		return false
-	if _map[p.y][p.x] != 0:
+	if int(_map[p.y][p.x]) != 0:
 		return false
 	for b in _bombs:
 		if b["pos"] == p:
@@ -76,6 +89,12 @@ func _is_free(p: Vector2i) -> bool:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_PAGEDOWN:
+		_stage = 1 if _stage >= TOTAL_STAGES else _stage + 1
+		_start_stage(); return
+	elif phys_key == KEY_PAGEUP:
+		_stage = TOTAL_STAGES if _stage <= 1 else _stage - 1
+		_start_stage(); return
 	if game_over:
 		return
 	if is_action_key(phys_key) and _bombs.size() < _max_bombs:
@@ -101,12 +120,32 @@ func _detonate(bomb: Dictionary) -> void:
 			if tile == 1:
 				break
 			_flames.append({"pos": p, "t": 0.45})
+			# Classic chain detonation!
+			for bi in range(_bombs.size() - 1, -1, -1):
+				if _bombs[bi]["pos"] == p:
+					var cb: Dictionary = _bombs[bi]
+					_bombs.remove_at(bi)
+					_detonate(cb)
+					break
 			if tile == 2:
 				_map[p.y][p.x] = 0
 				add_score(20)
-				if randf() < 0.28:
-					_powerups.append({"pos": p, "kind": "range" if randf() < 0.5 else "bomb"})
+				if randf() < 0.30:
+					var kinds := ["range", "bomb", "speed", "shield"]
+					_powerups.append({"pos": p, "kind": kinds[randi() % kinds.size()]})
 				break
+
+
+func _damage_player(msg: String) -> void:
+	if _shield > 0:
+		_shield -= 1
+		_p_pos = Vector2i(1, 1); _p_vis = Vector2(1, 1)
+		AudioSfx.play_hit()
+		status_changed.emit("Щит поглинув удар! Залишилось щитів: %d" % _shield)
+		return
+	game_over = true
+	AudioSfx.play_hit()
+	status_changed.emit(msg)
 
 
 func step_game(delta: float) -> void:
@@ -115,6 +154,7 @@ func step_game(delta: float) -> void:
 		queue_redraw()
 		return
 	_move_cd = maxf(0.0, _move_cd - delta)
+	var mv_dt := maxf(0.085, 0.135 - float(_speed_lvl) * 0.016)
 	if _move_cd <= 0.0:
 		var mv := Vector2i.ZERO
 		if is_left_held(): mv.x = -1
@@ -123,11 +163,14 @@ func step_game(delta: float) -> void:
 		elif is_down_held(): mv.y = 1
 		if mv != Vector2i.ZERO and _is_free(_p_pos + mv):
 			_p_pos += mv
-			_move_cd = MOVE_DT
+			_move_cd = mv_dt
 			for i in range(_powerups.size() - 1, -1, -1):
 				if _powerups[i]["pos"] == _p_pos:
-					if _powerups[i]["kind"] == "range": _bomb_range += 1
-					else: _max_bombs += 1
+					var knd := str(_powerups[i]["kind"])
+					if knd == "range": _bomb_range = mini(_bomb_range + 1, 6)
+					elif knd == "bomb": _max_bombs = mini(_max_bombs + 1, 6)
+					elif knd == "speed": _speed_lvl = mini(_speed_lvl + 1, 3)
+					else: _shield = mini(_shield + 1, 2)
 					add_score(80)
 					AudioSfx.play_powerup()
 					_powerups.remove_at(i)
@@ -135,6 +178,7 @@ func step_game(delta: float) -> void:
 	_p_vis = _p_vis.lerp(Vector2(_p_pos), minf(delta * 18.0, 1.0))
 
 	for i in range(_bombs.size() - 1, -1, -1):
+		if i >= _bombs.size(): continue
 		_bombs[i]["fuse"] = float(_bombs[i]["fuse"]) - delta
 		if float(_bombs[i]["fuse"]) <= 0.0:
 			var b: Dictionary = _bombs[i]
@@ -144,10 +188,8 @@ func step_game(delta: float) -> void:
 	for i in range(_flames.size() - 1, -1, -1):
 		_flames[i]["t"] = float(_flames[i]["t"]) - delta
 		var fp: Vector2i = _flames[i]["pos"]
-		if fp == _p_pos:
-			game_over = true
-			AudioSfx.play_hit()
-			status_changed.emit("Вибух!")
+		if fp == _p_pos and not game_over:
+			_damage_player("Вибух!")
 		for j in range(_enemies.size() - 1, -1, -1):
 			if _enemies[j]["pos"] == fp:
 				_enemies.remove_at(j)
@@ -157,33 +199,35 @@ func step_game(delta: float) -> void:
 			_flames.remove_at(i)
 
 	for e in _enemies:
+		var step_dt := 0.28 if int(e["kind"]) == 1 else (0.34 if int(e["kind"]) == 2 else 0.40)
 		e["timer"] = float(e["timer"]) + delta
-		if float(e["timer"]) >= 0.40:
+		if float(e["timer"]) >= step_dt:
 			e["timer"] = 0.0
 			var ep: Vector2i = e["pos"]
 			var d: Vector2i = e["dir"]
-			if _is_free(ep + d) and randf() < 0.78:
+			if int(e["kind"]) == 2:
+				var dirs := [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]
+				dirs.sort_custom(func(a, b): return Vector2(ep + a).distance_to(Vector2(_p_pos)) < Vector2(ep + b).distance_to(Vector2(_p_pos)))
+				for nd in dirs:
+					if _is_free(ep + nd):
+						e["dir"] = nd; e["pos"] = ep + nd; break
+			elif _is_free(ep + d) and randf() < 0.78:
 				e["pos"] = ep + d
 			else:
 				var dirs := [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]
 				dirs.shuffle()
 				for nd in dirs:
 					if _is_free(ep + nd):
-						e["dir"] = nd
-						e["pos"] = ep + nd
-						break
+						e["dir"] = nd; e["pos"] = ep + nd; break
 		e["vis"] = (e["vis"] as Vector2).lerp(Vector2(e["pos"]), minf(delta * 10.0, 1.0))
-		if e["pos"] == _p_pos:
-			game_over = true
-			AudioSfx.play_hit()
-			status_changed.emit("Ворог торкнувся!")
+		if e["pos"] == _p_pos and not game_over:
+			_damage_player("Ворог торкнувся!")
 
 	if _enemies.is_empty() and not game_over:
-		add_score(400)
+		add_score(400 + _stage * 60)
 		AudioSfx.play_fanfare()
-		_stage += 1
+		_stage = 1 if _stage >= TOTAL_STAGES else _stage + 1
 		_start_stage()
-		status_changed.emit("Етап %d! Нова арена!" % _stage)
 
 	queue_redraw()
 
@@ -193,8 +237,8 @@ func _cell_pt(p: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	var bgs: Array[Color] = [Color(0.16, 0.42, 0.18), Color(0.18, 0.24, 0.34), Color(0.28, 0.16, 0.14)]
-	var arena_bg: Color = bgs[(_stage - 1) % 3]
+	var bgs: Array = [Color(0.16, 0.42, 0.18), Color(0.18, 0.24, 0.34), Color(0.28, 0.16, 0.14), Color(0.16, 0.30, 0.36)]
+	var arena_bg: Color = bgs[(_stage - 1) % bgs.size()]
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), arena_bg.darkened(0.65))
 	draw_rect(Rect2(OX, OY, COLS * CELL, ROWS * CELL), arena_bg)
 	for r in range(ROWS):
@@ -213,8 +257,10 @@ func _draw() -> void:
 
 	for pu in _powerups:
 		var pp := _cell_pt(Vector2(pu["pos"]))
-		draw_rect(Rect2(pp - Vector2(10, 10), Vector2(20, 20)), Color(0.95, 0.80, 0.18) if pu["kind"] == "range" else Color(0.28, 0.78, 0.96))
-		draw_string(ConfigManager.get_ui_font(), pp + Vector2(-4, 5), "F" if pu["kind"] == "range" else "B", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
+		var knd := str(pu["kind"])
+		var pcol := Color(0.95, 0.80, 0.18) if knd == "range" else (Color(0.28, 0.78, 0.96) if knd == "bomb" else (Color(0.32, 0.92, 0.48) if knd == "speed" else Color(0.88, 0.36, 0.96)))
+		draw_rect(Rect2(pp - Vector2(10, 10), Vector2(20, 20)), pcol)
+		draw_string(ConfigManager.get_ui_font(), pp + Vector2(-4, 5), "F" if knd == "range" else ("B" if knd == "bomb" else ("S" if knd == "speed" else "H")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
 
 	for b in _bombs:
 		var bp := _cell_pt(Vector2(b["pos"]))
@@ -230,14 +276,17 @@ func _draw() -> void:
 
 	for e in _enemies:
 		var ep := _cell_pt(e["vis"])
-		draw_circle(ep, 11.5, Color(0.92, 0.25, 0.28))
+		var k := int(e["kind"])
+		var ecol := Color(0.92, 0.25, 0.28) if k == 0 else (Color(0.96, 0.60, 0.14) if k == 1 else Color(0.68, 0.24, 0.88))
+		draw_circle(ep, 11.5, ecol)
 		draw_circle(ep + Vector2(-4, -3), 2.8, Color.WHITE)
 		draw_circle(ep + Vector2(4, -3), 2.8, Color.WHITE)
 		draw_circle(ep + Vector2(-4, -3), 1.3, Color.BLACK)
 		draw_circle(ep + Vector2(4, -3), 1.3, Color.BLACK)
 
-	# Bomberman character
 	var pl := _cell_pt(_p_vis)
+	if _shield > 0:
+		draw_circle(pl, 15.5, Color(0.32, 0.92, 1.0, 0.55), false, 2.0)
 	draw_circle(pl + Vector2(0, 4), 8.5, Color(0.16, 0.44, 0.94))
 	draw_circle(pl + Vector2(0, -4), 9.5, Color(0.96, 0.96, 0.98))
 	draw_rect(Rect2(pl + Vector2(-6, -7), Vector2(12, 6)), Color(0.96, 0.80, 0.64))

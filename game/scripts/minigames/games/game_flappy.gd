@@ -63,7 +63,8 @@ func step_game(delta: float) -> void:
 		queue_redraw()
 		return
 
-	var spd := minf(265.0, 160.0 + float(score) * 0.14)
+	var spd := minf(270.0, 158.0 + float(score) * 0.12)
+	var stage_num := clampi(score / 125 + 1, 1, 10)
 	_scroll_x += spd * delta
 	_bird_vy += 760.0 * delta
 	_bird_y += _bird_vy * delta
@@ -72,9 +73,10 @@ func step_game(delta: float) -> void:
 	if _spawn_t <= 0.0:
 		_spawn_t = maxf(1.25, 1.72 - float(score) * 0.0005)
 		var gap_y := randf_range(115.0, 275.0)
-		var gap_h := maxf(108.0, 128.0 - float(score) * 0.02)
-		_pipes.append({"x": 665.0, "gap_y": gap_y, "gap_h": gap_h, "passed": false})
-		if randf() < 0.7:
+		var gap_h := maxf(104.0, 130.0 - float(stage_num) * 2.4)
+		var move_v := (randf_range(-32.0, 32.0) if stage_num >= 4 else 0.0)
+		_pipes.append({"x": 665.0, "gap_y": gap_y, "gap_h": gap_h, "vy": move_v, "passed": false})
+		if randf() < 0.72:
 			_coins.append({"pos": Vector2(691.0, gap_y), "taken": false})
 
 	var bird_pos := Vector2(142.0, _bird_y)
@@ -82,7 +84,11 @@ func step_game(delta: float) -> void:
 		var p: Dictionary = _pipes[pi]
 		var px := float(p["x"]) - spd * delta
 		p["x"] = px
-		var gy := float(p["gap_y"])
+		var gy := float(p["gap_y"]) + float(p.get("vy", 0.0)) * delta
+		if gy < 105.0 or gy > 290.0:
+			p["vy"] = -float(p.get("vy", 0.0))
+			gy = clampf(gy, 105.0, 290.0)
+		p["gap_y"] = gy
 		var gh := float(p["gap_h"]) * 0.5
 		if not bool(p["passed"]) and px + 26.0 < bird_pos.x:
 			p["passed"] = true
@@ -111,15 +117,26 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_hit()
 		status_changed.emit("Фінал польоту!")
 	elif not game_over:
-		status_changed.emit("Швидкість: %d  |  Рахунок: %d" % [int(spd), score])
+		var st_n := clampi(score / 125 + 1, 1, 10)
+		status_changed.emit("Етап %d/10  |  Швидкість: %d  |  Рахунок: %d" % [st_n, int(spd), score])
 	queue_redraw()
 
 
 func _draw() -> void:
-	# Sunset sky gradient
+	var st_n := clampi(score / 125 + 1, 1, 10)
+	var sky_top: Color = ([
+		Color(0.10, 0.16, 0.36), Color(0.12, 0.28, 0.48), Color(0.22, 0.14, 0.34), Color(0.04, 0.06, 0.16),
+		Color(0.08, 0.08, 0.12), Color(0.14, 0.34, 0.56), Color(0.10, 0.12, 0.22), Color(0.16, 0.26, 0.48),
+		Color(0.06, 0.16, 0.28), Color(0.18, 0.10, 0.26)
+	] as Array[Color])[st_n - 1]
+	var sky_bot: Color = ([
+		Color(0.88, 0.48, 0.24), Color(0.94, 0.62, 0.36), Color(0.78, 0.32, 0.42), Color(0.14, 0.24, 0.44),
+		Color(0.28, 0.14, 0.14), Color(0.76, 0.88, 0.96), Color(0.32, 0.38, 0.52), Color(0.84, 0.52, 0.38),
+		Color(0.24, 0.66, 0.68), Color(0.96, 0.72, 0.28)
+	] as Array[Color])[st_n - 1]
 	for sy in range(0, 360, 12):
 		var u := float(sy) / 360.0
-		draw_rect(Rect2(0, sy, 640, 13), Color(0.10, 0.16, 0.36).lerp(Color(0.88, 0.48, 0.24), u))
+		draw_rect(Rect2(0, sy, 640, 13), sky_top.lerp(sky_bot, u))
 	draw_circle(Vector2(500, 96), 34.0, Color(1.0, 0.90, 0.48, 0.92))
 
 	# Parallax Alpine peaks & silhouetted pines

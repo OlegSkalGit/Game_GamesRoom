@@ -229,9 +229,13 @@ func _build_geometry_and_colliders() -> void:
 	var wall_mat: StandardMaterial3D = mats[0]
 	var floor_mat: StandardMaterial3D = mats[1]
 
-	# Chunk into 6x6 regions (36m x 36m) for tight frustum culling and OpenGL per-mesh light budget
-	var chunk_sz := 6
+	# Chunk into 4x4 regions (24m x 24m) for tight frustum & occlusion culling + build single ArrayOccluder3D for maze walls/ceilings!
+	var chunk_sz := 4
 	var cast_sh := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if int(ConfigManager.graphics.get("shadows", 1)) >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var occ_pts: Array[Vector3] = []
+	var add_occ_quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+		occ_pts.append(a); occ_pts.append(b); occ_pts.append(c)
+		occ_pts.append(a); occ_pts.append(c); occ_pts.append(d)
 
 	for cz_c in range(0, GRID_N, chunk_sz):
 		for cx_c in range(0, GRID_N, chunk_sz):
@@ -256,17 +260,27 @@ func _build_geometry_and_colliders() -> void:
 					# Floor & Ceiling quads (skip ceiling only at stair entrance link tile so Casino stairs descend smoothly)
 					_add_quad(st_f, Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3.UP)
 					if Vector2i(tx, tz) != TUNNEL_LINK_TILE:
-						_add_quad(st_f, Vector3(x0, y1, z1), Vector3(x1, y1, z1), Vector3(x1, y1, z0), Vector3(x0, y1, z0), Vector3.DOWN)
+						var c0 := Vector3(x0, y1, z1); var c1 := Vector3(x1, y1, z1); var c2 := Vector3(x1, y1, z0); var c3 := Vector3(x0, y1, z0)
+						_add_quad(st_f, c0, c1, c2, c3, Vector3.DOWN)
+						add_occ_quad.call(c0, c1, c2, c3)
 
 					# Side masonry walls strictly facing closed neighbors
 					if not is_tile_open(tx, tz - 1):
-						_add_quad(st_w, Vector3(x0, y0, z0), Vector3(x0, y1, z0), Vector3(x1, y1, z0), Vector3(x1, y0, z0), Vector3.BACK)
+						var w0 := Vector3(x0, y0, z0); var w1 := Vector3(x0, y1, z0); var w2 := Vector3(x1, y1, z0); var w3 := Vector3(x1, y0, z0)
+						_add_quad(st_w, w0, w1, w2, w3, Vector3.BACK)
+						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx, tz + 1) and Vector2i(tx, tz) != TUNNEL_LINK_TILE:
-						_add_quad(st_w, Vector3(x1, y0, z1), Vector3(x1, y1, z1), Vector3(x0, y1, z1), Vector3(x0, y0, z1), Vector3.FORWARD)
+						var w0 := Vector3(x1, y0, z1); var w1 := Vector3(x1, y1, z1); var w2 := Vector3(x0, y1, z1); var w3 := Vector3(x0, y0, z1)
+						_add_quad(st_w, w0, w1, w2, w3, Vector3.FORWARD)
+						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx - 1, tz):
-						_add_quad(st_w, Vector3(x0, y0, z1), Vector3(x0, y1, z1), Vector3(x0, y1, z0), Vector3(x0, y0, z0), Vector3.RIGHT)
+						var w0 := Vector3(x0, y0, z1); var w1 := Vector3(x0, y1, z1); var w2 := Vector3(x0, y1, z0); var w3 := Vector3(x0, y0, z0)
+						_add_quad(st_w, w0, w1, w2, w3, Vector3.RIGHT)
+						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx + 1, tz):
-						_add_quad(st_w, Vector3(x1, y0, z0), Vector3(x1, y1, z0), Vector3(x1, y1, z1), Vector3(x1, y0, z1), Vector3.LEFT)
+						var w0 := Vector3(x1, y0, z0); var w1 := Vector3(x1, y1, z0); var w2 := Vector3(x1, y1, z1); var w3 := Vector3(x1, y0, z1)
+						_add_quad(st_w, w0, w1, w2, w3, Vector3.LEFT)
+						add_occ_quad.call(w0, w1, w2, w3)
 
 			if not has_geom:
 				continue
@@ -284,8 +298,21 @@ func _build_geometry_and_colliders() -> void:
 				mi.name = "LabChunk_%d_%d" % [cx_c, cz_c]
 				mi.mesh = mesh
 				mi.cast_shadow = cast_sh
+				mi.visibility_range_end = 66.0
 				add_child(mi)
 				_chunks.append(mi)
+
+	if not occ_pts.is_empty():
+		var occ_res := ArrayOccluder3D.new()
+		var occ_idxs := PackedInt32Array()
+		occ_idxs.resize(occ_pts.size())
+		for oi: int in range(occ_pts.size()):
+			occ_idxs[oi] = oi
+		occ_res.set_arrays(PackedVector3Array(occ_pts), occ_idxs)
+		var occ_inst := OccluderInstance3D.new()
+		occ_inst.name = "LabyrinthOccluder"
+		occ_inst.occluder = occ_res
+		add_child(occ_inst)
 
 	# Merged Floor + Wall Physics Body
 	var body := StaticBody3D.new()
@@ -507,6 +534,7 @@ func _build_teleports() -> void:
 		var p_mi := MeshInstance3D.new()
 		var pm := BoxMesh.new(); pm.size = trap_sz
 		p_mi.mesh = pm; p_mi.material_override = floor_mat; p_mi.position = wpos + Vector3(0, 0.03, 0)
+		p_mi.visibility_range_end = 48.0
 		add_child(p_mi)
 
 		# Glowing edge bars clearly signaling jumpable abyss rift!
@@ -516,6 +544,7 @@ func _build_teleports() -> void:
 			bm.size = Vector3(5.6, 0.12, 0.18) if axis == 1 else Vector3(0.18, 0.12, 5.6)
 			bar.mesh = bm; bar.material_override = rim_mat
 			bar.position = wpos + (Vector3(0, 0.05, side * 1.4) if axis == 1 else Vector3(side * 1.4, 0.05, 0))
+			bar.visibility_range_end = 48.0
 			add_child(bar)
 
 		_teleports.append({
@@ -557,6 +586,7 @@ func _build_teleports() -> void:
 		gate.mesh = gm; gate.material_override = arch_mat
 		gate.position = wpos + Vector3(0, 2.0, 0)
 		gate.rotation = Vector3(PI * 0.5, 0.0 if axis == 1 else PI * 0.5, 0.0)
+		gate.visibility_range_end = 48.0
 		add_child(gate)
 
 		_teleports.append({
@@ -858,7 +888,10 @@ func _process(delta: float) -> void:
 		m["groan_cd"] = float(m["groan_cd"]) - delta
 		m["stagger_t"] = maxf(0.0, float(m["stagger_t"]) - delta)
 
-		if dist > 88.0:
+		var m_vis := dist < 52.0
+		if node.visible != m_vis:
+			node.visible = m_vis
+		if dist > 64.0:
 			continue
 
 		# Line-of-sight along tile row/col or close corridor hearing

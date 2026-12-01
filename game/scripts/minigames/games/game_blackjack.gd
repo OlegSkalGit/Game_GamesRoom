@@ -70,11 +70,17 @@ func _deal_round() -> void:
 	AudioSfx.play_tetris_move()
 
 	if _hand_value(_p_hand) == 21:
-		_chips += int(_bet * 2.5)
-		add_score(150)
-		_state = "DONE"
-		_msg = "БЛЕКДЖЕК! Ви виграли +%d!" % int(_bet * 1.5)
-		AudioSfx.play_fanfare()
+		if _hand_value(_d_hand) == 21:
+			_chips += _bet
+			_state = "DONE"
+			_msg = "ОБОПІЛЬНИЙ БЛЕКДЖЕК — Нічия (Push)"
+			AudioSfx.play_ui_click()
+		else:
+			_chips += int(_bet * 2.5)
+			add_score(150)
+			_state = "DONE"
+			_msg = "БЛЕКДЖЕК! Ви виграли +%d!" % int(_bet * 1.5)
+			AudioSfx.play_fanfare()
 	else:
 		_msg = "Ваш хід: Ще чи Досить?"
 	status_changed.emit("Фішки: %d  |  Ставка: %d" % [_chips, _bet])

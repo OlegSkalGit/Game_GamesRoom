@@ -33,26 +33,57 @@ func reset_game() -> void:
 func _build_level() -> void:
 	_bricks.clear()
 	var cols := [Color(0.95, 0.24, 0.30), Color(0.98, 0.56, 0.16), Color(0.96, 0.84, 0.22), Color(0.24, 0.86, 0.44), Color(0.24, 0.68, 0.98), Color(0.76, 0.36, 0.96)]
-	var pat := (_level - 1) % 4
+	var pat := (_level - 1) % 14
 	for r in range(6):
 		for c in range(10):
 			var keep := false
 			var hp := 1
-			if pat == 0:
-				keep = r < 5
-				hp = 2 if (r == 0 and (c % 2 == 0)) else 1
-			elif pat == 1:
-				keep = absf(float(c) - 4.5) <= float(r) + 0.8
-				hp = 2 if r == 5 else 1
-			elif pat == 2:
-				keep = (r == 0 or r == 5 or c == 0 or c == 9 or ((r == 2 or r == 3) and c >= 3 and c <= 6))
-				hp = 2 if (r == 5 and (c >= 2 and c <= 7)) else 1
-			else:
-				keep = ((r + c) % 2 == 0) or (r == 1 and c >= 2 and c <= 7)
-				hp = 2 if r == 0 else 1
+			match pat:
+				0:
+					keep = r < 5
+					hp = 2 if (r == 0 and (c % 2 == 0)) else 1
+				1:
+					keep = absf(float(c) - 4.5) <= float(r) + 0.8
+					hp = 2 if r == 5 else 1
+				2:
+					keep = (r == 0 or r == 5 or c == 0 or c == 9 or ((r == 2 or r == 3) and c >= 3 and c <= 6))
+					hp = 2 if (r == 5 and (c >= 2 and c <= 7)) else 1
+				3:
+					keep = ((r + c) % 2 == 0) or (r == 1 and c >= 2 and c <= 7)
+					hp = 2 if r == 0 else 1
+				4: # Diamond
+					keep = absf(float(c) - 4.5) + absf(float(r) - 2.5) * 1.4 <= 4.8
+					hp = 2 if (r == 2 and c in [4, 5]) else 1
+				5: # Twin Towers
+					keep = (c <= 2 or c >= 7 or (r == 2 and c >= 3 and c <= 6))
+					hp = 2 if r == 5 else 1
+				6: # Heart
+					keep = (r == 0 and c in [1,2,3,6,7,8]) or (r == 1 and c in [0,1,2,3,4,5,6,7,8,9]) or (r == 2 and c >= 1 and c <= 8) or (r == 3 and c >= 2 and c <= 7) or (r == 4 and c >= 3 and c <= 6) or (r == 5 and c in [4, 5])
+					hp = 2 if r == 2 else 1
+				7: # Space Invader
+					keep = (r == 0 and c in [2, 7]) or (r == 1 and c >= 2 and c <= 7) or (r == 2 and c in [1,2,4,5,7,8]) or (r == 3) or (r == 4 and c in [0,2,3,4,5,6,7,9]) or (r == 5 and c in [3, 6])
+					hp = 2 if r == 3 else 1
+				8: # Sine Wave
+					keep = absf(float(r) - (2.5 + sin(float(c) * 0.85) * 2.0)) <= 1.35
+					hp = 3 if (c % 4 == 0 and r >= 2) else 1
+				9: # Armored Stripes
+					keep = (r % 2 == 0) or (c % 3 == 1)
+					hp = 2 if r == 4 else (3 if r == 0 and c in [4, 5] else 1)
+				10: # Crown
+					keep = (r >= 4) or (c in [0, 4, 5, 9]) or (r == 2 and c in [1, 2, 7, 8])
+					hp = 2 if r == 5 else 1
+				11: # Concentric Rings
+					keep = (r in [0, 5] or c in [0, 9] or (r in [2, 3] and c in [4, 5]))
+					hp = 3 if (r in [2, 3] and c in [4, 5]) else 1
+				12: # Crosshair
+					keep = (r in [2, 3] or c in [4, 5] or ((r == 0 or r == 5) and (c <= 1 or c >= 8)))
+					hp = 2 if (r in [2, 3] and c in [4, 5]) else 1
+				_: # Final Citadel
+					keep = true
+					hp = 3 if r == 5 and c in [3, 4, 5, 6] else (2 if r % 2 == 0 else 1)
 			if not keep:
 				continue
-			var col: Color = Color(0.76, 0.82, 0.90) if hp > 1 else cols[(r + pat) % cols.size()]
+			var col: Color = Color(0.92, 0.78, 0.24) if hp >= 3 else (Color(0.76, 0.82, 0.90) if hp == 2 else cols[(r + pat) % cols.size()])
 			_bricks.append({
 				"rect": Rect2(44 + c * 56, 38 + r * 22, 50, 16),
 				"color": col,

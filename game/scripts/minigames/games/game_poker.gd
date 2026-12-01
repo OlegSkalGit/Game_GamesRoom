@@ -87,8 +87,13 @@ func _score_5(five: Array[Dictionary]) -> int:
 	elif groups[0].x == 2 and groups.size() > 1 and groups[1].x == 2: cat = 2
 	elif groups[0].x == 2: cat = 1
 
-	var tie := hi_str if is_straight else (groups[0].y * 15 + (groups[1].y if groups.size() > 1 else 0))
-	return cat * 10000 + tie * 20 + rs[0]
+	var tie := hi_str * 160000 if is_straight else 0
+	if not is_straight:
+		var mult := 50625
+		for g_item: Vector2i in groups:
+			tie += g_item.y * mult
+			mult /= 15
+	return cat * 10000000 + tie
 
 
 func _best_hand(hole: Array[Dictionary], board: Array[Dictionary]) -> int:
@@ -108,11 +113,38 @@ func _best_hand(hole: Array[Dictionary], board: Array[Dictionary]) -> int:
 	return best
 
 
+func _ai_wants_call(raise_amt: int) -> bool:
+	if _board_cards.size() < 3:
+		var r0 := int(_ai_cards[0]["r"]); var r1 := int(_ai_cards[1]["r"])
+		var paired := (r0 == r1) or (int(_ai_cards[0]["s"]) == int(_ai_cards[1]["s"])) or maxi(r0, r1) >= 11
+		return paired or raise_amt == 0 or randf() < 0.45
+	var sc := _best_hand(_ai_cards, _board_cards)
+	var cat := sc / 10000000
+	if cat >= 2: return true
+	if cat == 1: return raise_amt <= 40 or randf() < 0.65
+	return raise_amt == 0 or randf() < 0.22
+
+
 func _advance_street(raise_amt: int) -> void:
 	if raise_amt > 0:
+		if not _ai_wants_call(raise_amt):
+			_p_chips += _pot
+			add_score(_pot)
+			_street = 4; _reveal_ai = false
+			AudioSfx.play_fanfare()
+			_msg = "ШІ пасує (Фолд) — ви забрали банк +%d!" % _pot
+			status_changed.emit("Фішки: %d | ШІ: %d | Банк: %d" % [_p_chips, _ai_chips, _pot])
+			queue_redraw()
+			return
 		var pay := mini(raise_amt, mini(_p_chips, _ai_chips))
 		_p_chips -= pay; _ai_chips -= pay; _pot += pay * 2
 		AudioSfx.play_coin()
+
+	# On Flop/Turn/River, strong AI may value-bet +40 extra automatically if player only checked
+	if raise_amt == 0 and _street >= 1 and _street <= 2 and _ai_chips >= 40 and _p_chips >= 40:
+		var ais_cur := _best_hand(_ai_cards, _board_cards)
+		if ais_cur / 10000000 >= 2 and randf() < 0.55:
+			_p_chips -= 40; _ai_chips -= 40; _pot += 80
 
 	if _street == 0:
 		for _i in range(3): _board_cards.append(_deck.pop_back())
@@ -127,8 +159,8 @@ func _advance_street(raise_amt: int) -> void:
 		_street = 4; _reveal_ai = true
 		var ps := _best_hand(_p_cards, _board_cards)
 		var ais := _best_hand(_ai_cards, _board_cards)
-		var pname: String = HAND_NAMES[ps / 10000]
-		var ainame: String = HAND_NAMES[ais / 10000]
+		var pname: String = HAND_NAMES[ps / 10000000]
+		var ainame: String = HAND_NAMES[ais / 10000000]
 		if ps > ais:
 			_p_chips += _pot; add_score(_pot); AudioSfx.play_fanfare()
 			_msg = "ВИГРАШ (%s > %s) +%d!" % [pname, ainame, _pot]

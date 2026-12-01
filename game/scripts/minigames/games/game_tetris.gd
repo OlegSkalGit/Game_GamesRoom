@@ -19,8 +19,13 @@ var _grid: Array = []
 var _cur_cells: Array[Vector2i] = []
 var _cur_color: Color = Color.WHITE
 var _cur_dim: int = 3
+var _cur_idx: int = 0
 var _cur_pos: Vector2i = Vector2i(3, 0)
 var _next_idx: int = 0
+var _hold_idx: int = -1
+var _hold_used: bool = false
+var _bag: Array = []
+var _challenge_lv: int = 0 # 0=Classic Marathon, 1..12=Garbage Challenge Stages
 var _fall_timer: float = 0.0
 var _lines_cleared: int = 0
 var _flash_t: float = 0.0
@@ -34,7 +39,18 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "A/D або ◀/▶ — зсув | W/▲ — поворот | S/▼ — швидше | Пробіл — скинути | R — заново | Esc — вийти"
+	return "A/D — зсув | W — поворот | S — швидше | Пробіл — скинути | C — запас | PgUp/PgDn — етапи"
+
+
+func _refill_bag() -> void:
+	_bag = [0, 1, 2, 3, 4, 5, 6]
+	_bag.shuffle()
+
+
+func _pop_bag() -> int:
+	if _bag.is_empty():
+		_refill_bag()
+	return int(_bag.pop_back())
 
 
 func reset_game() -> void:
@@ -44,20 +60,35 @@ func reset_game() -> void:
 		row.resize(COLS)
 		row.fill(null)
 		_grid.append(row)
+	if _challenge_lv > 0:
+		var gar_rows := clampi(2 + _challenge_lv / 2, 2, 8)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 6600 + _challenge_lv * 53
+		for r in range(ROWS - gar_rows, ROWS):
+			var hole := rng.randi() % COLS
+			for c in range(COLS):
+				if c != hole and rng.randf() < 0.72:
+					_grid[r][c] = Color(0.45, 0.48, 0.54)
 	_lines_cleared = 0
 	_fall_timer = 0.0
 	_flash_t = 0.0
 	_horiz_dir = 0
 	_das_timer = 0.0
 	_arr_timer = 0.0
-	_next_idx = randi() % SHAPES.size()
+	_hold_idx = -1
+	_hold_used = false
+	_bag.clear()
+	_next_idx = _pop_bag()
 	_spawn_piece()
 	super.reset_game()
 
 
-func _spawn_piece() -> void:
-	var idx := _next_idx
-	_next_idx = randi() % SHAPES.size()
+func _spawn_piece(forced_idx: int = -1) -> void:
+	var idx := forced_idx if forced_idx >= 0 else _next_idx
+	if forced_idx < 0:
+		_next_idx = _pop_bag()
+	_cur_idx = idx
+	_hold_used = false
 	_cur_cells.clear()
 	for c: Vector2i in SHAPES[idx][0]:
 		_cur_cells.append(c)
@@ -68,6 +99,20 @@ func _spawn_piece() -> void:
 		game_over = true
 		AudioSfx.play_hit()
 		status_changed.emit("Заповнено!")
+
+
+func _hold_piece() -> void:
+	if game_over or _hold_used:
+		return
+	var prev_hold := _hold_idx
+	_hold_idx = _cur_idx
+	if prev_hold < 0:
+		_spawn_piece()
+	else:
+		_spawn_piece(prev_hold)
+	_hold_used = true
+	AudioSfx.play_switch()
+	queue_redraw()
 
 
 func _fits(pos: Vector2i, cells: Array[Vector2i]) -> bool:
@@ -150,6 +195,12 @@ func on_key_pressed(phys_key: int) -> void:
 		_rotate_cur()
 	elif is_down_key(phys_key):
 		_fall_timer = maxf(_fall_timer, 0.025)
+	elif phys_key == KEY_C or phys_key == KEY_H:
+		_hold_piece(); return
+	elif phys_key == KEY_PAGEDOWN:
+		_challenge_lv = (_challenge_lv + 1) % 13; reset_game(); return
+	elif phys_key == KEY_PAGEUP:
+		_challenge_lv = posmod(_challenge_lv - 1, 13); reset_game(); return
 	elif is_action_key(phys_key):
 		while _fits(_cur_pos + Vector2i(0, 1), _cur_cells):
 			_cur_pos.y += 1
@@ -262,4 +313,15 @@ func _draw() -> void:
 	draw_rect(Rect2(385, 168, 160, 86), Color(0.45, 0.50, 0.60), false, 1.5)
 	draw_string(f, Vector2(400, 198), "Рівень: %d" % (1 + _lines_cleared / 6), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.98, 0.85, 0.35))
 	draw_string(f, Vector2(400, 228), "Ліній: %d" % _lines_cleared, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.82, 0.94, 0.85))
+
+	# Hold Piece Slot & Challenge Mode Indicator
+	draw_rect(Rect2(385, 266, 160, 96), Color(0.07, 0.09, 0.14))
+	draw_rect(Rect2(385, 266, 160, 96), Color(0.32, 0.58, 0.78), false, 1.5)
+	draw_string(f, Vector2(396, 286), "Запас [C]:", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.86, 0.95))
+	if _hold_idx >= 0:
+		var h_cells: Array = SHAPES[_hold_idx][0]
+		for hc: Vector2i in h_cells:
+			_draw_bevel_block(Vector2(442.0 + float(hc.x) * 13.0, 296.0 + float(hc.y) * 13.0), 13.0, SHAPES[_hold_idx][1])
+	var ch_lbl := "Марафон" if _challenge_lv == 0 else "Етап %d/12" % _challenge_lv
+	draw_string(f, Vector2(392, 354), "%s (PgUp/Dn)" % ch_lbl, HORIZONTAL_ALIGNMENT_CENTER, 146, 11, Color(0.95, 0.82, 0.34))
 	draw_game_over_banner()

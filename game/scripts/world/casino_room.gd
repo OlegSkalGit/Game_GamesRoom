@@ -30,9 +30,14 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "checkers", "title": "Шашки", "pos": Vector3(-19.68, 2.75, 0.0), "yaw": PI * 0.5},
 	{"id": "corners", "title": "Уголки", "pos": Vector3(-19.68, 2.75, 5.0), "yaw": PI * 0.5},
 	{"id": "battleship", "title": "Морський бій", "pos": Vector3(-14.5, 2.75, 8.68), "yaw": PI},
+	{"id": "connect4", "title": "Чотири в ряд", "pos": Vector3(-9.32, 2.75, -5.4), "yaw": -PI * 0.5},
+	{"id": "reversi", "title": "Реверсі (Отелло)", "pos": Vector3(-9.32, 2.75, 5.4), "yaw": -PI * 0.5},
 
-	# 1F East Hall: Ball Sports (X: +9 .. +20)
+	# 1F East Hall: Ball Sports & Vector Arcade (X: +9 .. +20)
 	{"id": "soccer", "title": "Соккер", "pos": Vector3(14.5, 2.75, -8.68), "yaw": 0.0},
+	{"id": "billiards", "title": "Більярд 8-Ball", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
+	{"id": "airhockey", "title": "Аерохокей", "pos": Vector3(9.32, 2.75, 5.4), "yaw": PI * 0.5},
+	{"id": "asteroids", "title": "Астероїди", "pos": Vector3(14.5, 2.75, 8.68), "yaw": PI},
 
 	# Basement Room 1: Card Club — all 4 Card Games (Y = -4.0, X: +5.2 .. +19.0)
 	{"id": "durak", "title": "Дурак", "pos": Vector3(8.0, -1.95, -8.12), "yaw": 0.0},
@@ -47,6 +52,7 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "match3", "title": "Самоцвіти", "pos": Vector3(2.2, -2.28, -5.2), "yaw": -PI * 0.30, "easel": true},
 	{"id": "zuma", "title": "Зума", "pos": Vector3(2.2, -2.28, 5.2), "yaw": -PI * 0.70, "easel": true},
 	{"id": "puzzle", "title": "Пазли", "pos": Vector3(-0.6, -2.28, -6.5), "yaw": 0.0, "easel": true},
+	{"id": "pipes", "title": "Потік (Труби)", "pos": Vector3(-0.6, -2.28, 6.5), "yaw": PI, "easel": true},
 
 	# Basement Room 3 (Cellar Logic) & Room 4 (Bank Vault Code Lock)
 	{"id": "sudoku", "title": "Судоку", "pos": Vector3(-11.2, -2.28, -6.1), "yaw": -0.45, "easel": true},
@@ -61,7 +67,9 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "minesweeper", "title": "Сапер", "pos": Vector3(1.8, 8.52, 4.6), "yaw": PI, "easel": true},
 	{"id": "memory", "title": "Меморі", "pos": Vector3(-3.6, 8.52, -4.6), "yaw": 0.0, "easel": true},
 	{"id": "bullscows", "title": "Бики та Корови", "pos": Vector3(-8.6, 8.52, -4.6), "yaw": 0.28, "easel": true},
-	{"id": "balda", "title": "Балда", "pos": Vector3(-8.6, 8.52, 4.6), "yaw": PI - 0.28, "easel": true}
+	{"id": "balda", "title": "Балда", "pos": Vector3(-8.6, 8.52, 4.6), "yaw": PI - 0.28, "easel": true},
+	{"id": "nonogram", "title": "Нонограми", "pos": Vector3(-3.6, 8.52, 4.6), "yaw": PI, "easel": true},
+	{"id": "mahjong", "title": "Маджонг Пасьянс", "pos": Vector3(-15.5, 8.52, -5.2), "yaw": -0.25, "easel": true}
 ]
 
 var paintings: Array[Dictionary] = []
@@ -294,6 +302,7 @@ func _build_structure() -> void:
 
 	# Continuous West Wing + Main Hall Parquet Floor (X: -20..+9, top Y=+0.06 matching East Wing seamlessly!)
 	_add_box_body(self, Vector3(29.0, 0.14, 17.8), Vector3(-5.5, -0.01, 0.0), parquet_mat, true)
+	_add_occluder(Vector3(28.6, 0.10, 17.4), Vector3(-5.5, -0.02, 0.0))
 
 	# South terrace stone stairs
 	for s in range(4):
@@ -2385,6 +2394,63 @@ class PaintingCanvasDrawer extends Control:
 				draw_circle(Vector2(90, 128), 10.0, Color(0.84, 0.18, 0.18))
 				draw_circle(Vector2(128, 128), 10.0, Color(0.92, 0.74, 0.24))
 				draw_circle(Vector2(166, 128), 10.0, Color(0.18, 0.42, 0.85))
+			"connect4":
+				draw_rect(r, Color(0.06, 0.10, 0.20))
+				draw_rect(Rect2(44, 22, 168, 118), Color(0.12, 0.26, 0.58))
+				for cy in range(4):
+					for cx in range(5):
+						var col := Color(0.05, 0.07, 0.12)
+						if cx == cy: col = Color(0.94, 0.22, 0.22)
+						elif (cx + cy) % 3 == 0: col = Color(0.98, 0.80, 0.16)
+						draw_circle(Vector2(68 + cx * 30, 42 + cy * 26), 9.0, col)
+			"reversi":
+				draw_rect(r, Color(0.05, 0.24, 0.14))
+				draw_rect(Rect2(58, 20, 140, 120), Color(0.09, 0.40, 0.22))
+				for k in range(16):
+					var rx := k % 4; var ry := k / 4
+					draw_circle(Vector2(80 + rx * 32, 40 + ry * 27), 9.0, Color(0.10, 0.12, 0.15) if (rx + ry) % 2 == 0 else Color(0.95, 0.94, 0.88))
+			"billiards":
+				draw_rect(r, Color(0.05, 0.28, 0.16))
+				draw_rect(Rect2(24, 20, 208, 120), Color(0.30, 0.16, 0.08), false, 8.0)
+				draw_circle(Vector2(76, 80), 10.0, Color.WHITE)
+				draw_circle(Vector2(158, 80), 10.0, Color(0.10, 0.10, 0.12))
+				draw_circle(Vector2(178, 66), 10.0, Color(0.94, 0.22, 0.22))
+				draw_circle(Vector2(178, 94), 10.0, Color(0.98, 0.80, 0.16))
+			"airhockey":
+				draw_rect(r, Color(0.04, 0.08, 0.15))
+				draw_rect(Rect2(16, 16, 224, 128), Color(0.24, 0.82, 0.98), false, 2.5)
+				draw_line(Vector2(128, 16), Vector2(128, 144), Color(0.94, 0.22, 0.26), 2.0)
+				draw_circle(Vector2(68, 80 + sin(anim_t * 3.0) * 20.0), 12.0, Color(0.20, 0.76, 0.98))
+				draw_circle(Vector2(188, 80 - sin(anim_t * 2.6) * 20.0), 12.0, Color(0.96, 0.28, 0.32))
+				draw_circle(Vector2(128 + cos(anim_t * 4.0) * 32.0, 80), 7.0, Color(0.98, 0.94, 0.36))
+			"asteroids":
+				draw_rect(r, Color(0.02, 0.03, 0.08))
+				draw_circle(Vector2(68, 52), 16.0, Color(0.75, 0.80, 0.88), false, 2.0)
+				draw_circle(Vector2(188, 96), 14.0, Color(0.75, 0.80, 0.88), false, 2.0)
+				draw_polyline(PackedVector2Array([Vector2(128, 60), Vector2(114, 96), Vector2(128, 88), Vector2(142, 96), Vector2(128, 60)]), Color(0.24, 0.88, 1.0), 2.5)
+			"nonogram":
+				draw_rect(r, Color(0.06, 0.08, 0.13))
+				for ry in range(5):
+					for rx in range(5):
+						var on := (rx == ry) or (rx + ry == 4)
+						draw_rect(Rect2(68 + rx * 24, 22 + ry * 24, 21, 21), Color(0.20, 0.78, 0.54) if on else Color(0.18, 0.22, 0.30))
+			"pipes":
+				draw_rect(r, Color(0.05, 0.06, 0.11))
+				draw_line(Vector2(48, 42), Vector2(204, 42), Color(0.95, 0.24, 0.24), 8.0)
+				draw_line(Vector2(48, 82), Vector2(148, 82), Color(0.22, 0.62, 0.98), 8.0)
+				draw_line(Vector2(148, 82), Vector2(148, 122), Color(0.22, 0.62, 0.98), 8.0)
+				draw_circle(Vector2(48, 42), 11.0, Color(0.95, 0.24, 0.24))
+				draw_circle(Vector2(204, 42), 11.0, Color(0.95, 0.24, 0.24))
+				draw_circle(Vector2(48, 82), 11.0, Color(0.22, 0.62, 0.98))
+				draw_circle(Vector2(148, 122), 11.0, Color(0.22, 0.62, 0.98))
+			"mahjong":
+				draw_rect(r, Color(0.05, 0.16, 0.10))
+				for mi in range(6):
+					var mx := 50.0 + float(mi % 3) * 52.0
+					var my := 28.0 + float(mi / 3) * 54.0
+					draw_rect(Rect2(mx + 4, my + 4, 40, 48), Color(0.08, 0.42, 0.26))
+					draw_rect(Rect2(mx, my, 40, 48), Color(0.97, 0.95, 0.86))
+					draw_circle(Vector2(mx + 20, my + 24), 9.0, Color(0.84, 0.18, 0.18) if mi % 2 == 0 else Color(0.14, 0.44, 0.78))
 
 
 func _build_games_map_stand() -> void:
@@ -2450,7 +2516,7 @@ func _build_games_map_stand() -> void:
 	cs.shape = cbox; cs.position = Vector3(0.0, 1.0, 0.0)
 	col.add_child(cs)
 	col.set_meta("interact_id", "games_map")
-	col.set_meta("interact_title", "Карта всіх ігор (34 ігри)")
+	col.set_meta("interact_title", "Карта всіх ігор (42 гри)")
 	stand.add_child(col)
 
 
@@ -2466,16 +2532,16 @@ func get_games_map_text() -> String:
 		ConfigManager.t("map_modal_hdr") + "\n\n"
 		+ ConfigManager.t("map_z1") + ":\n"
 		+ "  " + ConfigManager.t("map_1f_main") + ": " + _gnames(["mario", "pacman", "bomberman", "arcade", "tanks", "arkanoid", "pong"]) + "\n"
-		+ "  " + ConfigManager.t("map_1f_west") + ": " + _gnames(["chess", "checkers", "corners", "tictactoe", "battleship"]) + "\n"
-		+ "  " + ConfigManager.t("map_1f_east") + ": " + _gnames(["soccer"]) + "\n"
+		+ "  " + ConfigManager.t("map_1f_west") + ": " + _gnames(["chess", "checkers", "corners", "tictactoe", "battleship", "connect4", "reversi"]) + "\n"
+		+ "  " + ConfigManager.t("map_1f_east") + ": " + _gnames(["soccer", "billiards", "airhockey", "asteroids"]) + "\n"
 		+ "  " + ConfigManager.t("map_1f_center") + "\n\n"
 		+ ConfigManager.t("map_z2") + ":\n"
 		+ "  " + ConfigManager.t("map_b_vip") + ": " + _gnames(["durak", "blackjack", "poker", "solitaire"]) + "\n"
-		+ "  " + ConfigManager.t("map_b_ex") + ": " + _gnames(["tetris", "2048", "hexa", "match3", "zuma", "puzzle"]) + "\n"
+		+ "  " + ConfigManager.t("map_b_ex") + ": " + _gnames(["tetris", "2048", "hexa", "match3", "zuma", "puzzle", "pipes"]) + "\n"
 		+ "  " + ConfigManager.t("map_b_cellar") + ": " + _gnames(["sudoku", "codelock"]) + "\n"
 		+ "  " + ConfigManager.t("map_b_labyrinth") + "\n\n"
 		+ ConfigManager.t("map_z3") + ":\n"
-		+ "  " + ConfigManager.t("map_attic_line") + ": " + _gnames(["snake", "python3d", "flappy", "sokoban", "fifteen", "minesweeper", "memory", "bullscows", "balda"]) + "\n\n"
+		+ "  " + ConfigManager.t("map_attic_line") + ": " + _gnames(["snake", "python3d", "flappy", "sokoban", "fifteen", "minesweeper", "memory", "bullscows", "balda", "nonogram", "mahjong"]) + "\n\n"
 		+ ConfigManager.t("map_z4") + ":\n"
 		+ "  " + ConfigManager.t("map_nav_ferris") + "\n"
 		+ "  " + ConfigManager.t("map_nav_south") + "\n"
@@ -2502,45 +2568,46 @@ class GamesMapDrawer extends Control:
 
 		var zones := [
 			{
-				"rect": Rect2(22, 80, 398, 232),
+				"rect": Rect2(22, 80, 398, 240),
 				"col": Color(0.95, 0.78, 0.30),
 				"title": ConfigManager.t("map_z1"),
 				"lines": [
 					ConfigManager.t("map_1f_main") + ": " + _gn(["mario", "pacman", "bomberman"]),
 					"  " + _gn(["arcade", "tanks", "arkanoid", "pong"]),
 					ConfigManager.t("map_1f_west") + ": " + _gn(["chess", "checkers", "corners"]) + ",",
-					"  " + _gn(["tictactoe", "battleship"]),
-					ConfigManager.t("map_1f_east") + ": " + _gn(["soccer"]),
+					"  " + _gn(["tictactoe", "battleship", "connect4", "reversi"]),
+					ConfigManager.t("map_1f_east") + ": " + _gn(["soccer", "billiards", "airhockey", "asteroids"]),
 					ConfigManager.t("map_1f_center")
 				]
 			},
 			{
-				"rect": Rect2(440, 80, 398, 232),
+				"rect": Rect2(440, 80, 398, 240),
 				"col": Color(0.28, 0.86, 0.56),
 				"title": ConfigManager.t("map_z2"),
 				"lines": [
 					ConfigManager.t("map_b_vip") + ":",
 					"  " + _gn(["durak", "blackjack", "poker", "solitaire"]),
 					ConfigManager.t("map_b_ex") + ":",
-					"  " + _gn(["tetris", "2048", "hexa"]) + ",",
+					"  " + _gn(["tetris", "2048", "hexa", "pipes"]) + ",",
 					"  " + _gn(["match3", "zuma", "puzzle"]),
 					ConfigManager.t("map_b_cellar") + ": " + _gn(["sudoku", "codelock"]),
 					ConfigManager.t("map_b_labyrinth")
 				]
 			},
 			{
-				"rect": Rect2(22, 328, 398, 244),
+				"rect": Rect2(22, 332, 398, 240),
 				"col": Color(0.32, 0.80, 0.98),
 				"title": ConfigManager.t("map_z3"),
 				"lines": [
 					ConfigManager.t("map_attic_line") + ":",
 					"  " + _gn(["snake", "python3d", "flappy"]) + ",",
 					"  " + _gn(["sokoban", "fifteen", "minesweeper"]) + ",",
-					"  " + _gn(["memory", "bullscows", "balda"])
+					"  " + _gn(["memory", "bullscows", "balda"]) + ",",
+					"  " + _gn(["nonogram", "mahjong"])
 				]
 			},
 			{
-				"rect": Rect2(440, 328, 398, 244),
+				"rect": Rect2(440, 332, 398, 240),
 				"col": Color(0.98, 0.54, 0.32),
 				"title": ConfigManager.t("map_z4"),
 				"lines": [
@@ -2560,10 +2627,10 @@ class GamesMapDrawer extends Control:
 			draw_rect(zr, zc, false, 2.0)
 			draw_rect(Rect2(zr.position, Vector2(zr.size.x, 30)), Color(zc.r * 0.25, zc.g * 0.25, zc.b * 0.25))
 			draw_string(f, zr.position + Vector2(10, 21), str(z["title"]), HORIZONTAL_ALIGNMENT_LEFT, zr.size.x - 16, 14, zc)
-			var ly := zr.position.y + 52.0
+			var ly := zr.position.y + 48.0
 			for ln in (z["lines"] as Array):
-				draw_string(f, Vector2(zr.position.x + 12.0, ly), str(ln), HORIZONTAL_ALIGNMENT_LEFT, zr.size.x - 20.0, 13, Color(0.92, 0.94, 0.90))
-				ly += 25.0
+				draw_string(f, Vector2(zr.position.x + 12.0, ly), str(ln), HORIZONTAL_ALIGNMENT_LEFT, zr.size.x - 20.0, 12, Color(0.92, 0.94, 0.90))
+				ly += 24.0
 
 		draw_circle(Vector2(804, 540), 10.0, Color(0.96, 0.24, 0.22))
 		draw_circle(Vector2(804, 540), 14.0, Color(1.0, 0.85, 0.30), false, 2.0)

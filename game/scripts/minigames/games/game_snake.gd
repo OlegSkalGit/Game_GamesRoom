@@ -26,6 +26,72 @@ var _rivals: Array[Dictionary] = []
 var _obstacles: Array[Dictionary] = []
 var _foods: Array[Dictionary] = []
 var _poisons: Array[Dictionary] = []
+var _stage: int = 1
+var _stage_goal: int = 12
+
+
+func _build_stage_obstacles() -> Array:
+	var st := (_stage - 1) % 6
+	match st:
+		0:
+			return [
+				{"pos": Vector2(-6.0, -4.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(-6.0, 4.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(6.0, -4.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(6.0, 4.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, -4.8), "r": 0.68, "crate": true},
+				{"pos": Vector2(0.0, 4.8), "r": 0.68, "crate": true},
+				{"pos": Vector2(0.0, 0.0), "r": 0.76, "crate": false}
+			]
+		1:
+			return [
+				{"pos": Vector2(-7.5, 0.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(7.5, 0.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, -3.5), "r": 0.72, "crate": true},
+				{"pos": Vector2(0.0, 3.5), "r": 0.72, "crate": true},
+				{"pos": Vector2(-3.5, -5.2), "r": 0.68, "crate": false},
+				{"pos": Vector2(3.5, 5.2), "r": 0.68, "crate": false}
+			]
+		2:
+			return [
+				{"pos": Vector2(-4.5, -4.5), "r": 0.75, "crate": true},
+				{"pos": Vector2(4.5, -4.5), "r": 0.75, "crate": true},
+				{"pos": Vector2(-4.5, 4.5), "r": 0.75, "crate": true},
+				{"pos": Vector2(4.5, 4.5), "r": 0.75, "crate": true},
+				{"pos": Vector2(0.0, 0.0), "r": 0.85, "crate": false}
+			]
+		3:
+			return [
+				{"pos": Vector2(-8.0, -3.5), "r": 0.72, "crate": false},
+				{"pos": Vector2(-8.0, 3.5), "r": 0.72, "crate": false},
+				{"pos": Vector2(8.0, -3.5), "r": 0.72, "crate": false},
+				{"pos": Vector2(8.0, 3.5), "r": 0.72, "crate": false},
+				{"pos": Vector2(-2.5, 0.0), "r": 0.70, "crate": true},
+				{"pos": Vector2(2.5, 0.0), "r": 0.70, "crate": true},
+				{"pos": Vector2(0.0, -5.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, 5.0), "r": 0.72, "crate": false}
+			]
+		4:
+			return [
+				{"pos": Vector2(-6.5, -5.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, -5.0), "r": 0.72, "crate": true},
+				{"pos": Vector2(6.5, -5.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(-6.5, 5.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, 5.0), "r": 0.72, "crate": true},
+				{"pos": Vector2(6.5, 5.0), "r": 0.72, "crate": false},
+				{"pos": Vector2(0.0, 0.0), "r": 0.82, "crate": false}
+			]
+		_:
+			return [
+				{"pos": Vector2(-7.0, -4.5), "r": 0.75, "crate": false},
+				{"pos": Vector2(-7.0, 4.5), "r": 0.75, "crate": false},
+				{"pos": Vector2(7.0, -4.5), "r": 0.75, "crate": false},
+				{"pos": Vector2(7.0, 4.5), "r": 0.75, "crate": false},
+				{"pos": Vector2(-3.0, -2.5), "r": 0.65, "crate": true},
+				{"pos": Vector2(3.0, 2.5), "r": 0.65, "crate": true},
+				{"pos": Vector2(-3.0, 2.5), "r": 0.65, "crate": true},
+				{"pos": Vector2(3.0, -2.5), "r": 0.65, "crate": true}
+			]
 var _anim_t: float = 0.0
 
 var _apple_mat: StandardMaterial3D
@@ -197,9 +263,16 @@ func _clear_dynamic_nodes() -> void:
 
 
 func reset_game() -> void:
+	_stage = 1
+	_start_arena()
+	super.reset_game()
+
+
+func _start_arena() -> void:
 	if _world3d == null:
 		return
 	_clear_dynamic_nodes()
+	_stage_goal = 11 + (_stage - 1) * 3
 	_p_pos = Vector2(-5.5, 2.5)
 	_p_angle = 0.0
 	_p_target_angle = 0.0
@@ -209,18 +282,9 @@ func reset_game() -> void:
 	for i in range(40):
 		_p_trail.append(_p_pos - Vector2(float(i) * 0.16, 0.0))
 
-	# 3D Obstacles (stone pillars + wooden crates cleanly away from center spawn!)
 	var pillar_mat := _make_mat(Color(0.46, 0.44, 0.48), 0.7)
 	var crate_mat := _make_mat(Color(0.56, 0.34, 0.16), 0.65)
-	var obs_coords := [
-		{"pos": Vector2(-6.0, -4.0), "r": 0.72, "crate": false},
-		{"pos": Vector2(-6.0, 4.0), "r": 0.72, "crate": false},
-		{"pos": Vector2(6.0, -4.0), "r": 0.72, "crate": false},
-		{"pos": Vector2(6.0, 4.0), "r": 0.72, "crate": false},
-		{"pos": Vector2(0.0, -4.8), "r": 0.68, "crate": true},
-		{"pos": Vector2(0.0, 4.8), "r": 0.68, "crate": true},
-		{"pos": Vector2(0.0, 0.0), "r": 0.76, "crate": false}
-	]
+	var obs_coords := _build_stage_obstacles()
 	for oc in obs_coords:
 		var node := Node3D.new()
 		var p2: Vector2 = oc["pos"]
@@ -254,8 +318,6 @@ func reset_game() -> void:
 		_spawn_item(false)
 	for _p in range(3):
 		_spawn_item(true)
-
-	super.reset_game()
 
 
 func _make_snake_segment(is_head: bool, head_mat: Material, body_mat: Material) -> Node3D:
@@ -359,6 +421,8 @@ func export_state() -> Dictionary:
 		})
 	return {
 		"score": score,
+		"_stage": _stage,
+		"_stage_goal": _stage_goal,
 		"_p_pos": _p_pos,
 		"_p_angle": _p_angle,
 		"_p_target_angle": _p_target_angle,
@@ -375,6 +439,8 @@ func import_state(data: Dictionary) -> void:
 	if data.is_empty() or _world3d == null:
 		return
 	score = int(data.get("score", 0))
+	_stage = int(data.get("_stage", 1))
+	_stage_goal = int(data.get("_stage_goal", 11 + (_stage - 1) * 3))
 	game_over = false
 	_p_pos = data.get("_p_pos", _p_pos)
 	_p_angle = float(data.get("_p_angle", 0.0))
@@ -543,6 +609,12 @@ func step_game(delta: float) -> void:
 			fn.queue_free()
 			_foods.remove_at(fi)
 			_spawn_item(false)
+			if _p_len >= _stage_goal:
+				add_score(300)
+				_stage += 1
+				AudioSfx.play_fanfare()
+				_start_arena()
+				return
 
 	for pi in range(_poisons.size() - 1, -1, -1):
 		var p: Dictionary = _poisons[pi]
@@ -646,7 +718,7 @@ func step_game(delta: float) -> void:
 						for n2: Node3D in rnodes: n2.visible = false
 						break
 
-	status_changed.emit("Довжина: %d  |  Суперників: 2" % _p_len)
+	status_changed.emit("Етап %d  |  Довжина: %d/%d  |  Суперників: 2" % [_stage, _p_len, _stage_goal])
 	_hud.queue_redraw()
 
 
@@ -657,8 +729,8 @@ func _draw_hud() -> void:
 	if _poison_fx_t > 0.0:
 		_hud.draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.55, 0.12, 0.85, _poison_fx_t * 0.25))
 		_hud.draw_string(f, Vector2(210, 44), "ОТРУТА! -3 СЕГМЕНТИ", HORIZONTAL_ALIGNMENT_CENTER, 220, 16, Color(0.92, 0.52, 1.0))
-	_hud.draw_rect(Rect2(12, 10, 232, 26), Color(0.03, 0.06, 0.05, 0.72))
-	_hud.draw_string(f, Vector2(20, 28), "Яблуко: +25  |  Отрута: -3 сегм.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.94, 0.88))
+	_hud.draw_rect(Rect2(12, 10, 276, 26), Color(0.03, 0.06, 0.05, 0.72))
+	_hud.draw_string(f, Vector2(20, 28), "Етап %d | Яблуко:+25 | Отрута:-3 | Ціль:%d" % [_stage, _stage_goal], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.94, 0.88))
 	if game_over:
 		_hud.draw_rect(Rect2(90, 155, 460, 90), Color(0.05, 0.05, 0.08, 0.88))
 		_hud.draw_rect(Rect2(90, 155, 460, 90), Color(0.95, 0.78, 0.3), false, 2.5)

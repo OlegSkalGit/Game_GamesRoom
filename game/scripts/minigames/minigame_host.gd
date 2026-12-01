@@ -37,7 +37,15 @@ const GAME_SCRIPTS: Dictionary = {
 	"codelock": "res://scripts/minigames/games/game_codelock.gd",
 	"bullscows": "res://scripts/minigames/games/game_bullscows.gd",
 	"tictactoe": "res://scripts/minigames/games/game_tictactoe.gd",
-	"balda": "res://scripts/minigames/games/game_balda.gd"
+	"balda": "res://scripts/minigames/games/game_balda.gd",
+	"connect4": "res://scripts/minigames/games/game_connect4.gd",
+	"reversi": "res://scripts/minigames/games/game_reversi.gd",
+	"billiards": "res://scripts/minigames/games/game_billiards.gd",
+	"airhockey": "res://scripts/minigames/games/game_airhockey.gd",
+	"asteroids": "res://scripts/minigames/games/game_asteroids.gd",
+	"nonogram": "res://scripts/minigames/games/game_nonogram.gd",
+	"pipes": "res://scripts/minigames/games/game_pipes.gd",
+	"mahjong": "res://scripts/minigames/games/game_mahjong.gd"
 }
 
 var _root_panel: ColorRect

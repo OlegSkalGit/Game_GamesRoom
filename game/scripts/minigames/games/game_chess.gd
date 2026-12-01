@@ -20,6 +20,8 @@ var _ai_timer: float = 0.0
 var _cap_white: Array[int] = []
 var _cap_black: Array[int] = []
 var _banner: String = ""
+var _undo_stack: Array = []
+const BTN_UNDO := Rect2(446, 304, 160, 32)
 
 
 func get_game_title() -> String:
@@ -27,10 +29,11 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — обрати фігуру та походити | R — нова партія | Esc — вийти"
+	return "ЛКМ — обрати фігуру та походити | Z — хід назад | R — нова партія"
 
 
 func reset_game() -> void:
+	_undo_stack.clear()
 	_board = [
 		[-4, -2, -3, -5, -6, -3, -2, -4],
 		[-1, -1, -1, -1, -1, -1, -1, -1],
@@ -344,7 +347,27 @@ func step_game(delta: float) -> void:
 				_execute_move(mv)
 
 
+func _do_undo() -> void:
+	if _undo_stack.is_empty() or _turn != 1 or game_over:
+		return
+	var st: Dictionary = _undo_stack.pop_back()
+	_board = st["b"]; _en_passant = st["ep"]
+	_castle_wk = bool(st["cwk"]); _castle_wq = bool(st["cwq"])
+	_castle_bk = bool(st["cbk"]); _castle_bq = bool(st["cbq"])
+	_cap_white.assign(st["cw"]); _cap_black.assign(st["cb"])
+	_last_from = st["lf"]; _last_to = st["lt"]
+	_turn = 1; _selected = Vector2i(-1, -1); _legal_for_sel.clear()
+	AudioSfx.play_ui_click(); queue_redraw()
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_Z:
+		_do_undo()
+
+
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_UNDO.has_point(pos):
+		_do_undo(); return
 	if game_over or _turn != 1:
 		return
 	var gc := floori((pos.x - OX) / CELL)
@@ -353,6 +376,13 @@ func on_mouse_click(pos: Vector2) -> void:
 		return
 	for mv in _legal_for_sel:
 		if (mv["to"] as Vector2i) == Vector2i(gc, gr):
+			_undo_stack.append({
+				"b": _clone_board(_board), "ep": _en_passant,
+				"cwk": _castle_wk, "cwq": _castle_wq, "cbk": _castle_bk, "cbq": _castle_bq,
+				"cw": _cap_white.duplicate(), "cb": _cap_black.duplicate(),
+				"lf": _last_from, "lt": _last_to
+			})
+			if _undo_stack.size() > 24: _undo_stack.pop_front()
 			_execute_move(mv)
 			return
 	var clicked := int(_board[gr][gc])
@@ -451,6 +481,7 @@ func _draw() -> void:
 	draw_string(f, Vector2(446, 92), turn_txt, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(0.86, 0.94, 0.86))
 	draw_string(f, Vector2(446, 135), "Взяті білими: %d" % _cap_black.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
 	draw_string(f, Vector2(446, 160), "Взяті чорними: %d" % _cap_white.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
+	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _turn == 1 and not game_over, Color(0.32, 0.68, 0.92))
 
 	if game_over:
 		draw_game_over_banner(_banner + " — [R] Знову")

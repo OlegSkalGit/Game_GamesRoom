@@ -473,7 +473,7 @@ func _run_checks() -> void:
 	if not _check(main._quest_journal_panel.visible and main._quest_journal_lbl.text.contains(ConfigManager.t("q_explorer_basement_t")), "Quest journal modal failed to open with quests"): return
 	main._toggle_quest_journal()
 	main._toggle_games_map()
-	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("34"), "Games map modal toggle/text failed"): return
+	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("42"), "Games map modal toggle/text failed"): return
 	main._toggle_games_map()
 	if not _check(not main._games_map_panel.visible, "Games map modal failed to close"): return
 
@@ -516,7 +516,7 @@ func _run_checks() -> void:
 	main._roulette_ui.spin_requested.connect(ks_cb)
 	if not _check(main._roulette_ui._spin_btn.text.contains("SPIN") and main._roulette_ui.handle_key(KEY_ENTER) and int(key_spin_cnt[0]) == 1, "Roulette launch button / KEY_ENTER trigger failed"): return
 	main._roulette_ui.close_overlay()
-	print("[PASS] Exit-Left 34-Game Map, 3-Reel Animated Slots, & Full 3D Roulette")
+	print("[PASS] Exit-Left 42-Game Map, 3-Reel Animated Slots, & Full 3D Roulette")
 
 	# 8. Climbable 1-RPM Ferris Wheel on West Hill
 	var fw = world.ferris_wheel
@@ -826,8 +826,17 @@ func _run_checks() -> void:
 	var pit_node: Node = world.race_track.get_node_or_null("RacePitStop")
 	if not _check(pit_node != null and pit_node.get_node_or_null("StartFinishDecal") is Decal and pit_node.get_node_or_null("PitZoneDecal") is Decal, "Race track Decals missing under RacePitStop"): return
 	if not _check(world.casino_room.get_node_or_null("CasinoEntranceDecal") is Decal, "CasinoEntranceDecal missing"): return
-	var water_mi := world.get_node_or_null("LakesWater") as MeshInstance3D
-	if not _check(water_mi != null and water_mi.mesh is PlaneMesh and (water_mi.mesh as PlaneMesh).subdivide_width <= 120, "LakesWater subdivision not optimized"): return
+	var water_root := world.get_node_or_null("LakesWater")
+	if not _check(water_root != null and water_root.get_child_count() >= 3, "LakesWater chunked lake container missing"): return
+	var water_verts_total := 0
+	for w_ch in water_root.get_children():
+		var w_patch := w_ch as MeshInstance3D
+		if not _check(w_patch != null and w_patch.mesh != null, "Invalid LakesWater child patch"): return
+		var w_aabb := w_patch.get_aabb()
+		var casino_core := AABB(Vector3(-22.0, -5.0, -11.0), Vector3(44.0, 10.0, 22.0))
+		if not _check(not w_aabb.intersects(casino_core), "Water patch %s must NOT overlap Casino footprint: %s" % [w_patch.name, w_aabb]): return
+		water_verts_total += (w_patch.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	if not _check(water_verts_total > 100 and water_verts_total < 24000, "LakesWater localized vertex count out of range: %d" % water_verts_total): return
 	var has_shrub := false
 	for bm in world._bush_mms:
 		if bm and bm.name.begins_with("PolyShrub"):
@@ -884,9 +893,11 @@ func _run_checks() -> void:
 		await get_tree().physics_frame
 	if not _check(player.global_position.x < 221.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Boundary 180° turnaround & inward pushback failed: x=%.2f yaw=%.2f" % [player.global_position.x, player._yaw]): return
 
-	# Underground Horror Labyrinth under East Basement Stairs
+	# Underground Horror Labyrinth under East Basement Stairs + Strict Zone Culling & Maze Occluder
 	if not _check(world.terrain.data.get_control_hole(Vector3(14.5, 0.0, -5.0)), "Terrain3D stairwell hole missing at Labyrinth entrance"): return
 	if not _check(world.labyrinth != null and world.labyrinth.verify_bfs_solvable() >= 45, "Underground BasementLabyrinth missing or BFS unsolvable!"): return
+	if not _check(world.labyrinth.get_node_or_null("LabyrinthOccluder") is OccluderInstance3D, "BasementLabyrinth ArrayOccluder3D missing"): return
+	if not _check(not world.labyrinth.visible, "BasementLabyrinth must NOT render while player is upstairs/outdoors"): return
 	if not _check(world.labyrinth.get_teleports().size() == 10 and world.labyrinth.get_monsters_count() >= 6, "Labyrinth teleports (10) or horror monsters missing"): return
 	# Verify jumping clears floor teleport trap whereas low walk triggers it one-way
 	var floor_tp: Dictionary = {}
@@ -897,8 +908,9 @@ func _run_checks() -> void:
 	var ftp_pos: Vector3 = floor_tp["pos"]
 	world.labyrinth._tp_cooldown = 0.0
 	player.global_position = ftp_pos + Vector3(0, 0.72, 0) # High jump apex clears floor rift!
+	world.update_zone_visibility(player.global_position)
 	world.labyrinth._process(0.02)
-	if not _check(player.global_position.distance_to(ftp_pos) < 2.0, "Jumping over floor teleport wrongly warped player!"): return
+	if not _check(world.labyrinth.visible and player.global_position.distance_to(ftp_pos) < 2.0, "Jumping over floor teleport wrongly warped player or hid labyrinth!"): return
 	player.global_position = ftp_pos + Vector3(0, 0.08, 0) # Low floor contact triggers warp
 	world.labyrinth._process(0.02)
 	if not _check(player.global_position.distance_to(floor_tp["dest"] as Vector3) < 1.5, "Low contact on floor teleport failed to warp player one-way!"): return
@@ -906,18 +918,27 @@ func _run_checks() -> void:
 	player.global_position = Vector3(14.5, 2.08, -1.4)
 	player.velocity = Vector3.ZERO
 	player._yaw = 0.0
+	world.update_zone_visibility(player.global_position)
+	if not _check(world.labyrinth.visible, "Labyrinth must become visible at East Basement stair entrance"): return
 	Input.parse_input_event(func_make_key(KEY_W, true))
 	for _lw in range(260):
 		await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_W, false))
 	if not _check(player.global_position.y < -10.0 and player.global_position.z < -18.0, "Player got blocked descending East Basement Labyrinth stairs (y=%.2f z=%.2f)" % [player.global_position.y, player.global_position.z]): return
 
-	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest)
+	# Verify claiming Labyrinth Sanctuary (+400 chips & Quest) + strict underground-only culling inside deep maze!
 	player.global_position = world.labyrinth.get_exit_pos() + Vector3(0, 0.1, 0)
+	for _cf in range(4):
+		await get_tree().process_frame
+	if not _check(world.labyrinth.visible and not world.casino_room.visible and not world.terrain.visible and not water_root.visible and not world.sky3d.sky_enabled and not world.sky3d.lights_enabled, "Deep inside dungeon must cull exterior world, sky, AND CasinoRoom"): return
 	main._on_interact_prop_requested("labyrinth_altar")
-	if not _check(player.global_position.y >= 1.8 and main._quests.chips >= 400, "Labyrinth Sanctuary claim failed to reward 400 chips and return upstairs!"): return
+	for _rf in range(3):
+		await get_tree().process_frame
+	if not _check(player.global_position.y >= 1.8 and main._quests.chips >= 400 and world.casino_room.visible and world.terrain.visible and water_root.visible and world.sky3d.sky_enabled, "Labyrinth Sanctuary claim failed to reward 400 chips and restore Casino/Exterior/Sky!"): return
 	player.set_controls_active(false)
 	player.reset_to_casino_spawn()
+	world.update_zone_visibility(player.global_position)
+	if not _check(not world.labyrinth.visible, "Returning to 1F Casino must hide BasementLabyrinth again"): return
 
 	# Verify main._process preserves Python 3D biome track & check minigame fixes
 	host.open_game("python3d")
@@ -947,7 +968,184 @@ func _run_checks() -> void:
 	if not _check(m3_g._has_valid_move(), "Match-3 initial board had no valid moves"): return
 	host.close_game()
 
-	# Puzzle expansion (>=14 pictures, up to 48 pieces, tray pagination) + Config Save & Auto-Resume across ALL 34 minigames!
+	# 14. New 8 Games (Playability, Multi-Level Counts & Rule Compliance) + Upgraded Classic Games Verification!
+	if not _check(MinigameHost.GAME_SCRIPTS.size() == 42 and world.casino_room.paintings.size() == 42, "Expected 42 games & 42 paintings"): return
+
+	# Connect 4: 15 levels (12 verified puzzles + 3 AI duels), winning drop & undo
+	if not _check(host.open_game("connect4"), "Failed to open connect4"): return
+	var c4 = host.get_active_game()
+	if not _check(c4.TOTAL_LEVELS == 15 and c4.PUZZLES.size() == 12, "Connect4 level count mismatch"): return
+	var hc0: int = int(c4.PUZZLES[0]["hint_col"])
+	c4._place_disc(hc0, 1)
+	if not _check(c4._winner == 1 and c4.score > 0, "Connect4 Puzzle #1 winning hint_col did not win"): return
+	c4._load_level(13)
+	c4._place_disc(3, 1)
+	c4._do_undo()
+	if not _check(int(c4._grid[5][3]) == 0, "Connect4 Undo failed to clear disc"): return
+	host.close_game()
+
+	# Reversi: 12 levels, 6x6 starter & 8x8 openings, 8-dir flips & undo
+	if not _check(host.open_game("reversi"), "Failed to open reversi"): return
+	var rv = host.get_active_game()
+	if not _check(rv.TOTAL_LEVELS == 12 and rv._n == 6, "Reversi level count / L1 size mismatch"): return
+	var rv_legal: Array = rv._legal_moves(rv._grid, 1)
+	if not _check(rv_legal.size() == 4, "Reversi initial legal moves must be 4, got %d" % rv_legal.size()): return
+	var m0: Vector2i = rv_legal[0]
+	rv._apply_move(m0.x, m0.y, 1)
+	if not _check(rv._counts().x == 4 and rv.score > 0, "Reversi flip/score mismatch after first move"): return
+	rv.on_key_pressed(KEY_Z)
+	if not _check(rv._counts().x == 2 and rv._counts().y == 2, "Reversi Undo failed"): return
+	rv._load_level(4)
+	if not _check(rv._n == 8, "Reversi L4 must be 8x8"): return
+	host.close_game()
+
+	# Nonogram: 24 levels, clue solving & win detection
+	if not _check(host.open_game("nonogram"), "Failed to open nonogram"): return
+	var ng = host.get_active_game()
+	if not _check(ng.LEVELS.size() == 24, "Nonogram expected 24 levels, got %d" % ng.LEVELS.size()): return
+	for r_i in range(ng._rows):
+		for c_i in range(ng._cols):
+			if int(ng._target[r_i][c_i]) == 1:
+				ng._toggle_cell(c_i, r_i, 1)
+	if not _check(ng._solved and ng.score >= 100, "Nonogram completion win detection failed"): return
+	host.close_game()
+
+	# Pipes: 24 levels, full 100% grid fill check
+	if not _check(host.open_game("pipes"), "Failed to open pipes"): return
+	var pp = host.get_active_game()
+	if not _check(pp.LEVELS.size() == 24 and pp._n == 5, "Pipes expected 24 levels starting 5x5"): return
+	pp._load_level(23)
+	if not _check(pp._n == 9 and pp._pairs.size() >= 7, "Pipes L24 expected 9x9 grid"): return
+	host.close_game()
+
+	# Billiards 8-Ball: 12 levels, Level 10 multi-group target fix, early 8-ball foul & legal 8-ball win
+	if not _check(host.open_game("billiards"), "Failed to open billiards"): return
+	var bl = host.get_active_game()
+	if not _check(bl.TOTAL_LEVELS == 12, "Billiards expected 12 levels"): return
+	bl._load_level(10)
+	if not _check(bl._player_group == 0 and bl._remaining_targets(0) >= 8, "Billiards L10 must require clearing all 9-10 target balls before 8-ball"): return
+	bl._load_level(1)
+	bl._potted_this_turn = [8] # Foul: pocketed 8 while ball 1 alive!
+	bl._resolve_turn_end()
+	if not _check(bl.game_over, "Billiards failed to flag early 8-ball foul"): return
+	bl._load_level(1)
+	for bi_idx in range(bl._balls.size()):
+		if int(bl._balls[bi_idx]["t"]) == 1: bl._balls[bi_idx]["alive"] = false
+	var ci_b: int = int(bl._cue_idx())
+	var b8_pos := Vector2.ZERO
+	for b_item in bl._balls:
+		if int(b_item["t"]) == 8: b8_pos = b_item["p"]
+	bl._balls[ci_b]["p"] = b8_pos - Vector2(36.0, 0.0)
+	bl._potted_this_turn = [8]
+	bl._resolve_turn_end()
+	if not _check(bl._won_stage and bl.score > 0, "Billiards legal 8-ball pot failed to win stage"): return
+	bl._load_level(12)
+	if not _check(bl._balls.size() == 16, "Billiards 8-Ball rack must have 16 balls"): return
+	host.close_game()
+
+	# Air Hockey: 10 stages, bumpers on arena 4+, mallet bounds & goal scoring
+	if not _check(host.open_game("airhockey"), "Failed to open airhockey"): return
+	var ah = host.get_active_game()
+	if not _check(ah.TOTAL_LEVELS == 10, "Air Hockey expected 10 arenas"): return
+	ah._load_level(7)
+	if not _check(ah._bumpers.size() >= 3, "Air Hockey arena 7 bumpers missing"): return
+	ah._puck_pos = Vector2(ah.RINK.end.x + 2.0, (ah.GOAL_TOP + ah.GOAL_BOT) * 0.5)
+	ah._puck_vel = Vector2(200.0, 0.0)
+	ah.step_game(0.02)
+	if not _check(ah._p_goals == 1 and ah.score >= 120, "Air Hockey right goal scoring failed"): return
+	host.close_game()
+
+	# Asteroids: 12 waves, firing & Hyperspace
+	if not _check(host.open_game("asteroids"), "Failed to open asteroids"): return
+	var ast = host.get_active_game()
+	if not _check(ast.TOTAL_WAVES == 12 and ast._asteroids.size() >= 4, "Asteroids expected 12 waves & asteroids spawned"): return
+	ast.handle_input_event(func_make_key(KEY_SPACE, true))
+	ast.step_game(0.05)
+	ast.handle_input_event(func_make_key(KEY_SPACE, false))
+	if not _check(ast._bullets.size() >= 1, "Asteroids failed to fire bullet on Space"): return
+	ast.on_key_pressed(KEY_SHIFT)
+	if not _check(ast._invuln_t > 0.0, "Asteroids Hyperspace did not set safety invulnerability"): return
+	host.close_game()
+
+	# Mahjong: 16 layouts, even tiles & available matching free pairs across all 16
+	if not _check(host.open_game("mahjong"), "Failed to open mahjong"): return
+	var mj = host.get_active_game()
+	if not _check(mj.TOTAL_LEVELS == 16, "Mahjong expected 16 layouts"): return
+	for mj_lv in [1, 4, 8, 12, 16]:
+		mj._load_level(mj_lv)
+		if not _check(mj._tiles.size() % 2 == 0 and mj._tiles.size() >= 36 and mj._available_pairs().size() >= 1, "Mahjong layout %d invalid or zero free pairs" % mj_lv): return
+	mj.on_key_pressed(KEY_H)
+	if not _check(mj._hint_pair.size() == 2, "Mahjong Hint failed to highlight pair"): return
+	host.close_game()
+
+	# Upgraded classics spot-checks: Sokoban 32, Pac-Man 8, Tanks 12 (+bullet cancel), Mario 10, Zuma 12, Sudoku unique, Tetris hold/7bag, Fifteen reset, Minesweeper 6
+	if not _check(host.open_game("sokoban"), "Failed open sokoban"): return
+	var sk = host.get_active_game()
+	if not _check(sk.LEVELS.size() == 32, "Sokoban expected 32 levels"): return
+	host.close_game()
+
+	if not _check(host.open_game("pacman"), "Failed open pacman"): return
+	var pm_up = host.get_active_game()
+	if not _check(pm_up.MAPS.size() == 8, "Pacman expected 8 maps"): return
+	for mi in range(1, 9):
+		pm_up._level = mi; pm_up._load_maze()
+		if not _check(not pm_up._is_wall(pm_up._fruit_pos), "Pacman M%d fruit inside wall" % mi): return
+	host.close_game()
+
+	if not _check(host.open_game("tanks"), "Failed open tanks"): return
+	var tk = host.get_active_game()
+	if not _check(tk.MAPS.size() == 12, "Tanks expected 12 maps"): return
+	tk._bullets = [
+		{"pos": Vector2(300, 200), "vel": Vector2(200, 0), "from_player": true, "pierce": false},
+		{"pos": Vector2(304, 200), "vel": Vector2(-200, 0), "from_player": false, "pierce": false}
+	]
+	tk.step_game(0.02)
+	if not _check(tk._bullets.is_empty(), "Tanks opposing bullets failed to cancel each other"): return
+	host.close_game()
+
+	if not _check(host.open_game("mario"), "Failed open mario"): return
+	var mr_g = host.get_active_game()
+	if not _check(mr_g.TOTAL_LEVELS == 10, "Mario expected 10 levels"): return
+	mr_g._level = 10; mr_g._build_level()
+	if not _check(mr_g._solids.size() >= 6, "Mario L10 failed to build geometry"): return
+	host.close_game()
+
+	if not _check(host.open_game("bomberman"), "Failed open bomberman"): return
+	var bm_g = host.get_active_game()
+	if not _check(bm_g.TOTAL_STAGES == 12, "Bomberman expected 12 stages"): return
+	host.close_game()
+
+	if not _check(host.open_game("sudoku"), "Failed open sudoku"): return
+	var sd_g = host.get_active_game()
+	if not _check(sd_g.NUM_STAGES == 15, "Sudoku expected 15 stages"): return
+	for d_i in range(3):
+		sd_g._build_puzzle(d_i, 7)
+		if not _check(sd_g._count_solutions(sd_g._grid, 2) == 1, "Sudoku diff %d generated non-unique grid!" % d_i): return
+	host.close_game()
+
+	if not _check(host.open_game("tetris"), "Failed open tetris"): return
+	var tt_g = host.get_active_game()
+	var c0: int = tt_g._cur_idx
+	tt_g.on_key_pressed(KEY_C)
+	if not _check(tt_g._hold_idx == c0, "Tetris Hold [C] failed"): return
+	tt_g.on_key_pressed(KEY_PAGEDOWN)
+	if not _check(tt_g._challenge_lv == 1, "Tetris Garbage Challenge stage switch failed"): return
+	host.close_game()
+
+	if not _check(host.open_game("fifteen"), "Failed open fifteen"): return
+	var ff_g = host.get_active_game()
+	ff_g.add_score(250)
+	ff_g.on_mouse_click(ff_g.BTN_SIZE.get_center())
+	if not _check(ff_g._n == 5 and ff_g.score == 0, "Fifteen BTN_SIZE failed to change grid or reset stale score"): return
+	host.close_game()
+
+	if not _check(host.open_game("minesweeper"), "Failed open minesweeper"): return
+	var ms_g = host.get_active_game()
+	if not _check(ms_g.MODES.size() == 6, "Minesweeper expected 6 modes"): return
+	host.close_game()
+	print("[PASS] All 8 New Games + Expanded Level Packs & Rule Fixes Verified!")
+
+	# Puzzle expansion (>=14 pictures, up to 48 pieces, tray pagination) + Config Save & Auto-Resume across ALL 42 minigames!
 	ConfigManager.minigame_states.clear()
 	ConfigManager.save_config()
 	if not _check(host.open_game("puzzle"), "Failed to open puzzle for expansion check"): return
@@ -994,7 +1192,7 @@ func _run_checks() -> void:
 	sn_r.step_game(0.05)
 	host.close_game()
 
-	# Round-trip save -> close -> load_config -> open -> resume -> step across ALL 34 games!
+	# Round-trip save -> close -> load_config -> open -> resume -> step across ALL 42 games!
 	ConfigManager.minigame_states.clear()
 	ConfigManager.save_config()
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
@@ -1017,7 +1215,7 @@ func _run_checks() -> void:
 		host.close_game()
 	ConfigManager.minigame_states.clear()
 	ConfigManager.save_config()
-	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle & All 34 Minigame Save/Resume")
+	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle & All 42 Minigame Save/Resume")
 
 	main.queue_free()
 	await get_tree().process_frame

@@ -38,6 +38,7 @@ var _enemies: Array[Dictionary] = []
 var _popups: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
 
+const TOTAL_LEVELS := 10
 const LEVEL_END_X := 2680.0
 const FLAG_X := 2460.0
 const CASTLE_X := 2575.0
@@ -48,7 +49,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "A/D — біг | W/Пробіл — стрибок | S/▼ на трубі — увійти | Shift — біг/вогонь | R — заново"
+	return "A/D — біг | W/Пробіл — стрибок | S/▼ — труба | Shift — вогонь | PgUp/PgDn — рівень (%d) | R — заново" % TOTAL_LEVELS
 
 
 func reset_game() -> void:
@@ -76,8 +77,10 @@ func _build_level() -> void:
 		_build_level_1()
 	elif _level == 2:
 		_build_level_2()
-	else:
+	elif _level == 3:
 		_build_level_3()
+	else:
+		_build_themed_level(_level)
 
 
 func _add_staircase_and_goal(base_y: float = 340.0) -> void:
@@ -238,6 +241,67 @@ func _build_level_3() -> void:
 	]
 
 
+func _build_themed_level(lv: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7200 + lv * 313
+	_solids = [{"rect": Rect2(0, 340, 440, 60), "kind": "ground"}]
+	_qblocks = [{"rect": Rect2(240, 250, 28, 26), "used": false, "loot": "power", "bump": 0.0}]
+	_coins = []
+	_enemies = []
+
+	if lv % 3 == 1:
+		# Castle / Cavern Stone Ceiling
+		_solids.append({"rect": Rect2(160, 42, 1660, 24), "kind": "stone"})
+
+	# Chain guaranteed-jumpable platforms/ground spans across x = 440 .. 1880!
+	var cur_x := 440.0
+	var cur_y := 340.0
+	var idx := 0
+	while cur_x < 1800.0:
+		var gap := 62.0 + float((lv * 7 + idx * 13) % 28) # strictly 62..89 px (<< 160px jump reach!)
+		var seg_x := cur_x + gap
+		var seg_w := clampf(190.0 + float((lv * 19 + idx * 31) % 120), 160.0, 1865.0 - seg_x)
+		if seg_w < 110.0:
+			break
+		var use_ground := (lv % 2 == 0 and idx % 2 == 0) or idx == 0
+		var next_y := 340.0 if use_ground else clampf(cur_y + float([-52, -40, 38, 56][(lv + idx) % 4]), 205.0, 325.0)
+		if cur_y - next_y > 76.0:
+			next_y = cur_y - 72.0 # strictly <= 76px step up (<< 112px jump apex!)
+		if next_y >= 338.0:
+			_solids.append({"rect": Rect2(seg_x, 340, seg_w, 60), "kind": "ground"})
+		else:
+			_solids.append({"rect": Rect2(seg_x, next_y, seg_w, 24), "kind": "stone"})
+
+		# Optional warp pipe on one middle platform leading to bonus cavern
+		if idx == 2:
+			_solids.append({"rect": Rect2(seg_x + seg_w * 0.45, next_y - 68, 48, 68), "kind": "pipe", "warp": "bonus_%d" % lv, "exit_x": 1980.0})
+		elif idx == 1 or idx == 3:
+			var by := maxf(118.0, next_y - 92.0)
+			_solids.append({"rect": Rect2(seg_x + 36, by, 84, 26), "kind": "brick", "broken": false, "bump": 0.0})
+			_qblocks.append({"rect": Rect2(seg_x + 64, by - 78.0 if idx == 3 else by, 28, 26), "used": false, "loot": "power" if idx == 3 else "coin", "bump": 0.0})
+		_coins.append({"pos": Vector2(seg_x + seg_w * 0.5, next_y - 34), "taken": false})
+		_coins.append({"pos": Vector2(seg_x + seg_w * 0.5 + 32, next_y - 34), "taken": false})
+		if seg_w >= 170.0 and idx != 2:
+			var kind := "koopa" if (idx + lv) % 2 == 1 else "goomba"
+			var spd := 66.0 + float(lv) * 4.5
+			_enemies.append({
+				"kind": kind, "x": seg_x + seg_w * 0.5,
+				"y": next_y - (32.0 if kind == "koopa" else 26.0),
+				"vx": -spd if idx % 2 == 0 else spd,
+				"min_x": seg_x + 12.0, "max_x": seg_x + seg_w - 38.0,
+				"alive": true, "shell": false, "squish_t": 0.0
+			})
+		cur_x = seg_x + seg_w
+		cur_y = next_y
+		idx += 1
+
+	# Final stretch safely connected within <= 84px gap from last segment!
+	var final_start := minf(cur_x + 76.0, 1880.0)
+	_solids.append({"rect": Rect2(final_start, 340, 2740.0 - final_start, 60), "kind": "ground"})
+	_solids.append({"rect": Rect2(1980, 268, 48, 72), "kind": "pipe", "exit_only": true})
+	_add_staircase_and_goal(340.0)
+
+
 func _enter_bonus_room(warp_id: String, exit_x: float) -> void:
 	_saved_main = {
 		"solids": _solids.duplicate(true),
@@ -321,6 +385,12 @@ func _player_h() -> float:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_PAGEDOWN:
+		_level = 1 if _level >= TOTAL_LEVELS else _level + 1
+		_build_level(); queue_redraw(); return
+	elif phys_key == KEY_PAGEUP:
+		_level = TOTAL_LEVELS if _level <= 1 else _level - 1
+		_build_level(); queue_redraw(); return
 	if game_over or _won or _pipe_state != 0:
 		return
 	if is_up_key(phys_key) or is_action_key(phys_key):
@@ -451,7 +521,7 @@ func step_game(delta: float) -> void:
 		else:
 			_won_timer += delta
 			if _won_timer >= 0.50:
-				if _level < 3:
+				if _level < TOTAL_LEVELS:
 					_level += 1
 					_build_level()
 					AudioSfx.play_powerup()
@@ -460,7 +530,7 @@ func step_game(delta: float) -> void:
 					_campaign_won = true
 					game_over = true
 					AudioSfx.play_fanfare()
-					status_changed.emit("ПЕРЕМОГА! Усі 3 рівні пройдено!")
+					status_changed.emit("ПЕРЕМОГА! Усі %d рівнів пройдено!" % TOTAL_LEVELS)
 		_cam_x = clampf(_px - 260.0, 0.0, LEVEL_END_X - CANVAS_SIZE.x)
 		queue_redraw()
 		return
@@ -760,12 +830,15 @@ func _draw_mario_sprite() -> void:
 
 
 func _draw() -> void:
-	var underground := _in_bonus or _level == 2
+	var underground := _in_bonus or _level == 2 or (_level >= 4 and _level % 3 == 1)
 	if underground:
 		draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.06, 0.14))
-	elif _level == 3:
+	elif _level % 3 == 0:
 		draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.16, 0.12, 0.28))
 		draw_rect(Rect2(0, 200, CANVAS_SIZE.x, 200), Color(0.55, 0.24, 0.28, 0.45))
+	elif _level % 3 == 2:
+		draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.14, 0.36, 0.62))
+		draw_rect(Rect2(0, 210, CANVAS_SIZE.x, 190), Color(0.92, 0.62, 0.34, 0.35))
 	else:
 		draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.36, 0.64, 0.98))
 		draw_rect(Rect2(0, 220, CANVAS_SIZE.x, 180), Color(0.50, 0.76, 1.0, 0.55))
@@ -918,6 +991,6 @@ func _draw() -> void:
 		draw_string(f, pp_txt, str(pop["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, pop["col"])
 
 	if _campaign_won:
-		draw_game_over_banner("ПЕРЕМОГА! Усі 3 рівні пройдено! — [R] Спочатку")
+		draw_game_over_banner("ПЕРЕМОГА! Усі %d рівнів пройдено! — [R] Спочатку" % TOTAL_LEVELS)
 	else:
 		draw_game_over_banner("МАРІО ВТРАТИВ ЖИТТЯ — [R] Спробувати знову")

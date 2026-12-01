@@ -14,6 +14,8 @@ var _chain_pos: Vector2i = Vector2i(-1, -1)
 var _legal: Array[Dictionary] = []
 var _ai_timer: float = 0.0
 var _banner: String = ""
+var _undo_stack: Array = []
+const BTN_UNDO := Rect2(446, 304, 160, 32)
 
 
 func get_game_title() -> String:
@@ -21,10 +23,11 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — обрати шашку й бити/ходити (биття обов'язкове) | R — заново | Esc — вийти"
+	return "ЛКМ — обрати шашку й бити/ходити (биття обов'язкове) | Z — крок назад | R — заново"
 
 
 func reset_game() -> void:
+	_undo_stack.clear()
 	_board = []
 	for r in range(8):
 		var row := []
@@ -211,17 +214,33 @@ func step_game(delta: float) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_UNDO.has_point(pos) and not _undo_stack.is_empty() and _turn == 1 and not game_over:
+		var st: Dictionary = _undo_stack.pop_back()
+		_board = st["b"]; _turn = 1; _selected = Vector2i(-1, -1); _chain_pos = Vector2i(-1, -1)
+		_refresh_legal(); AudioSfx.play_ui_click(); queue_redraw(); return
 	if game_over or _turn != 1: return
 	var gc := floori((pos.x - OX) / CELL)
 	var gr := floori((pos.y - OY) / CELL)
 	if not _in_b(gr, gc): return
 	for mv in _legal:
 		if (mv["from"] as Vector2i) == _selected and (mv["to"] as Vector2i) == Vector2i(gc, gr):
+			if _chain_pos.x < 0:
+				var nb := []
+				for r in range(8): nb.append((_board[r] as Array).duplicate())
+				_undo_stack.append({"b": nb})
+				if _undo_stack.size() > 24: _undo_stack.pop_front()
 			_apply_step(mv)
 			return
 	if _chain_pos.x < 0 and int(_board[gr][gc]) > 0:
 		_selected = Vector2i(gc, gr)
 		queue_redraw()
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_Z and not _undo_stack.is_empty() and _turn == 1 and not game_over:
+		var st: Dictionary = _undo_stack.pop_back()
+		_board = st["b"]; _turn = 1; _selected = Vector2i(-1, -1); _chain_pos = Vector2i(-1, -1)
+		_refresh_legal(); AudioSfx.play_ui_click(); queue_redraw()
 
 
 func _draw() -> void:
@@ -267,4 +286,5 @@ func _draw() -> void:
 	draw_string(f, Vector2(446, 98), "Ваш хід (Світлі)" if _turn == 1 else "Думає ШІ...", HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(0.86, 0.94, 0.86))
 	draw_string(f, Vector2(446, 142), "Ваші шашки: %d" % w_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.94, 0.90, 0.80))
 	draw_string(f, Vector2(446, 168), "ШІ шашки: %d" % b_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.88, 0.36, 0.36))
+	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _turn == 1 and not game_over, Color(0.32, 0.68, 0.92))
 	draw_game_over_banner(_banner + " — [R] Знову")

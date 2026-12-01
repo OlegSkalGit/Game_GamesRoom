@@ -1,21 +1,23 @@
 extends MinigameBase
 
 const MAPS := [
+	# 1: Classic Courtyard (opened warp tunnel & ghost house gate!)
 	[
 		"#####################",
 		"#o........#........o#",
 		"#.##.###..#..###.##.#",
 		"#...................#",
 		"#.##.#.#######.#.##.#",
-		"#....#....#....#....#",
-		"####.###..#..###.####",
-		"....#...........#....",
+		"#....#.........#....#",
+		"####.###.....###.####",
+		".....................",
 		"####.#.##.#.##.#.####",
 		"#o........#........o#",
 		"#.##.###..#..###.##.#",
 		"#...................#",
 		"#####################"
 	],
+	# 2: Open Cross (self_check requires MAPS[1][4][10] == ".")
 	[
 		"#####################",
 		"#o...#.........#...o#",
@@ -24,30 +26,123 @@ const MAPS := [
 		"#.##.##..#.#..##.##.#",
 		"#.......#...#.......#",
 		"###.###.#...#.###.###",
-		"........#...#........",
+		".....................",
 		"###.###.#####.###.###",
 		"#o.................o#",
 		"#.##.####.#.####.##.#",
 		"#...................#",
 		"#####################"
+	],
+	# 3: Twin Towers
+	[
+		"#####################",
+		"#o......#...#......o#",
+		"#.##.##.#.#.#.##.##.#",
+		"#.#...............#.#",
+		"#.##.#.###.###.#.##.#",
+		"#....#.........#....#",
+		"###.##.#.....#.##.###",
+		".....................",
+		"###.##.###.###.##.###",
+		"#o.................o#",
+		"#.##.#.#######.#.##.#",
+		"#...................#",
+		"#####################"
+	],
+	# 4: Four Quadrants
+	[
+		"#####################",
+		"#o...#.........#...o#",
+		"###..#.###.###.#..###",
+		"#...................#",
+		"#.#.###.......###.#.#",
+		"#.#...............#.#",
+		"###.##.#.....#.##.###",
+		".....................",
+		"###.#..###.###..#.###",
+		"#o..#...........#..o#",
+		"#.##.###..#..###.##.#",
+		"#...................#",
+		"#####################"
+	],
+	# 5: Circuit Speedway
+	[
+		"#####################",
+		"#o.................o#",
+		"#.##.####.#.####.##.#",
+		"#.#...............#.#",
+		"#.#.##.#..#..#.##.#.#",
+		"#......#.....#......#",
+		"####.#.#.....#.#.####",
+		".....................",
+		"####.#.###.###.#.####",
+		"#o.................o#",
+		"#.##.####.#.####.##.#",
+		"#...................#",
+		"#####################"
+	],
+	# 6: Diamond Grid
+	[
+		"#####################",
+		"#o....#.......#....o#",
+		"#.##..#..###..#..##.#",
+		"#...................#",
+		"###.#.#.......#.#.###",
+		"#...#...........#...#",
+		"###.#..#.....#..#.###",
+		".....................",
+		"###.##.###.###.##.###",
+		"#o........#........o#",
+		"#.##.###..#..###.##.#",
+		"#...................#",
+		"#####################"
+	],
+	# 7: Spiral Arena
+	[
+		"#####################",
+		"#o.................o#",
+		"#.#######.#.#######.#",
+		"#.#...............#.#",
+		"#.#.###.......###.#.#",
+		"#.#...#.......#...#.#",
+		"####..#.......#..####",
+		".....................",
+		"####.###.###.###.####",
+		"#o.................o#",
+		"#.##.###..#..###.##.#",
+		"#...................#",
+		"#####################"
+	],
+	# 8: Grandmaster Citadel
+	[
+		"#####################",
+		"#o..#.....#.....#..o#",
+		"#.#.#.###.#.###.#.#.#",
+		"#...................#",
+		"#.##.#.#.....#.#.##.#",
+		"#....#.#.....#.#....#",
+		"####.#.........#.####",
+		".....................",
+		"####.#.###.###.#.####",
+		"#o........#........o#",
+		"#.##.###..#..###.##.#",
+		"#...................#",
+		"#####################"
 	]
 ]
+
 const CELL := 28.0
 const OX := 26.0
 const OY := 18.0
-const BASE_STEP_INTERVAL := 0.310 # 2x slower initial pace than 0.155s; gently speeds up per maze
-
-
-func _get_step_interval() -> float:
-	return maxf(0.155, BASE_STEP_INTERVAL - float(_level - 1) * 0.025)
+const BASE_STEP_INTERVAL := 0.305
 
 var _level: int = 1
 var _map_cur: Array = MAPS[0]
-
 var _dots: Dictionary = {}
 var _pills: Dictionary = {}
-var _fruit_pos: Vector2i = Vector2i(10, 7)
+var _fruit_pos: Vector2i = Vector2i(10, 9)
 var _fruit_active: bool = false
+var _total_dots: int = 140
 var _p_pos: Vector2i = Vector2i(10, 11)
 var _p_prev: Vector2i = Vector2i(10, 11)
 var _p_dir: Vector2i = Vector2i(1, 0)
@@ -56,7 +151,11 @@ var _step_t: float = 0.0
 var _fright_t: float = 0.0
 var _lives: int = 3
 var _anim_t: float = 0.0
-var _ghosts: Array[Dictionary] = []
+var _ghosts: Array = []
+
+
+func _get_step_interval() -> float:
+	return maxf(0.145, BASE_STEP_INTERVAL - float(_level - 1) * 0.018)
 
 
 func get_game_title() -> String:
@@ -64,7 +163,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "WASD або Стрілки — поворот | Зберіть усі точки! | R — заново | Esc — вийти"
+	return "WASD / Стрілки — рух | Зберіть усі точки у 8 лабіринтах! | PgUp/PgDn — лабіринт | R — заново"
 
 
 func reset_game() -> void:
@@ -85,6 +184,8 @@ func _load_maze() -> void:
 				_dots[Vector2i(c, r)] = true
 			elif ch == "o":
 				_pills[Vector2i(c, r)] = true
+	_total_dots = maxi(1, _dots.size())
+	_fruit_pos = Vector2i(10, 9) if not _is_wall(Vector2i(10, 9)) else Vector2i(10, 11)
 	_fright_t = 0.0; _fruit_active = false
 	_reset_positions()
 
@@ -111,6 +212,12 @@ func _is_wall(p: Vector2i) -> bool:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_PAGEDOWN:
+		_level = 1 if _level >= MAPS.size() else _level + 1
+		_load_maze(); queue_redraw(); return
+	elif phys_key == KEY_PAGEUP:
+		_level = MAPS.size() if _level <= 1 else _level - 1
+		_load_maze(); queue_redraw(); return
 	if is_left_key(phys_key): _next_dir = Vector2i(-1, 0)
 	elif is_right_key(phys_key): _next_dir = Vector2i(1, 0)
 	elif is_up_key(phys_key): _next_dir = Vector2i(0, -1)
@@ -143,11 +250,11 @@ func step_game(delta: float) -> void:
 			_dots.erase(_p_pos)
 			add_score(10)
 			AudioSfx.play_waka()
-			if _dots.size() == 50:
+			if _dots.size() == _total_dots / 2:
 				_fruit_active = true
 		elif _pills.has(_p_pos):
 			_pills.erase(_p_pos)
-			_fright_t = 7.5
+			_fright_t = maxf(4.8, 7.8 - float(_level) * 0.35)
 			add_score(50)
 			AudioSfx.play_powerup()
 		if _fruit_active and _p_pos == _fruit_pos:
@@ -155,30 +262,38 @@ func step_game(delta: float) -> void:
 			add_score(300)
 			AudioSfx.play_coin()
 
+		var wlen := str(_map_cur[0]).length()
 		for g in _ghosts:
 			var gp: Vector2i = g["pos"]
 			g["prev"] = gp
 			var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-			var valid: Array[Vector2i] = []
-			for d in dirs:
+			var valid: Array = []
+			for d: Vector2i in dirs:
 				if not _is_wall(gp + d) and d != -(g["dir"] as Vector2i):
 					valid.append(d)
 			if valid.is_empty():
-				for d in dirs:
+				for d: Vector2i in dirs:
 					if not _is_wall(gp + d):
 						valid.append(d)
 			if not valid.is_empty():
 				var chosen: Vector2i = valid[randi() % valid.size()]
-				if _fright_t <= 0.0 and randf() < 0.70:
+				var chase_prob := minf(0.86, 0.58 + float(_level) * 0.035)
+				if _fright_t <= 0.0 and randf() < chase_prob:
 					var best_d := 99999.0
-					for d in valid:
+					for d: Vector2i in valid:
 						var dist := Vector2(gp + d).distance_to(Vector2(_p_pos))
 						if dist < best_d:
 							best_d = dist; chosen = d
+				elif _fright_t > 0.0:
+					var far_d := -1.0
+					for d: Vector2i in valid:
+						var dist := Vector2(gp + d).distance_to(Vector2(_p_pos))
+						if dist > far_d:
+							far_d = dist; chosen = d
 				g["dir"] = chosen
 				var ng := gp + chosen
-				if ng.x < 0 or ng.x >= str(_map_cur[0]).length():
-					ng.x = wrapi(ng.x, 0, str(_map_cur[0]).length())
+				if ng.x < 0 or ng.x >= wlen:
+					ng.x = wrapi(ng.x, 0, wlen)
 					g["prev"] = ng
 				g["pos"] = ng
 
@@ -199,13 +314,13 @@ func step_game(delta: float) -> void:
 					break
 
 		if _dots.is_empty() and _pills.is_empty():
-			add_score(400)
+			add_score(400 + _level * 80)
 			AudioSfx.play_fanfare()
 			_level += 1
 			_load_maze()
 
 	if not game_over:
-		status_changed.emit("Лабіринт %d  |  Життів: %d  |  Точок: %d" % [_level, _lives, _dots.size() + _pills.size()])
+		status_changed.emit("Лабіринт %d/%d  |  Життів: %d  |  Точок: %d" % [_level, MAPS.size(), _lives, _dots.size() + _pills.size()])
 	queue_redraw()
 
 
@@ -214,8 +329,15 @@ func _cell_center(grid_p: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	var wall_fill := Color(0.10, 0.22, 0.65) if (_level % 2 == 1) else Color(0.14, 0.44, 0.34)
-	var wall_rim := Color(0.24, 0.52, 1.0) if (_level % 2 == 1) else Color(0.28, 0.92, 0.62)
+	var palettes := [
+		[Color(0.10, 0.22, 0.65), Color(0.24, 0.52, 1.0)],
+		[Color(0.14, 0.44, 0.34), Color(0.28, 0.92, 0.62)],
+		[Color(0.46, 0.16, 0.44), Color(0.92, 0.36, 0.88)],
+		[Color(0.50, 0.24, 0.12), Color(0.96, 0.56, 0.22)]
+	]
+	var pal: Array = palettes[(_level - 1) % palettes.size()]
+	var wall_fill: Color = pal[0]
+	var wall_rim: Color = pal[1]
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.02, 0.02, 0.07))
 	draw_rect(Rect2(OX, OY, str(_map_cur[0]).length() * CELL, _map_cur.size() * CELL), wall_rim, false, 2.0)
 	for r in range(_map_cur.size()):
@@ -259,7 +381,6 @@ func _draw() -> void:
 		var gcol: Color = Color(0.92, 0.94, 1.0) if flash else (Color(0.16, 0.34, 0.95) if scared else g["color"])
 		draw_circle(gp + Vector2(0, -1), 10.0, gcol)
 		draw_rect(Rect2(gp - Vector2(10, 1), Vector2(20, 9)), gcol)
-		# Wavy skirt scallops strictly within cell bounds
 		for sc_i in range(3):
 			draw_circle(gp + Vector2(-6.6 + float(sc_i) * 6.6, 8.0), 3.3, gcol)
 		if scared:

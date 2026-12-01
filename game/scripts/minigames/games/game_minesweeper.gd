@@ -1,9 +1,12 @@
 extends MinigameBase
 
 const MODES := [
+	{"name": "6x6", "cols": 6, "rows": 6, "mines": 5},
 	{"name": "9x9", "cols": 9, "rows": 9, "mines": 10},
-	{"name": "12x10", "cols": 12, "rows": 10, "mines": 20},
-	{"name": "16x10", "cols": 16, "rows": 10, "mines": 34}
+	{"name": "12x9", "cols": 12, "rows": 9, "mines": 18},
+	{"name": "14x10", "cols": 14, "rows": 10, "mines": 26},
+	{"name": "16x10", "cols": 16, "rows": 10, "mines": 34},
+	{"name": "20x12", "cols": 20, "rows": 12, "mines": 50}
 ]
 const NUM_COLS: Array[Color] = [
 	Color.WHITE, Color(0.28, 0.62, 1.0), Color(0.26, 0.82, 0.36), Color(0.96, 0.28, 0.28),
@@ -11,7 +14,7 @@ const NUM_COLS: Array[Color] = [
 	Color(0.92, 0.92, 0.92), Color(0.66, 0.70, 0.74)
 ]
 
-var _mode_idx: int = 0
+var _mode_idx: int = 1
 var _cols: int = 9
 var _rows: int = 9
 var _mines_total: int = 10
@@ -23,7 +26,10 @@ var _first_click: bool = true
 var _won: bool = false
 var _cursor: Vector2i = Vector2i(4, 4)
 
-const BTN_MODES: Array[Rect2] = [Rect2(24, 14, 72, 28), Rect2(104, 14, 78, 28), Rect2(190, 14, 82, 28)]
+const BTN_MODES: Array[Rect2] = [
+	Rect2(14, 14, 58, 28), Rect2(76, 14, 58, 28), Rect2(138, 14, 62, 28),
+	Rect2(204, 14, 66, 28), Rect2(274, 14, 66, 28), Rect2(344, 14, 66, 28)
+]
 
 
 func get_game_title() -> String:
@@ -31,7 +37,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ / Пробіл — відкрити | ПКМ / F — прапорець | 1/2/3 — складність | R — заново | Esc — вийти"
+	return "ЛКМ / Пробіл — відкрити | ПКМ / F — прапорець | 1-6 / PgUp,PgDn — 6 рівнів | R — заново"
 
 
 func reset_game() -> void:
@@ -164,8 +170,11 @@ func _check_win() -> void:
 			if not bool(_mines[r][c]) and not bool(_revealed[r][c]): rem += 1
 	if rem == 0:
 		_won = true
+		for r2 in range(_rows):
+			for c2 in range(_cols):
+				if bool(_mines[r2][c2]): _flagged[r2][c2] = true
 		game_over = true
-		add_score(300)
+		add_score(300 + _mode_idx * 100)
 		AudioSfx.play_fanfare()
 		status_changed.emit("ПЕРЕМОГА! Усі міни знешкоджено!")
 	else:
@@ -200,9 +209,12 @@ func on_right_click(pos: Vector2) -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
-	if phys_key == KEY_1: _setup_mode(0); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
-	if phys_key == KEY_2: _setup_mode(1); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
-	if phys_key == KEY_3: _setup_mode(2); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
+	if phys_key >= KEY_1 and phys_key <= KEY_6:
+		_setup_mode(phys_key - KEY_1); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
+	if phys_key == KEY_PAGEDOWN:
+		_setup_mode((_mode_idx + 1) % MODES.size()); score = 0; score_changed.emit(0); return
+	if phys_key == KEY_PAGEUP:
+		_setup_mode(posmod(_mode_idx - 1, MODES.size())); score = 0; score_changed.emit(0); return
 	if is_left_key(phys_key): _cursor.x = maxi(0, _cursor.x - 1)
 	elif is_right_key(phys_key): _cursor.x = mini(_cols - 1, _cursor.x + 1)
 	elif is_up_key(phys_key): _cursor.y = maxi(0, _cursor.y - 1)

@@ -107,13 +107,18 @@ func _ai_shoot() -> void:
 		if cand.x >= 0 and cand.x < 10 and cand.y >= 0 and cand.y < 10 and int(_e_shots[cand.y][cand.x]) == 0:
 			target = cand; break
 	if target.x < 0:
+		var parity: Array[Vector2i] = []
 		var cands: Array[Vector2i] = []
 		for r in range(10):
 			for c in range(10):
 				if int(_e_shots[r][c]) == 0:
-					cands.append(Vector2i(c, r))
-		if cands.is_empty(): return
-		target = cands[randi() % cands.size()]
+					var cell := Vector2i(c, r)
+					cands.append(cell)
+					if (r + c) % 2 == 0:
+						parity.append(cell)
+		var pool := parity if not parity.is_empty() else cands
+		if pool.is_empty(): return
+		target = pool[randi() % pool.size()]
 
 	if int(_p_grid[target.y][target.x]) == 1:
 		_e_shots[target.y][target.x] = 2

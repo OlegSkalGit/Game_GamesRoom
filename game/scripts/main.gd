@@ -1119,6 +1119,10 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 			if _player:
 				_player.global_position = Vector3(14.5, 2.08, 0.2)
 				_player.velocity = Vector3.ZERO
+				if _world:
+					_world.set_world_focus(_player, true)
+					if _world.weather:
+						_world.weather.sync_visuals_now(false)
 				_flash_horror_overlay(Color(0.95, 0.85, 0.35, 0.55))
 
 

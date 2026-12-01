@@ -4,21 +4,20 @@ extends MinigameBase
 # Flip cards to find matching pairs with 4x4 (16 cards) and 6x4 (24 cards) grids!
 
 const BTN_MODE := Rect2(492, 86, 128, 38)
+const GRIDS := [Vector2i(4, 3), Vector2i(4, 4), Vector2i(5, 4), Vector2i(6, 4), Vector2i(6, 5), Vector2i(6, 6)]
 const SYMBOLS := [
-	{"lbl": "♦", "col": Color(0.95, 0.25, 0.25)},
-	{"lbl": "♠", "col": Color(0.22, 0.72, 0.98)},
-	{"lbl": "♣", "col": Color(0.24, 0.88, 0.44)},
-	{"lbl": "♥", "col": Color(0.96, 0.36, 0.62)},
-	{"lbl": "★", "col": Color(0.98, 0.82, 0.18)},
-	{"lbl": "☀", "col": Color(0.98, 0.56, 0.16)},
-	{"lbl": "☾", "col": Color(0.68, 0.48, 0.98)},
-	{"lbl": "♛", "col": Color(0.24, 0.92, 0.82)},
-	{"lbl": "7", "col": Color(1.00, 0.90, 0.38)},
-	{"lbl": "⚓", "col": Color(0.45, 0.82, 0.96)},
-	{"lbl": "⚡", "col": Color(0.98, 0.92, 0.24)},
-	{"lbl": "✿", "col": Color(0.96, 0.52, 0.88)}
+	{"lbl": "♦", "col": Color(0.95, 0.25, 0.25)}, {"lbl": "♠", "col": Color(0.22, 0.72, 0.98)},
+	{"lbl": "♣", "col": Color(0.24, 0.88, 0.44)}, {"lbl": "♥", "col": Color(0.96, 0.36, 0.62)},
+	{"lbl": "★", "col": Color(0.98, 0.82, 0.18)}, {"lbl": "☀", "col": Color(0.98, 0.56, 0.16)},
+	{"lbl": "☾", "col": Color(0.68, 0.48, 0.98)}, {"lbl": "♛", "col": Color(0.24, 0.92, 0.82)},
+	{"lbl": "7", "col": Color(1.00, 0.90, 0.38)}, {"lbl": "⚓", "col": Color(0.45, 0.82, 0.96)},
+	{"lbl": "⚡", "col": Color(0.98, 0.92, 0.24)}, {"lbl": "✿", "col": Color(0.96, 0.52, 0.88)},
+	{"lbl": "❖", "col": Color(0.40, 0.95, 0.68)}, {"lbl": "♫", "col": Color(0.92, 0.46, 0.26)},
+	{"lbl": "⚑", "col": Color(0.42, 0.68, 0.98)}, {"lbl": "❄", "col": Color(0.65, 0.94, 1.00)},
+	{"lbl": "▲", "col": Color(0.95, 0.34, 0.48)}, {"lbl": "●", "col": Color(0.56, 0.92, 0.32)}
 ]
 
+var _grid_idx: int = 1
 var _cols: int = 4
 var _rows: int = 4
 var _cards: Array[Dictionary] = []
@@ -84,11 +83,10 @@ func step_game(delta: float) -> void:
 
 func on_mouse_click(pos: Vector2) -> void:
 	if BTN_MODE.has_point(pos):
-		var next_cols := 6 if _cols == 4 else 4
+		_grid_idx = (_grid_idx + 1) % GRIDS.size()
+		_cols = GRIDS[_grid_idx].x; _rows = GRIDS[_grid_idx].y
 		AudioSfx.play_ui_click()
 		reset_game()
-		_cols = next_cols
-		_deal_board()
 		return
 	if _hide_t > 0.0 or game_over:
 		return

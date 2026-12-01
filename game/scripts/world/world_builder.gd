@@ -45,6 +45,8 @@ var _baked_track_heights: PackedFloat32Array = PackedFloat32Array()
 var _t3d_noise_tex: Texture2D
 var _t3d_lightweight_shader: Shader
 var _underground_culled: bool = false
+var _labyrinth_visible: bool = true
+var _casino_culled_in_maze: bool = false
 
 
 static func _use_lightweight_terrain_shader() -> bool:
@@ -112,11 +114,13 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 
 	ConfigManager.graphics_changed.connect(_apply_graphics_settings)
 	_apply_graphics_settings()
+	update_zone_visibility(player.global_position if player else Vector3(0.0, 6.12, 4.4))
 
 
 func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 	if target == null:
 		return
+	update_zone_visibility(target.global_position)
 	if _underground_culled and not snap_now:
 		if weather:
 			weather.player_node = target
@@ -135,6 +139,36 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 		sg_singleton.call("set_player_position", target.global_position)
 
 
+func update_zone_visibility(p_pos: Vector3) -> void:
+	# 1. Show dungeon (BasementLabyrinth) ONLY inside/descending it or near East Basement tunnel mouth
+	var in_lab_or_shaft := p_pos.y < -1.5
+	var near_lab_stairs := (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
+	var want_lab := in_lab_or_shaft or near_lab_stairs
+	if is_instance_valid(labyrinth) and (want_lab != _labyrinth_visible or labyrinth.visible != want_lab):
+		_labyrinth_visible = want_lab
+		labyrinth.visible = want_lab
+		labyrinth.set_process(want_lab)
+
+	# 2. When deep inside dungeon past the stair tunnel bend, hide CasinoRoom so ONLY dungeon renders
+	var want_casino_cull := _casino_culled_in_maze
+	if p_pos.y < -10.5 and (p_pos.z < -31.5 or absf(p_pos.x - 14.5) > 6.5):
+		want_casino_cull = true
+	elif p_pos.y > -9.2 or (p_pos.z >= -29.0 and absf(p_pos.x - 14.5) <= 5.0):
+		want_casino_cull = false
+	if is_instance_valid(casino_room) and want_casino_cull != _casino_culled_in_maze:
+		_casino_culled_in_maze = want_casino_cull
+		casino_room.visible = not want_casino_cull
+		casino_room.set_process(not want_casino_cull)
+
+	# 3. Tighten camera far plane dynamically by zone/fog
+	var cam := get_viewport().get_camera_3d() if get_viewport() else null
+	if cam:
+		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
+		var target_far := 76.0 if _underground_culled else maxf(300.0, 460.0 * dist_scale)
+		if absf(cam.far - target_far) > 1.0:
+			cam.far = target_far
+
+
 func set_underground_cull(culled: bool) -> void:
 	if _underground_culled == culled:
 		return
@@ -145,6 +179,15 @@ func set_underground_cull(culled: bool) -> void:
 			continue
 		if ch is Node3D:
 			(ch as Node3D).visible = ext_vis
+	if is_instance_valid(_reflection_probe):
+		_reflection_probe.visible = ext_vis
+	if sky3d:
+		if culled:
+			sky3d.hide_sky()
+		else:
+			sky3d.show_sky()
+			var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
+			sky3d.clouds_enabled = clouds_tier > 0
 	if is_instance_valid(wildlife):
 		wildlife.set_process(ext_vis)
 	if is_instance_valid(ferris_wheel):
@@ -855,19 +898,67 @@ func _build_lakes_and_rocks() -> void:
 	_water_mat.shader = load("res://shaders/water_lake.gdshader")
 	_water_mat.set_shader_parameter("sky_tint", Color(0.45, 0.72, 0.96, 1.0))
 
-	var water_mesh := PlaneMesh.new()
-	water_mesh.size = Vector2(280.0, 280.0)
-	water_mesh.subdivide_width = 104
-	water_mesh.subdivide_depth = 104
+	var water_root := Node3D.new()
+	water_root.name = "LakesWater"
+	water_root.position = Vector3(0.0, WATER_LEVEL, 0.0)
+	add_child(water_root)
 
-	var water := MeshInstance3D.new()
-	water.name = "LakesWater"
-	water.mesh = water_mesh
-	water.material_override = _water_mat
-	water.position = Vector3(0.0, WATER_LEVEL, 0.0)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	water.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	add_child(water)
+	# Build tight chunked water surface meshes strictly over actual lake basins (zero geometry under hills/casino!)
+	const W_HALF := 144.0
+	const W_STEP := 2.4
+	const W_CHUNK := 44.0
+	var cols := int(round((W_HALF * 2.0) / W_STEP))
+	var hs := PackedFloat32Array()
+	hs.resize((cols + 1) * (cols + 1))
+	for gz in range(cols + 1):
+		var wz := -W_HALF + float(gz) * W_STEP
+		for gx in range(cols + 1):
+			var wx := -W_HALF + float(gx) * W_STEP
+			hs[gz * (cols + 1) + gx] = sample_height(wx, wz)
+
+	var chunk_quads: Dictionary = {}
+	for gz in range(cols):
+		var z0 := -W_HALF + float(gz) * W_STEP
+		var cz := z0 + W_STEP * 0.5
+		for gx in range(cols):
+			var x0 := -W_HALF + float(gx) * W_STEP
+			var cx := x0 + W_STEP * 0.5
+			if absf(cx) < 24.5 and absf(cz) < 13.5:
+				continue
+			var i00 := gz * (cols + 1) + gx
+			var min_h := minf(minf(hs[i00], hs[i00 + 1]), minf(hs[i00 + cols + 1], hs[i00 + cols + 2]))
+			if min_h > WATER_LEVEL + 0.35:
+				continue
+			var ck := Vector2i(int(floor((cx + W_HALF) / W_CHUNK)), int(floor((cz + W_HALF) / W_CHUNK)))
+			if not chunk_quads.has(ck):
+				chunk_quads[ck] = []
+			(chunk_quads[ck] as Array).append(Vector2(x0, z0))
+
+	for ck in chunk_quads.keys():
+		var st_w := SurfaceTool.new()
+		st_w.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for qp: Vector2 in (chunk_quads[ck] as Array):
+			var x0 := qp.x; var x1 := qp.x + W_STEP
+			var z0 := qp.y; var z1 := qp.y + W_STEP
+			var p00 := Vector3(x0, 0.0, z0)
+			var p10 := Vector3(x1, 0.0, z0)
+			var p11 := Vector3(x1, 0.0, z1)
+			var p01 := Vector3(x0, 0.0, z1)
+			st_w.set_normal(Vector3.UP)
+			st_w.set_uv(Vector2((x0 + W_HALF) / (W_HALF * 2.0), (z0 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p00)
+			st_w.set_uv(Vector2((x1 + W_HALF) / (W_HALF * 2.0), (z0 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p10)
+			st_w.set_uv(Vector2((x1 + W_HALF) / (W_HALF * 2.0), (z1 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p11)
+			st_w.set_uv(Vector2((x0 + W_HALF) / (W_HALF * 2.0), (z0 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p00)
+			st_w.set_uv(Vector2((x1 + W_HALF) / (W_HALF * 2.0), (z1 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p11)
+			st_w.set_uv(Vector2((x0 + W_HALF) / (W_HALF * 2.0), (z1 + W_HALF) / (W_HALF * 2.0))); st_w.add_vertex(p01)
+		var w_mi := MeshInstance3D.new()
+		w_mi.name = "WaterPatch_%d_%d" % [ck.x, ck.y]
+		w_mi.mesh = st_w.commit()
+		w_mi.material_override = _water_mat
+		w_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w_mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		w_mi.visibility_range_end = 250.0
+		water_root.add_child(w_mi)
 
 	# Decimated Photogrammetry Boulders & Low-poly Terrain3D Rocks along lakes & hillsides
 	var rng := RandomNumberGenerator.new()
@@ -904,11 +995,11 @@ func _build_lakes_and_rocks() -> void:
 				b_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.2, rng.randf() * TAU, rng.randf() * 0.2)).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.12, wz)))
 
 	if boulder_mesh and b_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("Boulder", boulder_mesh, null, b_tfs, true, 100.0, 135.0, 3, true))
+		_rock_mms.append_array(_populate_chunked_mm("Boulder", boulder_mesh, null, b_tfs, true, 100.0, 135.0, 6, true))
 	if rock_a_mesh and ra_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("RockA", rock_a_mesh, null, ra_tfs, true, 100.0, 135.0, 3, true))
+		_rock_mms.append_array(_populate_chunked_mm("RockA", rock_a_mesh, null, ra_tfs, true, 100.0, 135.0, 6, true))
 	if rock_b_mesh and rb_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("RockB", rock_b_mesh, null, rb_tfs, true, 100.0, 135.0, 3, true))
+		_rock_mms.append_array(_populate_chunked_mm("RockB", rock_b_mesh, null, rb_tfs, true, 100.0, 135.0, 6, true))
 
 	# Fallen mossy dead tree trunks (decimated ~50x faster!)
 	var trunk_raw := _extract_merged_mesh("res://assets/models/dead_tree_trunk/dead_tree_trunk.gltf")
@@ -1436,15 +1527,15 @@ func _build_cosmo_forest() -> void:
 			var tfs: Array[Transform3D] = []
 			for tf in list:
 				tfs.append(tf)
-			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, true, 0.0, 200.0, 6, true))
+			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, true, 0.0, 200.0, 10, true))
 			if tm1:
-				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, true, 0.0, 200.0, 6, true)
+				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, true, 0.0, 200.0, 10, true)
 				for n in lod1_list:
 					n.visibility_range_begin = 32.0
 					n.visibility_range_end = 78.0
 				_tree_lod1_mms.append_array(lod1_list)
 			if tspr:
-				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 200.0, 6, true)
+				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 200.0, 10, true)
 				for n in spr_list:
 					n.visibility_range_begin = 76.0
 					n.visibility_range_end = 210.0
@@ -1468,7 +1559,7 @@ func _build_cosmo_forest() -> void:
 		for tf in bush_buckets[bi]:
 			btfs.append(tf)
 		if btfs.size() > 0:
-			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 84.0, 135.0, 6, true))
+			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 84.0, 135.0, 8, true))
 
 	var shrub_raw := _extract_merged_mesh("res://assets/models/shrub_01/shrub_01.gltf")
 	if shrub_raw:
@@ -1487,7 +1578,7 @@ func _build_cosmo_forest() -> void:
 			var sc := norm_s * rng.randf_range(0.82, 1.35)
 			ph_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.06, wz)))
 		if ph_tfs.size() > 0:
-			_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 84.0, 125.0, 6, true))
+			_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 84.0, 125.0, 8, true))
 
 
 func _build_simple_grass_and_plants(player: Node3D) -> void:
@@ -1508,8 +1599,8 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var sc := rng.randf_range(0.75, 1.55)
 			var rot := rng.randf() * TAU
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(sc, sc, sc))
-			var gx := clampi(int((wx + 108.0) / 36.0), 0, 5)
-			var gz := clampi(int((wz + 108.0) / 36.0), 0, 5)
+			var gx := clampi(int((wx + 108.0) / 27.0), 0, 7)
+			var gz := clampi(int((wz + 108.0) / 27.0), 0, 7)
 			var gk := Vector2i(gx, gz)
 			if not grass_cells.has(gk):
 				grass_cells[gk] = [] as Array[Transform3D]
@@ -1571,7 +1662,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.50 or h > 15.8: continue
 			var sc := rng.randf_range(0.95, 1.95)
 			fern_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 54.0, 108.0, 4, true))
+		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 54.0, 108.0, 7, true))
 
 	# 3. Diverse Meadow Flora (Blue Lupines, White Chamomile, Crimson Poppies & gentle Gazanias — not a sunflower field!)
 	var gaz_idx := 0
@@ -1595,7 +1686,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(0.65, 1.18)
 				fl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if fl_tfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 48.0, 95.0, 4, true))
+			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 48.0, 95.0, 7, true))
 
 	var wild_specs := [
 		["BlueLupine", 0, Color(0.32, 0.40, 0.95), 62, 6, Vector2(0.85, 1.45)],
@@ -1622,7 +1713,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(sr.x, sr.y)
 				wtfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if wtfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm(str(ws_def[0]), wm, null, wtfs, false, 52.0, 100.0, 4, true))
+			_flower_mms.append_array(_populate_chunked_mm(str(ws_def[0]), wm, null, wtfs, false, 52.0, 100.0, 7, true))
 
 	# 4. 7 Varied Grass Clump Species (5 PolyHaven + Golden Oat Grass + Forest Clover Turf) + PolyHaven Moss Clusters
 	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_large_a_LOD0", "grass_medium_01_small_a_LOD0"]:
@@ -1638,7 +1729,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.42 or h > 15.5: continue
 			var sc := rng.randf_range(1.6, 3.2)
 			cl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 52.0, 102.0, 4, true))
+		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 52.0, 102.0, 7, true))
 
 	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 560], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 620]]:
 		var eg_mesh := _make_grass_variety_mesh(extra_g[1] as Color, float(extra_g[2]), int(extra_g[3]))
@@ -1652,7 +1743,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var sc := rng.randf_range(0.85, 1.55)
 			eg_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if eg_tfs.size() > 0:
-			_grass_clump_mms.append_array(_populate_chunked_mm(str(extra_g[0]), eg_mesh, null, eg_tfs, false, 48.0, 96.0, 4, true))
+			_grass_clump_mms.append_array(_populate_chunked_mm(str(extra_g[0]), eg_mesh, null, eg_tfs, false, 48.0, 96.0, 7, true))
 
 	var moss_raw := _extract_merged_mesh("res://assets/models/moss_01/moss_01.gltf")
 	if moss_raw:
@@ -1673,7 +1764,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := norm_m * rng.randf_range(0.75, 1.45)
 				moss_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.02, wz)))
 		if moss_tfs.size() > 0:
-			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 48.0, 104.0, 4, true))
+			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 48.0, 104.0, 7, true))
 
 	# 5. Floating Lake Water Lilies ("латаття") & Organic Marsh Reed Clusters (never contour lines!)
 	var lily_pad := CylinderMesh.new(); lily_pad.top_radius = 0.42; lily_pad.bottom_radius = 0.42; lily_pad.height = 0.03; lily_pad.radial_segments = 9

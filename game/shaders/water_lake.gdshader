@@ -47,9 +47,6 @@ void vertex() {
 }
 
 void fragment() {
-	if (abs(world_pos.x) < 24.5 && world_pos.z > -13.0 && world_pos.z < 13.0) {
-		discard;
-	}
 	float t = TIME * (0.65 + wind_strength * 0.95);
 	float t_frag = TIME * (0.80 + wave_speed * 1.2 + wind_strength * 1.0);
 	float w_amp = wave_height * (0.60 + wind_strength * 0.75);

@@ -50,8 +50,24 @@ func _build_bunkers() -> void:
 func _spawn_wave() -> void:
 	_enemies.clear()
 	var colors := [Color(0.95, 0.30, 0.85), Color(0.26, 0.88, 0.72), Color(0.96, 0.72, 0.22), Color(0.45, 0.75, 1.0)]
+	var pat := (_wave - 1) % 12
 	for r in range(4):
 		for c in range(9):
+			var keep := true
+			match pat:
+				1: keep = abs(c - 4) >= r # V-Wedge
+				2: keep = abs(c - 4) + abs(r - 1) <= 4 # Diamond
+				3: keep = c != 4 # Twin Columns
+				4: keep = (r + c) % 2 == 0 or r == 0 # Checker Shield
+				5: keep = r < 3 or c in [1, 3, 5, 7] # Assault Wall
+				6: keep = not (r >= 2 and c >= 3 and c <= 5) # Archway
+				7: keep = abs(c - 4) <= 1 or r in [0, 3] # I-Beam Boss
+				8: keep = c % 2 == 0 or r == 2 # Rib Cage
+				9: keep = (r == 0 or c in [0, 2, 4, 6, 8]) # Crown
+				10: keep = not (r == 1 and (c == 1 or c == 7)) # Armored Grid
+				_: keep = true
+			if not keep:
+				continue
 			_enemies.append({
 				"pos": Vector2(85 + c * 56, 48 + r * 34),
 				"color": colors[r % colors.size()],
@@ -59,6 +75,8 @@ func _spawn_wave() -> void:
 				"dive": false,
 				"dive_v": Vector2.ZERO
 			})
+	if pat == 11 or _wave % 4 == 0:
+		_build_bunkers() # Restore bunkers on boss/capstone waves!
 
 
 func step_game(delta: float) -> void:

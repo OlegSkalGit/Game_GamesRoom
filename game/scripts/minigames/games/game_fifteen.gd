@@ -109,6 +109,7 @@ func on_mouse_click(pos: Vector2) -> void:
 		_init_board(); AudioSfx.play_ui_click(); return
 	if BTN_SIZE.has_point(pos):
 		_n = 5 if _n == 4 else (3 if _n == 5 else 4)
+		score = 0; score_changed.emit(0)
 		_init_board(); AudioSfx.play_ui_click(); return
 	var cell := BOARD_SZ / float(_n)
 	var rel := pos - BOARD_ORG

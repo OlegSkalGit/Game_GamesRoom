@@ -404,6 +404,8 @@ func _apply_visual_state(rate: float) -> void:
 			if want_cull != _ext_culled:
 				_ext_culled = want_cull
 				wb.call("set_underground_cull", want_cull)
+		if player_node != null and wb.has_method("update_zone_visibility"):
+			wb.call("update_zone_visibility", player_node.global_position)
 
 	if sky3d.sky and ug_t <= 0.001:
 		var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)

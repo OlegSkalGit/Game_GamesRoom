@@ -43,6 +43,9 @@ func reset_game() -> void:
 	_sparks.clear()
 	_popups.clear()
 	_init_board()
+	for _rtry in range(10):
+		if _has_valid_move(): break
+		_init_board()
 	super.reset_game()
 	status_changed.emit("Рівень %d  |  Ціль: %d  |  Ходів: %d" % [_level, _target, _moves_left])
 
@@ -122,7 +125,8 @@ func _try_swap(a: Vector2i, b: Vector2i) -> void:
 	_combo = 0
 	while not m.is_empty():
 		_combo += 1
-		var pts := m.size() * 25 * _combo
+		var bonus := (120 if m.size() >= 5 else (45 if m.size() == 4 else 0))
+		var pts := m.size() * 25 * _combo + bonus
 		add_score(pts)
 		var sum_p := Vector2.ZERO
 		for p in m:

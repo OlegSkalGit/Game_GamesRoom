@@ -143,8 +143,11 @@ func _ai_step() -> void:
 		elif _all_defended():
 			var tr := _table_ranks()
 			var max_cards := mini(6, _table.size() + _p_hand.size())
+			var open_cnt := 0
+			for tp: Dictionary in _table:
+				if tp["def"] == null: open_cnt += 1
 			var threw := false
-			if _table.size() < max_cards and _p_hand.size() > 0:
+			if _table.size() < max_cards and open_cnt < _p_hand.size():
 				for i in range(_ai_hand.size()):
 					if tr.has(int(_ai_hand[i]["r"])) and (int(_ai_hand[i]["s"]) != _trump_suit or _deck.size() < 4):
 						var tc: Dictionary = _ai_hand[i]
@@ -218,7 +221,10 @@ func on_mouse_click(pos: Vector2) -> void:
 		if Rect2(cp, CARD_SZ).has_point(pos):
 			var c: Dictionary = _p_hand[i]
 			if _attacker == 1:
-				if _table.is_empty() or (_table_ranks().has(int(c["r"])) and _table.size() < 6 and _ai_hand.size() > 0):
+				var open_cnt := 0
+				for tp: Dictionary in _table:
+					if tp["def"] == null: open_cnt += 1
+				if _table.is_empty() or (_table_ranks().has(int(c["r"])) and _table.size() < 6 and open_cnt < _ai_hand.size()):
 					if not _all_defended(): return
 					_p_hand.remove_at(i)
 					_table.append({"atk": c, "def": null})

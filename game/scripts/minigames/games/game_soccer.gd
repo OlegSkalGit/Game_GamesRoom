@@ -4,6 +4,8 @@ const PITCH := Rect2(44, 34, 552, 332)
 const GOAL_TOP := 128.0
 const GOAL_BOT := 272.0
 
+const TOTAL_CUPS := 8
+var _cup_stage: int = 1
 var _p_pos: Vector2 = Vector2(160, 200)
 var _p_gk_pos: Vector2 = Vector2(56, 200)
 var _ai_pos: Vector2 = Vector2(460, 200)
@@ -22,10 +24,11 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — біг | Пробіл — сильний удар | R — новий матч | Esc — вийти"
+	return "WASD / Стрілки — біг | Пробіл — удар | PgUp/PgDn — тур (%d) | R — заново" % TOTAL_CUPS
 
 
 func reset_game() -> void:
+	_cup_stage = clampi(_cup_stage, 1, TOTAL_CUPS)
 	_p_goals = 0; _ai_goals = 0; _match_t = 90.0
 	_ai_kick_cd = 0.0
 	_reset_kickoff()
@@ -43,6 +46,12 @@ func _reset_kickoff() -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_PAGEDOWN:
+		_cup_stage = 1 if _cup_stage >= TOTAL_CUPS else _cup_stage + 1
+		reset_game(); return
+	elif phys_key == KEY_PAGEUP:
+		_cup_stage = TOTAL_CUPS if _cup_stage <= 1 else _cup_stage - 1
+		reset_game(); return
 	if game_over:
 		return
 	if is_action_key(phys_key) and _p_pos.distance_to(_ball_pos) < 42.0:
@@ -67,9 +76,17 @@ func step_game(delta: float) -> void:
 	_match_t -= delta
 	if _match_t <= 0.0:
 		_match_t = 0.0
-		game_over = true
-		AudioSfx.play_whistle()
-		status_changed.emit("ФІНАЛ %d:%d" % [_p_goals, _ai_goals])
+		if _p_goals > _ai_goals and _cup_stage < TOTAL_CUPS:
+			_cup_stage += 1
+			add_score(300 + _cup_stage * 50)
+			_p_goals = 0; _ai_goals = 0; _match_t = 90.0
+			_reset_kickoff()
+			AudioSfx.play_fanfare()
+			status_changed.emit("КУБОК %d/%d — Наступний суперник!" % [_cup_stage, TOTAL_CUPS])
+		else:
+			game_over = true
+			AudioSfx.play_whistle()
+			status_changed.emit("ФІНАЛ КУБКУ %d: %d:%d" % [_cup_stage, _p_goals, _ai_goals])
 		queue_redraw()
 		return
 
@@ -83,22 +100,21 @@ func step_game(delta: float) -> void:
 	_p_pos.x = clampf(_p_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
 	_p_pos.y = clampf(_p_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
 
-	# Fair AI defender with realistic pace & kick cooldown
 	var ai_target := _ball_pos + Vector2(24, 0) if _ball_pos.x < 510 else Vector2(410, 200)
 	var ai_dir := ai_target - _ai_pos
+	var ai_spd := 105.0 + float(_cup_stage) * 14.0
 	if ai_dir.length() > 6.0:
-		_ai_pos += ai_dir.normalized() * 116.0 * delta
+		_ai_pos += ai_dir.normalized() * ai_spd * delta
 	_ai_pos.x = clampf(_ai_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
 	_ai_pos.y = clampf(_ai_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
 	if _ai_kick_cd <= 0.0 and _ai_pos.distance_to(_ball_pos) < 25.0:
-		_ai_kick_cd = 0.72
+		_ai_kick_cd = maxf(0.45, 0.78 - float(_cup_stage) * 0.04)
 		var shot := (Vector2(PITCH.position.x, randf_range(GOAL_TOP + 20.0, GOAL_BOT - 20.0)) - _ball_pos).normalized()
-		_ball_vel = shot * 295.0
+		_ball_vel = shot * (275.0 + float(_cup_stage) * 18.0)
 		AudioSfx.play_kick()
 
-	# Realistic human-speed Goalkeepers (capped max speed 78 px/s instead of instant lerpf!)
 	_p_gk_pos.y = move_toward(_p_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), 86.0 * delta)
-	_gk_pos.y = move_toward(_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), 76.0 * delta)
+	_gk_pos.y = move_toward(_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), (68.0 + float(_cup_stage) * 7.5) * delta)
 
 	# Soft player dribble vs firm GK/AI deflections
 	var dp := _ball_pos - _p_pos
@@ -136,7 +152,7 @@ func step_game(delta: float) -> void:
 	elif _ball_pos.y > PITCH.end.y - 8:
 		_ball_pos.y = PITCH.end.y - 8; _ball_vel.y = -absf(_ball_vel.y)
 
-	status_changed.emit("%d : %d  |  %dс" % [_p_goals, _ai_goals, ceili(_match_t)])
+	status_changed.emit("Кубок %d/%d  |  %d : %d  |  %dс" % [_cup_stage, TOTAL_CUPS, _p_goals, _ai_goals, ceili(_match_t)])
 	queue_redraw()
 
 
