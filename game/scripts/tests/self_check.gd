@@ -1299,6 +1299,7 @@ func _run_checks() -> void:
 	var bal_cnt: int = sc_node.get_balloon_count() if sc_node else 0
 	var cld_cnt: int = sc_node.get_cloud_bridge_count() if sc_node else 0
 	if not _check(sc_node != null and bal_cnt >= 220 and cld_cnt >= 60 and cld_cnt <= 210 and sc_node.clouds.size() >= 290, "SkyLunaPark balloon/cloud counts unexpected (balloons=%d clouds=%d total=%d)" % [bal_cnt, cld_cnt, sc_node.clouds.size() if sc_node else -1]): return
+	if not _check(sc_node.get_node_or_null("SkyBridgeCloudsMultiMesh") != null and sc_node.get_node_or_null("MidSkyMistBelt") == null, "Walkable bridge clouds must remain while non-solid mist clouds are removed"): return
 	if not _check(sc_node.is_all_reachable_from_start(), "SkyLunaPark graph must be 100%% reachable from Cloud #0"): return
 	var c0_p: Vector3 = sc_node.clouds[0]["pos"]
 	var c0_r: float = float(sc_node.clouds[0]["radius"])

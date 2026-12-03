@@ -7,7 +7,7 @@ extends Node3D
 # - ~30% of adjacent balloon pairs linked by 1-2 fluffy bridge clouds
 # - Luna-Park attractions: bounce domes + walkable baskets with [E] burner lift, drifting cruiser balloons,
 #   neon accelerator hoops, ringable [E]/Click sky bells, 3 Beacon Lighthouses (checkpoint + fireworks),
-#   ground return kiosk near Ferris Wheel, mid-sky mist belt, and sky jump combo multiplier.
+#   ground return kiosk near Ferris Wheel, and sky jump combo multiplier.
 
 signal cloud_bonus_awarded(cloud_idx: int, bonus: int, visited_count: int, total_count: int)
 signal hoop_boost_triggered(hoop_idx: int, bonus: int)
@@ -66,13 +66,11 @@ var _basket_mm: MultiMeshInstance3D
 var _flame_mm: MultiMeshInstance3D
 var _puff_mm: MultiMeshInstance3D
 var _beacon_halo_mm: MultiMeshInstance3D
-var _mist_mm: MultiMeshInstance3D
 
 var _envelope_mat: ShaderMaterial
 var _flame_mat: StandardMaterial3D
 var _cloud_mat: StandardMaterial3D
 var _puff_tfs: Array[Transform3D] = []
-var _mist_base_tfs: Array[Transform3D] = []
 
 var _bounce_t: Dictionary = {} # cloud_idx -> remaining bounce anim time
 var _burner_lift_t: Dictionary = {} # balloon cloud_idx -> remaining burner boost time
@@ -996,10 +994,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_beacon_halo_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beacon_halo_mm)
 
-	# 6. Mid-Sky Decorative Cloud-Mist Belt (y = 128..168m atmospheric layer)
-	_build_mid_sky_mist_belt(rng)
-
-	# 7. Neon Sky Accelerator Hoops, Sky Bells, Ground Kiosk & Particle Pools
+	# 6. Neon Sky Accelerator Hoops, Sky Bells, Ground Kiosk & Particle Pools
 	_build_hoops_and_bells()
 	_build_ground_return_kiosk(ferris_pos)
 	_build_particle_pools()
@@ -1080,36 +1075,6 @@ func _build_beacon_deck_props(balloon_idx: int, c: Dictionary) -> void:
 	root.add_child(fw_body)
 
 	_beacon_nodes[balloon_idx] = {"root": root, "flag": flag, "flag_mat": flag_mat, "lanterns": lans}
-
-
-func _build_mid_sky_mist_belt(rng: RandomNumberGenerator) -> void:
-	_mist_base_tfs.clear()
-	for _mi: int in range(68):
-		var p := Vector3(rng.randf_range(-215.0, 215.0), rng.randf_range(128.0, 166.0), rng.randf_range(-215.0, 215.0))
-		var rx := rng.randf_range(10.0, 20.0)
-		var ry := rng.randf_range(0.85, 1.8)
-		var rz := rng.randf_range(9.0, 18.0)
-		_mist_base_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rx, ry, rz)), p))
-
-	var mist_mat := StandardMaterial3D.new()
-	mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mist_mat.albedo_color = Color(0.92, 0.96, 1.0, 0.16)
-	mist_mat.roughness = 1.0
-	mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var mist_m := SphereMesh.new(); mist_m.radius = 1.0; mist_m.height = 1.4; mist_m.radial_segments = 10; mist_m.rings = 4
-	mist_m.material = mist_mat
-	var m_mm := MultiMesh.new()
-	m_mm.transform_format = MultiMesh.TRANSFORM_3D
-	m_mm.mesh = mist_m
-	m_mm.instance_count = _mist_base_tfs.size()
-	for k: int in range(_mist_base_tfs.size()):
-		m_mm.set_instance_transform(k, _mist_base_tfs[k])
-	_mist_mm = MultiMeshInstance3D.new()
-	_mist_mm.name = "MidSkyMistBelt"
-	_mist_mm.multimesh = m_mm
-	_mist_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_mist_mm)
 
 
 func _build_hoops_and_bells() -> void:
@@ -1465,13 +1430,6 @@ func _process(delta: float) -> void:
 			if pp.distance_to(hp) <= float(h["radius"]) + 0.85:
 				_trigger_hoop_boost(hi, h)
 
-	# Slow atmospheric drift on mid-sky mist wisps
-	if _mist_mm and _mist_mm.multimesh:
-		for k: int in range(0, _mist_base_tfs.size(), 2):
-			var base_tf := _mist_base_tfs[k]
-			var shift := Vector3(sin(_anim_t * 0.14 + float(k)) * 6.0, 0.0, cos(_anim_t * 0.11 + float(k)) * 6.0)
-			_mist_mm.multimesh.set_instance_transform(k, Transform3D(base_tf.basis, base_tf.origin + shift))
-
 
 func _trigger_hoop_boost(hi: int, h: Dictionary) -> void:
 	_hoop_cd[hi] = 1.6
@@ -1651,11 +1609,6 @@ func _sync_all_saved_positions() -> void:
 				br.position = np
 				br.reset_physics_interpolation()
 	_sync_beacons()
-	if _mist_mm and _mist_mm.multimesh:
-		for k: int in range(0, _mist_base_tfs.size(), 2):
-			var base_tf := _mist_base_tfs[k]
-			var shift := Vector3(sin(_anim_t * 0.14 + float(k)) * 6.0, 0.0, cos(_anim_t * 0.11 + float(k)) * 6.0)
-			_mist_mm.multimesh.set_instance_transform(k, Transform3D(base_tf.basis, base_tf.origin + shift))
 
 
 func reset_state() -> void:
