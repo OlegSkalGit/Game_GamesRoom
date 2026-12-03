@@ -1033,6 +1033,16 @@ func _run_checks() -> void:
 		await get_tree().physics_frame
 	if not _check(player.global_position.y < WorldBuilder.WATER_LEVEL - 0.90, "Player remained standing high on water instead of chest-depth plunge (y=%.2f)" % player.global_position.y): return
 
+	# Cobblestone Road must have walkable trimesh collision keeping player & sneakers ON TOP of road surface (no sinking!)
+	var cb_x := WorldBuilder.cobble_road_x(32.0)
+	var cb_base_h := world.sample_height(cb_x, 32.0)
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(cb_x, cb_base_h + 0.45, 32.0)
+	for _cbf in range(16):
+		await get_tree().physics_frame
+	var cb_feet: Array[Vector3] = player.get_body_rig().get_feet_positions()
+	if not _check(player.is_on_floor() and player.global_position.y >= cb_base_h + 0.14 and cb_feet[0].y >= 0.01, "Player/feet sank under CobblestoneRoadMesh (py=%.3f terrain=%.3f foot_y=%.3f)" % [player.global_position.y, cb_base_h, cb_feet[0].y]): return
+
 	# World Boundary smooth 180-degree turnaround & inward pushback
 	player._boundary_cd = 0.0
 	player._boundary_turn_t = 0.0

@@ -328,14 +328,19 @@ func update_pose(
 	elif not on_floor:
 		_walk_phase += delta * 4.5
 
-	# Feet track body yaw flat on ground/canopy so looking down reveals stepping feet
+	var ex_typed: Array[RID] = []
+	for r in exclude_rids:
+		if r is RID:
+			ex_typed.append(r)
+
+	# Feet track body yaw flat on ground/canopy and conform cleanly to local trail/cobble height
 	if _legs_root:
 		_legs_root.rotation = Vector3(0.0, yaw, 0.0)
-		var l_off := Vector3(-0.145, 0.0, -0.15)
-		var r_off := Vector3(0.145, 0.0, -0.15)
+		var l_off := Vector3(-0.145, 0.018, -0.21)
+		var r_off := Vector3(0.145, 0.018, -0.21)
 		var l_rot := Vector3.ZERO
 		var r_rot := Vector3.ZERO
-		var squash_y := -sin(_land_squash * PI) * 0.055 if _land_squash > 0.0 else 0.0
+		var squash_sc := 1.0 - sin(_land_squash * PI) * 0.16 if _land_squash > 0.0 else 1.0
 
 		if on_floor:
 			var stride_z := (0.24 if sprinting else 0.16) * minf(move_amt, 1.35)
@@ -344,10 +349,29 @@ func update_pose(
 			var sr := sin(_walk_phase + PI)
 			l_off.z += sl * stride_z
 			r_off.z += sr * stride_z
-			l_off.y = maxf(0.0, cos(_walk_phase)) * lift_h + squash_y
-			r_off.y = maxf(0.0, cos(_walk_phase + PI)) * lift_h + squash_y
+			l_off.y += maxf(0.0, cos(_walk_phase)) * lift_h
+			r_off.y += maxf(0.0, cos(_walk_phase + PI)) * lift_h
 			l_rot.x = sl * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2)
 			r_rot.x = sr * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2)
+
+			if world_space != null and visible_body and global_position.y > -20.0:
+				var fy_basis := Basis(Vector3.UP, yaw)
+				for fi: int in range(2):
+					var loc_p := l_off if fi == 0 else r_off
+					var w_foot := global_position + fy_basis * Vector3(loc_p.x, 0.0, loc_p.z)
+					var fq := PhysicsRayQueryParameters3D.create(
+						Vector3(w_foot.x, global_position.y + 0.58, w_foot.z),
+						Vector3(w_foot.x, global_position.y - 0.52, w_foot.z),
+						5
+					)
+					fq.exclude = ex_typed
+					var fhit := world_space.intersect_ray(fq)
+					if not fhit.is_empty():
+						var fdy := clampf((fhit["position"] as Vector3).y - global_position.y, -0.10, 0.28)
+						if fi == 0:
+							l_off.y += fdy
+						else:
+							r_off.y += fdy
 		else:
 			var air_tuck := clampf(-vel.y * 0.014, -0.06, 0.09)
 			var kick := sin(_walk_phase) * (0.04 if is_gliding else 0.07)
@@ -365,6 +389,8 @@ func update_pose(
 		_right_foot.position = _right_foot.position.lerp(r_off, clampf(delta * 18.0, 0.0, 1.0))
 		_left_foot.rotation = l_rot
 		_right_foot.rotation = r_rot
+		_left_foot.scale = Vector3(1.0, squash_sc, 1.0)
+		_right_foot.scale = Vector3(1.0, squash_sc, 1.0)
 
 	# Hands follow yaw and damped downward pitch so looking steeply down keeps feet clear,
 	# while interact reach drives directly along camera aim.
@@ -405,10 +431,6 @@ func update_pose(
 			var from_p := global_position + Vector3(0.0, 0.25, 0.0)
 			var to_p := from_p - Vector3(0.0, 32.0, 0.0)
 			var rq := PhysicsRayQueryParameters3D.create(from_p, to_p, 5)
-			var ex_typed: Array[RID] = []
-			for r in exclude_rids:
-				if r is RID:
-					ex_typed.append(r)
 			rq.exclude = ex_typed
 			var hit := world_space.intersect_ray(rq)
 			if hit.is_empty():

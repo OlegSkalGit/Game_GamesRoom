@@ -1439,8 +1439,12 @@ func _build_cobblestone_and_trails() -> void:
 	for i: int in range(steps):
 		var z0 := lerpf(12.2, 65.8, float(i) / float(steps))
 		var z1 := lerpf(12.2, 65.8, float(i + 1) / float(steps))
-		var c0 := Vector3(cobble_road_x(z0), sample_height(cobble_road_x(z0), z0) + 0.22, z0)
-		var c1 := Vector3(cobble_road_x(z1), sample_height(cobble_road_x(z1), z1) + 0.22, z1)
+		var edge0 := clampf(minf(float(i) / 4.0, float(steps - i) / 4.0), 0.0, 1.0)
+		var edge1 := clampf(minf(float(i + 1) / 4.0, float(steps - (i + 1)) / 4.0), 0.0, 1.0)
+		var lift0 := lerpf(0.04, 0.18, edge0)
+		var lift1 := lerpf(0.04, 0.18, edge1)
+		var c0 := Vector3(cobble_road_x(z0), sample_height(cobble_road_x(z0), z0) + lift0, z0)
+		var c1 := Vector3(cobble_road_x(z1), sample_height(cobble_road_x(z1), z1) + lift1, z1)
 		var fwd := Vector3(c1.x - c0.x, 0.0, c1.z - c0.z).normalized()
 		var rt := Vector3(fwd.z, 0.0, -fwd.x).normalized() * road_half_w
 		var uv0 := Vector2(0.0, float(i) * 0.55)
@@ -1480,7 +1484,7 @@ func _build_cobblestone_and_trails() -> void:
 			var hy := sample_height(jx, jz)
 			if hy > WATER_LEVEL + 0.15:
 				var sc := rng.randf_range(0.75, 1.25)
-				stone_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, 1.0, sc * 0.8)), Vector3(jx, hy - 0.01, jz)))
+				stone_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, 1.0, sc * 0.8)), Vector3(jx, hy - 0.018, jz)))
 
 	var post_pm := CylinderMesh.new(); post_pm.top_radius = 0.06; post_pm.bottom_radius = 0.09; post_pm.height = 2.52; post_pm.radial_segments = 10; post_pm.rings = 1
 	var bulb_bm := SphereMesh.new(); bulb_bm.radius = 0.15; bulb_bm.height = 0.30; bulb_bm.radial_segments = 12; bulb_bm.rings = 6
@@ -1511,8 +1515,17 @@ func _build_cobblestone_and_trails() -> void:
 	rmi.material_override = cobble_mat
 	add_child(rmi)
 
+	var road_col := StaticBody3D.new()
+	road_col.name = "CobblestoneRoadCollider"
+	road_col.collision_layer = 1
+	road_col.collision_mask = 0
+	var road_cs := CollisionShape3D.new()
+	road_cs.shape = road_mesh.create_trimesh_shape()
+	road_col.add_child(road_cs)
+	rmi.add_child(road_col)
+
 	var step_mat := StandardMaterial3D.new(); step_mat.albedo_color = Color(0.46, 0.44, 0.40); step_mat.roughness = 0.92
-	var step_mesh := CylinderMesh.new(); step_mesh.top_radius = 0.65; step_mesh.bottom_radius = 0.72; step_mesh.height = 0.12; step_mesh.radial_segments = 7
+	var step_mesh := CylinderMesh.new(); step_mesh.top_radius = 0.65; step_mesh.bottom_radius = 0.72; step_mesh.height = 0.06; step_mesh.radial_segments = 7
 	if stone_tfs.size() > 0:
 		_populate_mm(MultiMeshInstance3D.new(), step_mesh, step_mat, stone_tfs, false)
 
