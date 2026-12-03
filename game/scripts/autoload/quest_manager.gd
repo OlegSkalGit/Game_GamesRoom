@@ -68,6 +68,15 @@ var quests: Array[Dictionary] = [
 		"targets": ["labyrinth_altar"],
 		"done_steps": {},
 		"completed": false
+	},
+	{
+		"id": "sky_luna_park",
+		"title": "Небесний Лунапарк",
+		"desc": "Відвідайте 5 повітряних куль/хмар, пролетіть крізь кільце, дзенькніть у дзвіночок та запаліть Кулю-Маяк",
+		"reward": 500,
+		"targets": ["sky_visit_5", "sky_hoop", "sky_bell", "sky_beacon"],
+		"done_steps": {},
+		"completed": false
 	}
 ]
 

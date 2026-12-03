@@ -128,6 +128,16 @@ func _ready() -> void:
 		if _world and _world.sky_clouds:
 			_world.sky_clouds.trigger_jump_puff(cloud_idx)
 	)
+	_player.ground_landed.connect(func():
+		if _world and _world.sky_clouds:
+			_world.sky_clouds.reset_combo()
+	)
+	_player.hand_reach_triggered.connect(func():
+		if _player and _player._targeted_prop_id == "" and _player._targeted_painting_id == "" and _player.global_position.y > 16.0:
+			if _world and _world.sky_clouds and _player.get_camera():
+				var cam := _player.get_camera()
+				_world.sky_clouds.try_ring_nearest_bell(cam.global_position, -cam.global_transform.basis.z)
+	)
 
 	_quests = QuestMgrScript.new()
 	_quests.state_changed.connect(_refresh_quest_ui)
@@ -169,8 +179,37 @@ func _ready() -> void:
 		_world.sky_clouds.cloud_bonus_awarded.connect(func(_cloud_idx: int, bonus: int, vis_cnt: int, tot_cnt: int):
 			if _quests:
 				_quests.add_chips(bonus)
-			AudioSfx.play_cloud_bonus()
-			_show_toast(ConfigManager.t("toast_cloud_bonus") % [vis_cnt, tot_cnt, bonus])
+				if vis_cnt >= 5:
+					_quests.record_step("sky_luna_park", "sky_visit_5")
+			var combo: int = _world.sky_clouds.get_combo_multiplier()
+			AudioSfx.play_cloud_bonus(combo)
+			if combo >= 2:
+				_show_toast(ConfigManager.t("toast_balloon_bonus") % [vis_cnt, tot_cnt, bonus, combo])
+			else:
+				_show_toast(ConfigManager.t("toast_cloud_bonus") % [vis_cnt, tot_cnt, bonus])
+		)
+		_world.sky_clouds.hoop_boost_triggered.connect(func(_hoop_idx: int, bonus: int):
+			if _quests:
+				_quests.add_chips(bonus)
+				_quests.record_step("sky_luna_park", "sky_hoop")
+			_show_toast(ConfigManager.t("toast_balloon_hoop") % bonus)
+		)
+		_world.sky_clouds.sky_bell_rung.connect(func(_bell_idx: int, bonus: int):
+			if _quests:
+				_quests.add_chips(bonus)
+				_quests.record_step("sky_luna_park", "sky_bell")
+			_show_toast(ConfigManager.t("toast_balloon_bell") % bonus)
+		)
+		_world.sky_clouds.beacon_activated.connect(func(b_idx: int, kind: String, bonus: int):
+			if _quests:
+				if bonus > 0:
+					_quests.add_chips(bonus)
+				_quests.record_step("sky_luna_park", "sky_beacon")
+			if kind == "checkpoint":
+				var alt_m := int(round(_world.sky_clouds.clouds[b_idx]["pos"].y)) if b_idx >= 0 and b_idx < _world.sky_clouds.clouds.size() else 0
+				_show_toast(ConfigManager.t("toast_balloon_checkpoint") % [alt_m, bonus])
+			elif kind == "firework":
+				_show_toast(ConfigManager.t("toast_balloon_firework") % bonus)
 		)
 
 	_roulette_ui = RouletteOverlayScript.new()
@@ -1189,8 +1228,11 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 					AudioSfx.play_fanfare()
 					_show_toast(ConfigManager.t("toast_lab_escaped") % 400)
 			if _player:
-				_player.global_position = Vector3(14.5, 2.08, 0.2)
-				_player.velocity = Vector3.ZERO
+				if _world and _world.labyrinth and _world.labyrinth.has_method("teleport_player_to_entrance_doors"):
+					_world.labyrinth.teleport_player_to_entrance_doors(_player)
+				else:
+					_player.global_position = Vector3(14.5, 2.08, 0.2)
+					_player.velocity = Vector3.ZERO
 				if _world:
 					_world.set_world_focus(_player, true)
 					if _world.weather:
@@ -1269,6 +1311,19 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						if _quests: _quests.add_chips(ga)
 						_flash_horror_overlay(Color(0.96, 0.72, 0.24, 0.52))
 						_show_toast(ConfigManager.t("toast_lab_gong") % ga)
+			elif prop_id.begins_with("balloon_") and _world and _world.sky_clouds and _world.sky_clouds.has_method("activate_sky_prop"):
+				var sres: Dictionary = _world.sky_clouds.activate_sky_prop(prop_id, _player)
+				match str(sres.get("kind", "")):
+					"burner":
+						_show_toast(ConfigManager.t("toast_balloon_burner"))
+					"kiosk_warp":
+						if _world:
+							_world.set_world_focus(_player, true)
+							if _world.weather:
+								_world.weather.sync_visuals_now(false)
+						_show_toast(ConfigManager.t("toast_balloon_kiosk_warp") % int(sres.get("alt", 0)))
+					"kiosk_locked":
+						_show_toast(ConfigManager.t("toast_balloon_kiosk_locked"))
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:

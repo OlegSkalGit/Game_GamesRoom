@@ -231,9 +231,42 @@ func play_cloud_jump() -> void:
 	play_tone(520.0, 0.20, "triangle", 1140.0, 0.13, 0.0, 0.03)
 
 
-func play_cloud_bonus() -> void:
-	play_tone(587.3, 0.08, "triangle", 659.3, 0.16, 0.0, 0.0)
-	play_tone(880.0, 0.14, "sine", 1174.7, 0.18, 0.0, 0.07)
+func play_cloud_bonus(combo: int = 1) -> void:
+	var k := clampf(1.0 + float(maxi(0, combo - 1)) * 0.11, 1.0, 1.55)
+	play_tone(587.3 * k, 0.08, "triangle", 659.3 * k, 0.16, 0.0, 0.0)
+	play_tone(880.0 * k, 0.14, "sine", 1174.7 * k, 0.18, 0.0, 0.07)
+
+
+func play_burner_whoosh() -> void:
+	play_tone(95.0, 0.55, "noise", 190.0, 0.30, 0.0, 0.0)
+	play_tone(140.0, 0.42, "saw", 240.0, 0.14, 0.0, 0.04)
+
+
+func play_hoop_boost() -> void:
+	play_tone(392.0, 0.12, "triangle", 784.0, 0.22, 0.0, 0.0)
+	play_tone(587.3, 0.14, "sine", 1174.7, 0.22, 0.0, 0.05)
+	play_tone(784.0, 0.22, "sine", 1568.0, 0.20, 0.0, 0.10)
+
+
+func play_sky_bell(combo: int = 1) -> void:
+	var k := clampf(1.0 + float(maxi(0, combo - 1)) * 0.08, 1.0, 1.45)
+	play_tone(1046.5 * k, 0.38, "sine", 1042.0 * k, 0.24, 0.0, 0.0)
+	play_tone(1568.0 * k, 0.28, "triangle", 1564.0 * k, 0.16, 0.0, 0.01)
+	play_tone(2093.0 * k, 0.22, "sine", 2090.0 * k, 0.11, 0.0, 0.02)
+
+
+func play_firework_burst() -> void:
+	play_tone(190.0, 0.24, "sine", 740.0, 0.20, 0.0, 0.0)
+	play_tone(320.0, 0.30, "noise", 95.0, 0.32, 0.0, 0.22)
+	play_tone(880.0, 0.14, "triangle", 1320.0, 0.16, 0.0, 0.24)
+	play_tone(1174.7, 0.18, "sine", 1760.0, 0.16, 0.0, 0.30)
+
+
+func play_checkpoint_chime() -> void:
+	play_tone(523.2, 0.11, "triangle", 523.2, 0.20, 0.0, 0.0)
+	play_tone(659.2, 0.11, "triangle", 659.2, 0.20, 0.0, 0.09)
+	play_tone(784.0, 0.12, "triangle", 784.0, 0.22, 0.0, 0.18)
+	play_tone(1046.5, 0.32, "sine", 1046.5, 0.24, 0.0, 0.27)
 
 
 func play_race_lap() -> void:

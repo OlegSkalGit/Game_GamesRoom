@@ -95,7 +95,8 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	sky_clouds = SkyCloudsScript.new()
 	sky_clouds.name = "SkyClouds"
 	add_child(sky_clouds)
-	sky_clouds.setup(ferris_wheel.position, ferris_wheel.rotation.y)
+	sky_clouds.setup(ferris_wheel.position, ferris_wheel.rotation.y, Callable(self, "sample_height"))
+	sky_clouds.set_player(player)
 
 	casino_room = CasinoRoom.new()
 	casino_room.name = "CasinoRoom"
@@ -116,7 +117,7 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	add_child(weather)
 	weather.setup(sky3d, _water_mat, _foliage_mats, player)
 	weather.god_rays_effect = _god_rays_effect
-	weather.bind_world_lights(ferris_wheel, casino_room, _road_bulb_mat, _road_lanterns)
+	weather.bind_world_lights(ferris_wheel, casino_room, _road_bulb_mat, _road_lanterns, sky_clouds)
 
 	wildlife = WildlifeController.new()
 	wildlife.name = "WildlifeController"
@@ -189,11 +190,13 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		if want_bsm_cull != _basement_ext_culled:
 			_set_basement_heavy_cull(want_bsm_cull)
 
-	# 4. Tighten camera far plane dynamically by zone/fog
+	# 4. Adjust camera far plane dynamically by zone, view distance, and sky altitude
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
-		var target_far := 76.0 if (_underground_culled or _basement_ext_culled) else maxf(300.0, 460.0 * dist_scale)
+		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.45, 0.0, 220.0)
+		var sky_far := minf(680.0, maxf(340.0, 460.0 * dist_scale) + alt_bonus)
+		var target_far := 76.0 if (_underground_culled or _basement_ext_culled) else sky_far
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
 
@@ -223,6 +226,7 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 	if is_instance_valid(sky_clouds):
 		sky_clouds.visible = ext_vis
 		sky_clouds.set_process(ext_vis)
+		sky_clouds.set_physics_process(ext_vis)
 	if is_instance_valid(wildlife):
 		wildlife.visible = ext_vis
 		wildlife.set_process(ext_vis)

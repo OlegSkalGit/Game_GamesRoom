@@ -37,6 +37,7 @@ var _ferris_wheel
 var _casino_room
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
+var _sky_clouds
 var _last_hud_min: int = -1
 var _ug_fade: float = 0.0
 var _ext_culled: bool = false
@@ -62,11 +63,12 @@ func setup(p_sky: Sky3D, p_water_mat: ShaderMaterial, p_foliage_mats: Array[Shad
 	set_weather_mode(int(ConfigManager.graphics.get("weather_mode", 0)), true)
 
 
-func bind_world_lights(p_ferris, p_casino, p_road_bulb_mat: StandardMaterial3D, p_road_lanterns: Array[OmniLight3D] = []) -> void:
+func bind_world_lights(p_ferris, p_casino, p_road_bulb_mat: StandardMaterial3D, p_road_lanterns: Array[OmniLight3D] = [], p_sky_clouds = null) -> void:
 	_ferris_wheel = p_ferris
 	_casino_room = p_casino
 	_road_bulb_mat = p_road_bulb_mat
 	_road_lanterns = p_road_lanterns
+	_sky_clouds = p_sky_clouds
 	_sync_darkness_lights()
 
 
@@ -136,6 +138,8 @@ func _sync_darkness_lights() -> void:
 		sky3d.moon.shadow_enabled = (not _ext_culled) and (not bsm_culled) and (sh_tier >= 3) and (sy <= -0.02)
 	if is_instance_valid(_ferris_wheel) and not _ext_culled:
 		_ferris_wheel.set_darkness(is_dark, dark_k)
+	if is_instance_valid(_sky_clouds) and not _ext_culled and _sky_clouds.has_method("set_darkness"):
+		_sky_clouds.call("set_darkness", is_dark, dark_k)
 	if is_instance_valid(_casino_room):
 		_casino_room.set_searchlights_active(is_dark and not _ext_culled, dark_k)
 	if _road_bulb_mat:
@@ -400,8 +404,38 @@ func _apply_visual_state(rate: float) -> void:
 		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
 		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(Color(0.24, 0.27, 0.34), ug_t)
 		env.ambient_light_energy = lerpf(base_amb_e, target_ug_amb_e, ug_t)
-		env.fog_light_color = Color(0.55, 0.65, 0.78).lerp(Color(0.065, 0.074, 0.098), ug_t)
-		env.fog_density = lerpf(0.00001, 0.016, ug_t)
+
+		# Smooth distance/horizon depth fog outdoors (hides terrain rim & far LOD cleanly at high altitude),
+		# transitioning seamlessly into dense exponential dungeon fog underground.
+		var sun_y := get_sun_y()
+		var day_w := clampf((sun_y + 0.02) / 0.26, 0.0, 1.0)
+		var twi_w := clampf(1.0 - absf(sun_y - 0.05) / 0.14, 0.0, 1.0)
+		var surf_fog := Color(0.065, 0.095, 0.165).lerp(Color(0.55, 0.70, 0.86), day_w)
+		surf_fog = surf_fog.lerp(Color(0.76, 0.55, 0.46), twi_w * 0.65)
+		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
+		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
+		surf_fog = surf_fog.lerp(overcast_col, overcast_t)
+		env.fog_light_color = surf_fog.lerp(Color(0.065, 0.074, 0.098), ug_t)
+		if ug_t > 0.05:
+			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+			env.fog_aerial_perspective = 0.0
+			env.fog_sky_affect = 0.0
+			env.fog_density = lerpf(0.002, 0.016, ug_t)
+		else:
+			env.fog_mode = Environment.FOG_MODE_DEPTH
+			env.fog_sky_affect = 0.0
+			env.fog_aerial_perspective = 0.86
+			env.fog_depth_curve = 1.25
+			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
+			var py := player_node.global_position.y if player_node else 6.0
+			var alt_bonus := clampf((py - 22.0) * 1.45, 0.0, 220.0)
+			var cur_far := minf(680.0, maxf(340.0, 460.0 * dist_scale) + alt_bonus)
+			var fog_scale := 0.38 if _target_weather == WeatherType.FOGGY else (0.64 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.82 if _target_weather == WeatherType.CLOUDY else 1.0))
+			var alt_haze := clampf((py - 90.0) / 210.0, 0.0, 0.25)
+			var f_end := clampf(minf(cur_far * 0.94, 430.0) * fog_scale, 130.0, cur_far * 0.96)
+			var f_begin := clampf(f_end * lerpf(0.32, 0.20, alt_haze), 24.0, f_end - 45.0)
+			env.fog_depth_begin = f_begin
+			env.fog_depth_end = f_end
 
 	var wb := get_parent()
 	if wb != null:

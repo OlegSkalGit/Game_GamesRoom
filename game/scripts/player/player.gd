@@ -1,6 +1,8 @@
 class_name PlayerController
 extends CharacterBody3D
 
+const PlayerBodyRigScript := preload("res://scripts/player/player_body_rig.gd")
+
 signal interact_painting_requested(painting_id: String)
 signal target_painting_changed(painting_id: String, title: String)
 signal interact_prop_requested(prop_id: String)
@@ -9,6 +11,8 @@ signal mark_wall_requested
 signal world_boundary_triggered
 signal cloud_landed(cloud_idx: int)
 signal cloud_jumped(cloud_idx: int)
+signal ground_landed
+signal hand_reach_triggered
 
 const WALK_SPEED := 5.6
 const SPRINT_SPEED := 9.2
@@ -37,11 +41,15 @@ var _boundary_push_dir: Vector3 = Vector3.ZERO
 var _boundary_cd: float = 0.0
 var _speed_boost_t: float = 0.0
 var _standing_cloud_idx: int = -1
+var _sky_airborne: bool = false
+var _is_gliding: bool = false
+var _glide_sfx_cd: float = 0.0
 
 var _camera: Camera3D
 var _ray: RayCast3D
 var _lantern: SpotLight3D
 var _casino_room: CasinoRoom
+var _body_rig: Node3D
 
 
 func _ready() -> void:
@@ -66,11 +74,15 @@ func _ready() -> void:
 	add_child(_camera)
 
 	_ray = RayCast3D.new()
-	_ray.target_position = Vector3(0, 0, -4.8)
+	_ray.target_position = Vector3(0, 0, -5.4)
 	_ray.collision_mask = 7 # Layers 1 (walls) + 2 (paintings/props) + 3 (Terrain3D)
 	_ray.collide_with_areas = false
 	_ray.collide_with_bodies = true
 	_camera.add_child(_ray)
+
+	_body_rig = PlayerBodyRigScript.new()
+	_body_rig.name = "PlayerBodyRig"
+	add_child(_body_rig)
 
 	_lantern = SpotLight3D.new()
 	_lantern.light_color = Color(1.0, 0.92, 0.78)
@@ -110,10 +122,34 @@ func grant_speed_boost(dur: float) -> void:
 	_speed_boost_t = maxf(_speed_boost_t, dur)
 
 
+func grant_air_impulse(impulse: Vector3) -> void:
+	velocity += impulse
+	_sky_airborne = true
+	_standing_cloud_idx = -1
+
+
+func get_body_rig() -> Node3D:
+	return _body_rig
+
+
+func set_view_angles(new_yaw: float, new_pitch: float = -0.04) -> void:
+	_yaw = new_yaw
+	_pitch = clampf(new_pitch, -1.35, 1.35)
+	rotation = Vector3.ZERO
+	if _camera:
+		_camera.rotation = Vector3(_pitch, _yaw, 0.0)
+	reset_physics_interpolation()
+	if _camera:
+		_camera.reset_physics_interpolation()
+
+
 func reset_to_casino_spawn() -> void:
 	global_position = Vector3(0.0, 6.12, 4.4)
 	velocity = Vector3.ZERO
 	_speed_boost_t = 0.0
+	_sky_airborne = false
+	_is_gliding = false
+	_standing_cloud_idx = -1
 	_yaw = 0.0 # Facing North (-Z) toward the Roulette table & paintings!
 	_pitch = -0.04
 	rotation = Vector3.ZERO
@@ -138,6 +174,9 @@ func apply_save_state(st: Dictionary) -> void:
 	global_position = st.get("pos", Vector3(0.0, 6.12, 4.4)) as Vector3
 	velocity = Vector3.ZERO
 	_speed_boost_t = float(st.get("speed_boost", 0.0))
+	_sky_airborne = global_position.y > 22.0
+	_is_gliding = false
+	_standing_cloud_idx = -1
 	_yaw = float(st.get("yaw", 0.0))
 	_pitch = clampf(float(st.get("pitch", -0.04)), -1.35, 1.35)
 	_lantern_on = bool(st.get("lantern", false))
@@ -158,6 +197,9 @@ func set_controls_active(active: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		_clear_target()
+		_is_gliding = false
+		if _body_rig:
+			_body_rig.update_pose(0.0, _yaw, _pitch, Vector3.ZERO, true, 0.0, false, false, EYE_HEIGHT, null, [], false)
 
 
 func _clear_target() -> void:
@@ -207,6 +249,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _trigger_primary_action() -> void:
+	if _body_rig:
+		_body_rig.trigger_interact_reach()
+	hand_reach_triggered.emit()
 	if _targeted_painting_id != "":
 		get_viewport().set_input_as_handled()
 		interact_painting_requested.emit(_targeted_painting_id)
@@ -224,6 +269,7 @@ func _physics_process(delta: float) -> void:
 
 	_boundary_cd = maxf(0.0, _boundary_cd - delta)
 	_speed_boost_t = maxf(0.0, _speed_boost_t - delta)
+	_glide_sfx_cd = maxf(0.0, _glide_sfx_cd - delta)
 	var deep_underground := global_position.y < -6.0
 	var in_basement_interior := global_position.y < 2.6 and absf(global_position.x) < 19.6 and absf(global_position.z) < 8.6
 	var in_stair_tunnel := global_position.y < 0.8 and global_position.x > 12.0 and global_position.x < 17.0 and global_position.z > -27.5 and global_position.z < -1.5
@@ -276,6 +322,7 @@ func _physics_process(delta: float) -> void:
 	if cloud_idx != _standing_cloud_idx:
 		_standing_cloud_idx = cloud_idx
 		if cloud_idx >= 0:
+			_sky_airborne = true
 			cloud_landed.emit(cloud_idx)
 
 	var outside_casino := absf(global_position.x) > 22.5 or absf(global_position.z) > 12.5
@@ -285,14 +332,23 @@ func _physics_process(delta: float) -> void:
 
 	if in_water_zone and not _was_in_water and (sub_depth > 0.28 or velocity.y < -2.2):
 		AudioSfx.play_player_land(true)
+		_sky_airborne = false
+		ground_landed.emit()
 	elif on_floor and not _was_on_floor and not in_deep_water:
 		if cloud_idx >= 0:
 			AudioSfx.play_step("carpet")
+			_sky_airborne = true
 		else:
 			AudioSfx.play_player_land(in_water_zone)
+			_sky_airborne = false
+			ground_landed.emit()
+	elif on_floor and cloud_idx < 0 and not in_deep_water:
+		_sky_airborne = false
 	_was_on_floor = on_floor
 	_was_in_water = in_water_zone
 
+	var was_gliding := _is_gliding
+	_is_gliding = false
 	if in_deep_water:
 		# Archimedes buoyancy & water drag: plunging jumps submerge naturally, then bob to chest depth (-1.32)
 		var eq_offset := sub_depth - 1.32
@@ -306,9 +362,16 @@ func _physics_process(delta: float) -> void:
 	else:
 		if not on_floor:
 			velocity.y -= GRAVITY * delta
+			if not deep_underground and (_sky_airborne or global_position.y > 18.0) and velocity.y < -0.9 and Input.is_physical_key_pressed(KEY_SPACE):
+				_is_gliding = true
+				velocity.y = maxf(velocity.y, lerpf(velocity.y, -3.6, clampf(delta * 9.5, 0.0, 1.0)))
+				if not was_gliding and _glide_sfx_cd <= 0.0:
+					_glide_sfx_cd = 0.8
+					AudioSfx.play_boost_whoosh()
 		elif Input.is_physical_key_pressed(KEY_SPACE):
 			if cloud_idx >= 0:
 				velocity.y = CLOUD_JUMP_VELOCITY
+				_sky_airborne = true
 				AudioSfx.play_cloud_jump()
 				cloud_jumped.emit(cloud_idx)
 				_standing_cloud_idx = -1
@@ -332,7 +395,10 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.001:
 		wish_dir = wish_dir.normalized()
 
-	var spd := SPRINT_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
+	var is_sprinting := Input.is_physical_key_pressed(KEY_SHIFT)
+	var spd := SPRINT_SPEED if is_sprinting else WALK_SPEED
+	if _is_gliding:
+		spd *= 1.18
 	if _speed_boost_t > 0.0:
 		spd *= 1.42
 	if in_water_zone:
@@ -394,6 +460,11 @@ func _physics_process(delta: float) -> void:
 	# Auto-bounce if stepping onto giant Mushroom Trampoline (-30, y, 8)
 	if on_floor and Vector2(global_position.x + 30.0, global_position.z - 8.0).length() < 1.55 and global_position.y < 10.0 and velocity.y < 5.0:
 		interact_prop_requested.emit("bounce_shroom")
+
+	if _body_rig:
+		var w3d := get_world_3d()
+		var sp := w3d.direct_space_state if w3d else null
+		_body_rig.update_pose(delta, _yaw, _pitch, velocity, on_floor, horiz_speed, is_sprinting, _is_gliding, EYE_HEIGHT, sp, [get_rid()], controls_enabled)
 
 	_update_painting_target()
 

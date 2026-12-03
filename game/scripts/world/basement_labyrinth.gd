@@ -46,6 +46,7 @@ var _monsters: Array[Dictionary] = []
 const MAX_WALL_MARKS := 256
 
 var _sanctuary_pos: Vector3 = Vector3.ZERO
+var _entrance_door_pos: Vector3 = Vector3(12.25, FLOOR_Y, -28.75)
 var _sanctuary_claimed: bool = false
 var _altar_crystal: MeshInstance3D
 var _altar_light: OmniLight3D
@@ -1441,6 +1442,7 @@ func _build_entrance_teleport_door() -> void:
 	else:
 		door_root.position = Vector3(12.25, FLOOR_Y, -28.75)
 		door_root.rotation.y = -PI * 0.25
+	_entrance_door_pos = door_root.position
 	add_child(door_root)
 
 	var step := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(2.25, 0.14, 0.78)
@@ -1498,6 +1500,20 @@ func _build_entrance_teleport_door() -> void:
 	d_body.set_meta("interact_id", "lab_random_door")
 	d_body.set_meta("interact_title", ConfigManager.t("prop_lab_random_door"))
 	door_root.add_child(d_body)
+
+
+func teleport_player_to_entrance_doors(p_player: Node3D) -> Vector3:
+	if p_player == null:
+		return Vector3.ZERO
+	var dest := get_entrance_pos()
+	p_player.global_position = dest
+	if "velocity" in p_player:
+		p_player.set("velocity", Vector3.ZERO)
+	_caught_cooldown = maxf(_caught_cooldown, 2.5)
+	var to_door := Vector2(_entrance_door_pos.x - dest.x, _entrance_door_pos.z - dest.z)
+	if to_door.length_squared() > 0.01 and p_player.has_method("set_view_angles"):
+		p_player.call("set_view_angles", atan2(-to_door.x, -to_door.y), -0.04)
+	return dest
 
 
 func teleport_player_random(p_player: Node3D) -> Vector3:

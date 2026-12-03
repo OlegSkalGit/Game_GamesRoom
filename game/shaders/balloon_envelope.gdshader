@@ -1,0 +1,69 @@
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque, specular_schlick_ggx;
+
+uniform float dark_glow : hint_range(0.0, 1.0) = 0.0;
+uniform float sun_warmth : hint_range(0.0, 1.0) = 0.2;
+
+varying vec3 v_col1;
+varying vec3 v_col2;
+varying float v_pat;
+varying float v_state;
+
+void vertex() {
+	v_col1 = COLOR.rgb;
+	v_pat = COLOR.a;
+	v_col2 = INSTANCE_CUSTOM.rgb;
+	v_state = INSTANCE_CUSTOM.a;
+}
+
+void fragment() {
+	float u = fract(UV.x);
+	float v = clamp(UV.y, 0.0, 1.0);
+
+	// 16 vertical fabric gore seams
+	float gore_pos = u * 16.0;
+	float gore_f = fract(gore_pos);
+	float seam = smoothstep(0.0, 0.07, gore_f) * smoothstep(1.0, 0.93, gore_f);
+
+	vec3 base_col = v_col1;
+	if (v_pat < 0.18) {
+		// Solid color with contrasting equatorial band
+		float band = smoothstep(0.42, 0.44, v) * (1.0 - smoothstep(0.55, 0.57, v));
+		base_col = mix(v_col1, v_col2, band * 0.85);
+	} else if (v_pat < 0.52) {
+		// Checkered ("кубиками")
+		float tx = floor(u * 16.0);
+		float ty = floor(v * 8.0);
+		float chk = mod(tx + ty, 2.0);
+		base_col = mix(v_col1, v_col2, chk);
+	} else if (v_pat < 0.84) {
+		// Vertical gores striped ("у смужку")
+		float sx = mod(floor(u * 16.0), 2.0);
+		base_col = mix(v_col1, v_col2, sx);
+	} else {
+		// Diagonal carnival spiral stripes
+		float diag = mod(floor(u * 12.0 + v * 5.0), 2.0);
+		base_col = mix(v_col1, v_col2, diag);
+	}
+
+	// Crown bounce medallion on top & reinforced collar near throat
+	float crown = smoothstep(0.89, 0.92, v);
+	float throat_ring = 1.0 - smoothstep(0.06, 0.09, v);
+	base_col = mix(base_col, mix(v_col2, vec3(0.98, 0.86, 0.36), 0.35), max(crown, throat_ring) * 0.90);
+
+	// Subtle fabric gore shading + daytime translucency sheen
+	float gore_shade = mix(0.84, 1.04, seam);
+	ALBEDO = clamp(base_col * gore_shade, 0.0, 1.0);
+	ROUGHNESS = 0.68;
+	METALLIC = 0.04;
+
+	float burner_boost = max(0.0, (v_state - 0.5) * 2.0);
+	float visited_glow = clamp(v_state * 2.0, 0.0, 1.0);
+	float throat_heat = pow(clamp(1.0 - v * 1.12, 0.0, 1.0), 1.65);
+
+	// Self-illumination in own colors at sunset/night + glowing internal burner warmth
+	float night_e = dark_glow * mix(0.95, 1.45, visited_glow * 0.5 + burner_boost * 0.5);
+	vec3 own_emit = ALBEDO * (0.04 + night_e);
+	vec3 burner_emit = vec3(1.0, 0.58, 0.16) * throat_heat * (0.12 + 0.55 * dark_glow + 1.35 * burner_boost);
+	EMISSION = own_emit + burner_emit;
+}

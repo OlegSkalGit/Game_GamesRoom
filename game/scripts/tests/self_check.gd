@@ -1138,8 +1138,15 @@ func _run_checks() -> void:
 	main._on_interact_prop_requested("labyrinth_altar")
 	for _rf in range(3):
 		await get_tree().process_frame
-	if not _check(player.global_position.y >= 1.8 and main._quests.chips >= 400 and world.casino_room.visible and world.terrain.visible and water_root.visible and world.sky3d.sky_enabled, "Labyrinth Sanctuary claim failed to reward 400 chips and restore Casino/Exterior/Sky!"): return
-	if not _check(ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and ug_env.ambient_light_energy >= 0.45, "Exiting dungeon failed to restore outdoor ambient source/energy (src=%d e=%.2f)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy]): return
+	if not _check(player.global_position.y < -12.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) < 1.5 and main._quests.chips >= 400 and world.labyrinth.visible, "Labyrinth Sanctuary claim must award 400 chips and teleport player to labyrinth entrance doors (pos=%s)" % str(player.global_position)): return
+	# Climbing stairs back to 1F Casino must restore Casino/Exterior/Sky and outdoor lighting
+	player.global_position = Vector3(14.5, 2.08, 0.2)
+	player.velocity = Vector3.ZERO
+	world.set_world_focus(player, true)
+	world.weather.sync_visuals_now(false)
+	for _rf2 in range(3):
+		await get_tree().process_frame
+	if not _check(world.casino_room.visible and world.terrain.visible and water_root.visible and world.sky3d.sky_enabled and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and ug_env.ambient_light_energy >= 0.45, "Exiting dungeon up stairs failed to restore Casino/Exterior/Sky and ambient light (src=%d e=%.2f)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy]): return
 	for k_low: String in prev_low.keys():
 		ConfigManager.graphics[k_low] = prev_low[k_low]
 	ConfigManager.apply_graphics()
@@ -1178,9 +1185,7 @@ func _run_checks() -> void:
 	main._input(func_make_key(KEY_F5, true))
 	if not _check(ConfigManager.has_save(), "F5 Quick Save inside Labyrinth failed"): return
 
-	# Mutate post-save: open another curio + fun prop + add extra mark via [E] (and verify [M] & [RMB] no longer add marks), then New Game reset!
-	world.labyrinth.activate_curio("lab_curio_1", player)
-	world.labyrinth.activate_fun_prop("lab_dice_0", player)
+	# Mutate post-save: add extra mark via [E] (and verify [M] & [RMB] no longer add marks) + open another curio + fun prop, then New Game reset!
 	player._input(func_make_key(KEY_M, true))
 	var rmb_disabled := InputEventMouseButton.new()
 	rmb_disabled.pressed = true
@@ -1189,6 +1194,8 @@ func _run_checks() -> void:
 	if not _check(world.labyrinth.get_wall_marks_count() == 1, "Removed M/RMB unexpectedly placed a wall mark"): return
 	player._input(func_make_key(KEY_E, true))
 	if not _check(world.labyrinth.get_wall_marks_count() == 2, "Extra post-save KEY_E mark failed"): return
+	world.labyrinth.activate_curio("lab_curio_1", player)
+	world.labyrinth.activate_fun_prop("lab_dice_0", player)
 	main._on_new_game_requested()
 	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and ConfigManager.minigame_states.is_empty() and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to clear minigames & Labyrinth state"): return
 
@@ -1259,69 +1266,133 @@ func _run_checks() -> void:
 	world.update_zone_visibility(player.global_position)
 	if not _check(not world.labyrinth.visible, "Returning to 1F Casino must hide BasementLabyrinth again"): return
 
-	# 14. Sky Parkour Clouds (~100 hovering clouds from Ferris top across valley, super-jump, bonus chips, save/load/reset)
+	# 14. Hot-Air Balloon Luna-Park (~260+ balloons + ~30% bridge clouds, patterns, night glow, attractions, body rig & horizon fog)
 	var sc_node = world.sky_clouds
-	if not _check(sc_node != null and sc_node.clouds.size() >= 90 and sc_node.clouds.size() <= 115, "SkyClouds missing or count out of ~100 range: %d" % (sc_node.clouds.size() if sc_node else -1)): return
-	if not _check(sc_node.is_all_reachable_from_start(), "SkyClouds graph must be 100%% reachable from Cloud #0"): return
+	var bal_cnt: int = sc_node.get_balloon_count() if sc_node else 0
+	var cld_cnt: int = sc_node.get_cloud_bridge_count() if sc_node else 0
+	if not _check(sc_node != null and bal_cnt >= 220 and cld_cnt >= 60 and cld_cnt <= 210 and sc_node.clouds.size() >= 290, "SkyLunaPark balloon/cloud counts unexpected (balloons=%d clouds=%d total=%d)" % [bal_cnt, cld_cnt, sc_node.clouds.size() if sc_node else -1]): return
+	if not _check(sc_node.is_all_reachable_from_start(), "SkyLunaPark graph must be 100%% reachable from Cloud #0"): return
 	var c0_p: Vector3 = sc_node.clouds[0]["pos"]
 	var c0_r: float = float(sc_node.clouds[0]["radius"])
 	var fw_top: Vector3 = (fw as Node3D).position + Vector3(0.0, 21.56, 0.0)
 	var fw_gap_xz: float = Vector2(c0_p.x - fw_top.x, c0_p.z - fw_top.z).length() - c0_r
 	if not _check(fw_gap_xz <= 4.5 and absf(c0_p.y - fw_top.y) <= 1.6, "Cloud #0 must be reachable from Ferris top cabin (gap_xz=%.2f dy=%.2f)" % [fw_gap_xz, c0_p.y - fw_top.y]): return
 	var sc_min_x := 1e9; var sc_max_x := -1e9; var sc_min_z := 1e9; var sc_max_z := -1e9; var sc_min_y := 1e9; var sc_max_y := -1e9
+	var has_solid := false; var has_checkered := false; var has_striped := false
 	for sc_d: Dictionary in sc_node.clouds:
 		var sp: Vector3 = sc_d["pos"]
 		sc_min_x = minf(sc_min_x, sp.x); sc_max_x = maxf(sc_max_x, sp.x)
 		sc_min_z = minf(sc_min_z, sp.z); sc_max_z = maxf(sc_max_z, sp.z)
 		sc_min_y = minf(sc_min_y, sp.y); sc_max_y = maxf(sc_max_y, sp.y)
-	if not _check(sc_min_x <= -140.0 and sc_max_x >= 140.0 and sc_min_z <= -110.0 and sc_max_z >= 110.0 and sc_min_y >= 30.0 and sc_max_y >= 120.0, "SkyClouds must cover entire valley across high altitude levels"): return
+		if sc_d["kind"] == "balloon":
+			var pc := float(sc_d.get("pattern_code", 0.0))
+			if pc < 0.18: has_solid = true
+			elif pc < 0.52: has_checkered = true
+			else: has_striped = true
+	if not _check(sc_min_x <= -140.0 and sc_max_x >= 140.0 and sc_min_z <= -110.0 and sc_max_z >= 110.0 and sc_min_y >= 30.0 and sc_max_y >= 280.0, "SkyLunaPark balloons must span valley up to extreme height (max_y=%.1f)" % sc_max_y): return
+	if not _check(has_solid and has_checkered and has_striped, "Balloons must include Solid, Checkered, and Striped patterns"): return
+
+	# Verify dark self-illumination shader parameter & outdoor depth horizon fog at high altitude
+	sc_node.set_darkness(true, 1.0)
+	if not _check(float(sc_node._envelope_mat.get_shader_parameter("dark_glow")) > 0.95, "Balloons must self-illuminate in dark time"): return
+	sc_node.set_darkness(false, 0.0)
+	player.global_position = Vector3(0.0, 260.0, 0.0)
+	world.set_world_focus(player, true)
+	world.weather.sync_visuals_now(true)
+	var sky_env: Environment = world.sky3d.environment
+	if not _check(sky_env.fog_enabled and sky_env.fog_mode == Environment.FOG_MODE_DEPTH and sky_env.fog_depth_end > sky_env.fog_depth_begin and player.get_camera().far >= 450.0, "High-altitude outdoor depth fog & far clip invalid (mode=%d begin=%.1f end=%.1f far=%.1f)" % [sky_env.fog_mode, sky_env.fog_depth_begin, sky_env.fog_depth_end, player.get_camera().far]): return
+
+	# Verify animated body rig (feet walk cycle, E/click hand reach-out, landing ring, air glide)
+	var rig = player.get_body_rig()
+	if not _check(rig != null, "PlayerBodyRig missing on PlayerController"): return
+	player.set_controls_active(true)
+	player.velocity = Vector3.ZERO
+	player.global_position = c0_p + Vector3(0.0, 0.12, 0.0)
+	for _cf_r in range(4):
+		await get_tree().physics_frame
+	var f0_arr: Array[Vector3] = rig.get_feet_positions()
+	Input.parse_input_event(func_make_key(KEY_W, true)); Input.flush_buffered_events()
+	for _cf_w in range(10):
+		await get_tree().physics_frame
+	var f1_arr: Array[Vector3] = rig.get_feet_positions()
+	Input.parse_input_event(func_make_key(KEY_W, false)); Input.flush_buffered_events()
+	if not _check(f0_arr[0].distance_to(f1_arr[0]) > 0.03 or f0_arr[1].distance_to(f1_arr[1]) > 0.03, "Animated feet failed to step while walking"): return
+	if not _check(rig._left_hand.rotation.y < -0.25 and rig._right_hand.rotation.y > 0.25, "Clenched fists must angle slightly inward (L=%.2f R=%.2f)" % [rig._left_hand.rotation.y, rig._right_hand.rotation.y]): return
+	player._input(func_make_key(KEY_E, true))
+	if not _check(rig.get_right_hand_reach() > 0.8, "Pressing E failed to trigger hand reach-out animation"): return
 
 	var sc_save_bak: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
-	var chips_before_c0: int = main._quests.chips
 	sc_node.reset_state()
-	player.set_controls_active(true)
+	main._quests.apply_save_state({})
+	var chips_before_c0: int = main._quests.chips
 	player.velocity = Vector3.ZERO
 	player.global_position = c0_p + Vector3(0.0, 0.12, 0.0)
 	player._standing_cloud_idx = -1
 	for _cf in range(14):
 		await get_tree().physics_frame
 	var chips_after_c0: int = main._quests.chips
-	if not _check(player.is_on_floor() and absf(player.velocity.y) < 0.05 and absf(player.global_position.y - c0_p.y) < 0.25, "Player must stand stably on cloud without pressing Jump (on_floor=%s vy=%.2f y=%.2f)" % [str(player.is_on_floor()), player.velocity.y, player.global_position.y]): return
-	if not _check(sc_node.get_visited_count() == 1 and chips_after_c0 > chips_before_c0, "Landing on Cloud #0 should award bonus chips once (vis=%d before=%d after=%d stand=%d slides=%d)" % [sc_node.get_visited_count(), chips_before_c0, chips_after_c0, player._standing_cloud_idx, player.get_slide_collision_count()]): return
-	# Re-landing on same cloud must not re-award bonus chips
+	if not _check(player.is_on_floor() and absf(player.velocity.y) < 0.05 and absf(player.global_position.y - c0_p.y) < 0.25, "Player must stand stably on platform without pressing Jump (on_floor=%s vy=%.2f y=%.2f)" % [str(player.is_on_floor()), player.velocity.y, player.global_position.y]): return
+	if not _check(sc_node.get_visited_count() == 1 and chips_after_c0 > chips_before_c0, "Landing on Cloud #0 should award bonus chips once"): return
+	# Re-landing on same platform must not re-award bonus chips
 	player._standing_cloud_idx = -1
 	for _cf2 in range(4):
 		await get_tree().physics_frame
-	if not _check(main._quests.chips == chips_after_c0 and sc_node.get_visited_count() == 1, "Re-landing on visited cloud must not duplicate bonus"): return
-	# Pressing Space on cloud launches several times higher than normal jump
+	if not _check(main._quests.chips == chips_after_c0 and sc_node.get_visited_count() == 1, "Re-landing on visited platform must not duplicate bonus"): return
+	# Pressing Space launches several times higher than normal jump
 	Input.parse_input_event(func_make_key(KEY_SPACE, true))
 	Input.flush_buffered_events()
 	await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_SPACE, false))
 	Input.flush_buffered_events()
 	var launch_vy: float = player.velocity.y
-	if not _check(launch_vy >= player.CLOUD_JUMP_VELOCITY - 0.5 and launch_vy > player.JUMP_VELOCITY * 2.5, "Cloud jump velocity must be multiplied (got %.2f vs normal %.2f, on_floor=%s stand=%d)" % [launch_vy, player.JUMP_VELOCITY, str(player.is_on_floor()), player._standing_cloud_idx]): return
+	if not _check(launch_vy >= player.CLOUD_JUMP_VELOCITY - 0.5 and launch_vy > player.JUMP_VELOCITY * 2.5, "Balloon/cloud jump velocity must be multiplied (got %.2f vs normal %.2f)" % [launch_vy, player.JUMP_VELOCITY]): return
 	var peak_cloud_y: float = player.global_position.y
 	for _ja in range(72):
 		await get_tree().physics_frame
 		peak_cloud_y = maxf(peak_cloud_y, player.global_position.y)
-	if not _check(peak_cloud_y - c0_p.y >= 7.0, "Cloud jump peak height too low: %.2f m" % (peak_cloud_y - c0_p.y)): return
-	# Land on a high-tier cloud, save F5, check extra cloud + New Game reset + F9 load
-	var top_ci: int = sc_node.clouds.size() - 1
-	var top_p: Vector3 = sc_node.clouds[top_ci]["pos"]
+	if not _check(peak_cloud_y - c0_p.y >= 7.0, "Balloon/cloud jump peak height too low: %.2f m" % (peak_cloud_y - c0_p.y)): return
+
+	# Test attractions: Bell, Hoop Boost, Burner Lift, Beacon Checkpoint & Firework, Ground Kiosk Teleport, Combo + F5/F9!
+	var beacon_i: int = int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])
+	main._on_interact_prop_requested("balloon_bell_0")
+	sc_node._trigger_hoop_boost(0, sc_node.hoops[0])
+	main._on_interact_prop_requested("balloon_checkpoint_%d" % beacon_i)
+	main._on_interact_prop_requested("balloon_firework_%d" % beacon_i)
+	main._on_interact_prop_requested("balloon_burner_%d" % beacon_i)
+	if not _check(sc_node.has_active_checkpoint() and sc_node._burner_lift_t.has(beacon_i), "Beacon checkpoint & burner lift failed to activate"): return
+	player.global_position = Vector3(-48.8, 15.0, 36.8)
+	main._on_interact_prop_requested("balloon_kiosk")
+	if not _check(player.global_position.y >= 280.0, "Balloon Return Kiosk failed to warp player up to Crown Beacon checkpoint (y=%.1f)" % player.global_position.y): return
+	var chips_pre_save: int = main._quests.chips
+	if not _check(chips_pre_save > chips_after_c0 + 200, "Bell/Hoop/Beacon attractions failed to award bonus chips"): return
+
+	# Visit high balloon, verify ALL balloons drift along unique axes/distances/speeds, F5 Save, New Game reset & F9 Load!
+	var drifting_ok := true
+	for b_chk: Dictionary in sc_node.clouds:
+		if b_chk["kind"] == "balloon" and (float(b_chk.get("drift_dist", 0.0)) < 0.5 or float(b_chk.get("drift_spd", 0.0)) < 0.15):
+			drifting_ok = false
+			break
+	var b1_p0: Vector3 = sc_node.clouds[1]["pos"]
+	var b2_p0: Vector3 = sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"]
+	for _df in range(18):
+		await get_tree().physics_frame
+	var b1_delta := (sc_node.clouds[1]["pos"] as Vector3) - b1_p0
+	var b2_delta := (sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"] as Vector3) - b2_p0
+	if not _check(drifting_ok and b1_delta.length() > 0.05 and b2_delta.length() > 0.05, "Every balloon must gently drift along its own axis/speed (ok=%s d1=%.3f d2=%.3f)" % [str(drifting_ok), b1_delta.length(), b2_delta.length()]): return
+	var top_p: Vector3 = sc_node.clouds[beacon_i]["pos"]
 	player.velocity = Vector3.ZERO
 	player.global_position = top_p + Vector3(0.0, 0.12, 0.0)
 	player._standing_cloud_idx = -1
 	for _ct in range(10):
 		await get_tree().physics_frame
-	if not _check(sc_node.get_visited_count() == 2 and main._quests.chips > chips_after_c0, "Landing on second high cloud failed to award tier bonus"): return
+	if not _check(sc_node.get_visited_count() == 2, "Landing on Crown Beacon top dome failed to record visit (vis=%d)" % sc_node.get_visited_count()): return
 	main._input(func_make_key(KEY_F5, true))
-	sc_node.visit_cloud(mini(2, sc_node.clouds.size() - 1))
-	if not _check(sc_node.get_visited_count() == 3, "Expected 3 visited clouds pre-reset"): return
+	sc_node.visit_cloud(1)
+	if not _check(sc_node.get_visited_count() == 3, "Expected 3 visited platforms pre-reset"): return
 	main._on_new_game_requested()
-	if not _check(sc_node.get_visited_count() == 0, "New Game must reset visited sky clouds"): return
+	if not _check(sc_node.get_visited_count() == 0 and not sc_node.has_active_checkpoint(), "New Game must reset visited balloons and checkpoints"): return
 	main._input(func_make_key(KEY_F9, true))
-	if not _check(sc_node.get_visited_count() == 2, "F9 Quick Load must restore saved visited sky clouds"): return
+	if not _check(sc_node.get_visited_count() == 2 and sc_node.has_active_checkpoint(), "F9 Quick Load must restore saved visited balloons & sky checkpoint"): return
 	if sc_save_bak.is_empty():
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)
@@ -1333,7 +1404,7 @@ func _run_checks() -> void:
 	player.set_controls_active(false)
 	player.reset_to_casino_spawn()
 	world.update_zone_visibility(player.global_position)
-	print("[PASS] Sky Parkour Clouds (%d clouds, Ferris top access, super jump, bonus chips, save/reset)" % sc_node.clouds.size())
+	print("[PASS] Hot-Air Balloon Luna-Park (%d balloons + %d bridge clouds, max %.0fm, body rig, horizon fog, attractions, save/reset)" % [bal_cnt, cld_cnt, sc_max_y])
 
 	# Verify main._process preserves Python 3D biome track & check minigame fixes
 	host.open_game("python3d")
