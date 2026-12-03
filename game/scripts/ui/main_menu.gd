@@ -25,6 +25,12 @@ var _btn_resume: Button
 var _btn_save: Button
 var _btn_load: Button
 var _btn_settings: Button
+var _confirm_overlay: ColorRect
+var _confirm_title: Label
+var _confirm_body: Label
+var _confirm_yes_btn: Button
+var _confirm_no_btn: Button
+var _confirm_cb: Callable
 var _btn_tab_display: Button
 var _btn_tab_graphics: Button
 var _btn_tab_controls: Button
@@ -101,6 +107,9 @@ func close_menu() -> void:
 	_pending_active = false
 	_active_tab = ""
 	_sub_panel.visible = false
+	if _confirm_overlay:
+		_confirm_overlay.visible = false
+	_confirm_cb = Callable()
 
 
 func _sync_pending_from_config() -> void:
@@ -349,6 +358,69 @@ func _build_ui() -> void:
 	_cfg_path_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.68))
 	_settings_footer.add_child(_cfg_path_lbl)
 
+	# Confirmation modal overlay for Load & Delete actions inside Saves submenu
+	_confirm_overlay = ColorRect.new()
+	_confirm_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm_overlay.color = Color(0.01, 0.02, 0.02, 0.72)
+	_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm_overlay.visible = false
+	add_child(_confirm_overlay)
+
+	var c_center := CenterContainer.new()
+	c_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm_overlay.add_child(c_center)
+
+	var c_panel := PanelContainer.new()
+	c_panel.custom_minimum_size = Vector2(460, 0)
+	c_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.10, 0.09, 0.98), Color(0.92, 0.76, 0.34, 0.92), 14, 2))
+	c_center.add_child(c_panel)
+
+	var c_vbox := VBoxContainer.new()
+	c_vbox.add_theme_constant_override("separation", 14)
+	c_panel.add_child(c_vbox)
+
+	_confirm_title = Label.new()
+	_confirm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm_title.add_theme_font_size_override("font_size", 22)
+	_confirm_title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.42))
+	c_vbox.add_child(_confirm_title)
+
+	_confirm_body = Label.new()
+	_confirm_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_body.add_theme_font_size_override("font_size", 15)
+	_confirm_body.add_theme_color_override("font_color", Color(0.86, 0.92, 0.88))
+	c_vbox.add_child(_confirm_body)
+
+	var c_btns := HBoxContainer.new()
+	c_btns.add_theme_constant_override("separation", 14)
+	c_vbox.add_child(c_btns)
+
+	_confirm_yes_btn = Button.new()
+	_confirm_yes_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_confirm_yes_btn.text = ConfigManager.t("confirm_yes")
+	_style_button(_confirm_yes_btn, true, false)
+	_confirm_yes_btn.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		var cb := _confirm_cb
+		_confirm_overlay.visible = false
+		_confirm_cb = Callable()
+		if cb.is_valid():
+			cb.call()
+	)
+	c_btns.add_child(_confirm_yes_btn)
+
+	_confirm_no_btn = Button.new()
+	_confirm_no_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_confirm_no_btn.text = ConfigManager.t("confirm_no")
+	_style_button(_confirm_no_btn, false, false)
+	_confirm_no_btn.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_confirm_overlay.visible = false
+		_confirm_cb = Callable()
+	)
+	c_btns.add_child(_confirm_no_btn)
+
 
 func _refresh_language_texts() -> void:
 	if _lbl_title: _lbl_title.text = ConfigManager.t("app_title")
@@ -456,7 +528,7 @@ func _build_game_panel() -> void:
 
 		if has_save:
 			_btn_load = Button.new()
-			_btn_load.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
+			_btn_load.text = ConfigManager.t("menu_load_clean")
 			_style_button(_btn_load, false, false)
 			_btn_load.pressed.connect(func():
 				AudioSfx.play_ui_click()
@@ -478,7 +550,7 @@ func _build_game_panel() -> void:
 
 	if not is_game_started and has_save:
 		_btn_load = Button.new()
-		_btn_load.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
+		_btn_load.text = ConfigManager.t("menu_load_clean")
 		_style_button(_btn_load, true, false)
 		_btn_load.pressed.connect(func():
 			AudioSfx.play_ui_click()
@@ -497,6 +569,35 @@ func _build_game_panel() -> void:
 		save_info.text = ConfigManager.t("menu_no_save")
 		save_info.add_theme_color_override("font_color", Color(0.68, 0.74, 0.70))
 	_sub_vbox.add_child(save_info)
+
+
+func _show_confirm_dialog(title: String, body: String, is_danger: bool, on_yes: Callable) -> void:
+	if _confirm_overlay == null:
+		return
+	_confirm_title.text = title
+	_confirm_body.text = body
+	_confirm_yes_btn.text = ConfigManager.t("confirm_yes")
+	_confirm_no_btn.text = ConfigManager.t("confirm_no")
+	_style_button(_confirm_yes_btn, not is_danger, is_danger)
+	_confirm_cb = on_yes
+	_confirm_overlay.visible = true
+
+
+func _make_scissors_icon() -> Control:
+	var ic := Control.new()
+	ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func():
+		var c := ic.size * 0.5
+		var col := Color(0.96, 0.88, 0.84)
+		# Crisp vector scissors blades & finger loops
+		ic.draw_line(c + Vector2(-9, -9), c + Vector2(6, 7), col, 2.4, true)
+		ic.draw_line(c + Vector2(9, -9), c + Vector2(-6, 7), col, 2.4, true)
+		ic.draw_arc(c + Vector2(-6, 8), 4.2, 0.0, TAU, 16, col, 2.0, true)
+		ic.draw_arc(c + Vector2(6, 8), 4.2, 0.0, TAU, 16, col, 2.0, true)
+		ic.draw_circle(c + Vector2(0, -1), 1.8, col)
+	)
+	return ic
 
 
 func _build_saves_panel() -> void:
@@ -532,66 +633,103 @@ func _build_saves_panel() -> void:
 	for si: int in range(saves.size()):
 		var sv: Dictionary = saves[si]
 		var sid := str(sv["id"])
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.13, 0.11, 0.96), Color(0.84, 0.68, 0.28, 0.85 if si == 0 else 0.35), 8, 1))
-		_sub_vbox.add_child(card)
+		var ts_txt := str(sv.get("saved_at", sid))
+		var z_key := str(sv.get("zone", "zone_valley"))
+		var z_txt := ConfigManager.t(z_key)
 
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		card.add_child(row)
+		row.add_theme_constant_override("separation", 8)
+		_sub_vbox.add_child(row)
+
+		# Clicking anywhere on the save card opens Load Confirmation (no separate Load button)
+		var card_btn := Button.new()
+		card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_btn.custom_minimum_size = Vector2(0, 106)
+		card_btn.set_meta("save_id", sid)
+		var norm_sb := _make_button_style(Color(0.08, 0.13, 0.11, 0.96), Color(0.84, 0.68, 0.28, 0.85 if si == 0 else 0.35))
+		var hov_sb := _make_button_style(Color(0.14, 0.25, 0.20, 0.99), Color(1.0, 0.86, 0.42, 1.0))
+		card_btn.add_theme_stylebox_override("normal", norm_sb)
+		card_btn.add_theme_stylebox_override("hover", hov_sb)
+		card_btn.add_theme_stylebox_override("pressed", _make_button_style(Color(0.10, 0.18, 0.14, 0.98), Color(1.0, 0.86, 0.42, 1.0)))
+		card_btn.add_theme_stylebox_override("focus", hov_sb)
+		card_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card_btn.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			_show_confirm_dialog(
+				ConfigManager.t("confirm_load_title"),
+				ConfigManager.t("confirm_load_body") % [ts_txt, z_txt],
+				false,
+				func(): load_slot_requested.emit(sid)
+			)
+		)
+		row.add_child(card_btn)
+
+		var card_m := MarginContainer.new()
+		card_m.set_anchors_preset(Control.PRESET_FULL_RECT)
+		card_m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_m.add_theme_constant_override("margin_left", 8)
+		card_m.add_theme_constant_override("margin_right", 8)
+		card_m.add_theme_constant_override("margin_top", 8)
+		card_m.add_theme_constant_override("margin_bottom", 8)
+		card_btn.add_child(card_m)
+
+		var inner_h := HBoxContainer.new()
+		inner_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner_h.add_theme_constant_override("separation", 12)
+		card_m.add_child(inner_h)
 
 		var thumb := TextureRect.new()
 		thumb.custom_minimum_size = Vector2(160, 90)
 		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var shot_p := str(sv.get("shot_path", ""))
 		if shot_p != "" and FileAccess.file_exists(shot_p):
 			var img := Image.load_from_file(shot_p)
 			if img != null and not img.is_empty():
 				thumb.texture = ImageTexture.create_from_image(img)
-		row.add_child(thumb)
+		inner_h.add_child(thumb)
 
 		var info_col := VBoxContainer.new()
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		info_col.add_theme_constant_override("separation", 4)
-		row.add_child(info_col)
+		inner_h.add_child(info_col)
 
 		var title_l := Label.new()
-		var ts_txt := str(sv.get("saved_at", sid))
+		title_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		title_l.text = ("★ " if si == 0 else "#%d  " % (si + 1)) + ts_txt
 		title_l.add_theme_font_size_override("font_size", 15)
 		title_l.add_theme_color_override("font_color", Color(0.98, 0.86, 0.42) if si == 0 else Color(0.88, 0.94, 0.90))
 		info_col.add_child(title_l)
 
 		var sub_l := Label.new()
-		var z_key := str(sv.get("zone", "zone_valley"))
-		sub_l.text = "%s  •  %d %s" % [ConfigManager.t(z_key), int(sv.get("chips", 0)), ConfigManager.t("hud_chips_word")]
+		sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sub_l.text = "%s  •  %d %s" % [z_txt, int(sv.get("chips", 0)), ConfigManager.t("hud_chips_word")]
 		sub_l.add_theme_font_size_override("font_size", 13)
 		sub_l.add_theme_color_override("font_color", Color(0.68, 0.84, 0.76))
 		info_col.add_child(sub_l)
 
-		var btn_col := VBoxContainer.new()
-		btn_col.add_theme_constant_override("separation", 6)
-		row.add_child(btn_col)
-
-		var btn_ld := Button.new()
-		btn_ld.text = ConfigManager.t("menu_save_load_btn")
-		_style_button(btn_ld, si == 0, false)
-		btn_ld.pressed.connect(func():
-			AudioSfx.play_ui_click()
-			load_slot_requested.emit(sid)
-		)
-		btn_col.add_child(btn_ld)
-
+		# Right-side Scissors Icon button -> Delete Confirmation modal
 		var btn_del := Button.new()
-		btn_del.text = ConfigManager.t("menu_save_del_btn")
+		btn_del.custom_minimum_size = Vector2(54, 106)
+		btn_del.set_meta("delete_id", sid)
+		btn_del.tooltip_text = ConfigManager.t("menu_save_del_btn")
 		_style_button(btn_del, false, true)
+		btn_del.add_child(_make_scissors_icon())
 		btn_del.pressed.connect(func():
 			AudioSfx.play_ui_click()
-			ConfigManager.delete_save(sid)
-			_open_subtab("saves")
+			_show_confirm_dialog(
+				ConfigManager.t("confirm_del_title"),
+				ConfigManager.t("confirm_del_body") % [ts_txt, z_txt],
+				true,
+				func():
+					ConfigManager.delete_save(sid)
+					_open_subtab("saves")
+			)
 		)
-		btn_col.add_child(btn_del)
+		row.add_child(btn_del)
 
 
 func _build_controls_panel() -> void:

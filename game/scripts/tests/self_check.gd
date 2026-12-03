@@ -976,10 +976,41 @@ func _run_checks() -> void:
 	if not _check(main._quests.chips == 222 and main._player.global_position.x > 30.0, "F9 Quick Load must load the latest save slot (got chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
 
 	main._menu.open_menu()
+	if not _check(not main._menu._btn_load.text.contains("/") and not main._menu._btn_load.text.contains("100"), "Main Load button text must not show save count digits: %s" % main._menu._btn_load.text): return
 	main._menu._btn_load.pressed.emit()
 	if not _check(main._menu._active_tab == "saves" and main._menu._sub_vbox.get_child_count() >= 3, "Single Load button failed to open Saves submenu with saved cards"): return
-	main._menu.load_slot_requested.emit(save_older_id)
-	if not _check(main._quests.chips == 111 and main._player.global_position.x < -10.0, "Loading specific older slot from Saves Submenu failed (chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
+	# Click older save entry directly (no Load button!) -> opens Load confirmation -> confirm loads older slot
+	var older_card: Button = null
+	var newer_del: Button = null
+	for row_n: Node in main._menu._sub_vbox.get_children():
+		if row_n is HBoxContainer:
+			for ch_b: Node in row_n.get_children():
+				if ch_b is Button:
+					if str(ch_b.get_meta("save_id", "")) == save_older_id:
+						older_card = ch_b as Button
+					elif str(ch_b.get_meta("delete_id", "")) == save_newer_id:
+						newer_del = ch_b as Button
+	if not _check(older_card != null and newer_del != null, "Save card click button or right-side scissors delete icon missing in Saves submenu"): return
+	older_card.pressed.emit()
+	if not _check(main._menu._confirm_overlay.visible, "Clicking save row must open confirmation dialog"): return
+	main._menu._confirm_yes_btn.pressed.emit()
+	if not _check(main._quests.chips == 111 and main._player.global_position.x < -10.0, "Confirming save card failed to load older slot (chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
+	# Test Scissors delete button confirmation (No preserves, Yes deletes!)
+	main._menu.open_menu()
+	main._menu._open_subtab("saves")
+	for row_n2: Node in main._menu._sub_vbox.get_children():
+		if row_n2 is HBoxContainer:
+			for ch_b2: Node in row_n2.get_children():
+				if ch_b2 is Button and str(ch_b2.get_meta("delete_id", "")) == save_newer_id:
+					newer_del = ch_b2 as Button
+	newer_del.pressed.emit()
+	if not _check(main._menu._confirm_overlay.visible, "Clicking scissors icon must open delete confirmation dialog"): return
+	main._menu._confirm_no_btn.pressed.emit()
+	if not _check(ConfigManager.list_saves().size() == 2, "Canceling delete confirmation must keep save"): return
+	newer_del.pressed.emit()
+	main._menu._confirm_yes_btn.pressed.emit()
+	if not _check(ConfigManager.list_saves().size() == 1, "Confirming delete via scissors icon must delete slot"): return
+	main._menu.close_menu()
 
 	for _roll_i: int in range(100):
 		ConfigManager.save_game_state({"meta_info": {"zone": "zone_valley", "chips": _roll_i}, "player": main._player.get_save_state()})
