@@ -546,7 +546,7 @@ func apply_graphics() -> void:
 		vp.use_taa = false
 		vp.use_debanding = true
 		vp.scaling_3d_scale = scale
-		vp.mesh_lod_threshold = lerpf(4.5, 0.5, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
+		vp.mesh_lod_threshold = lerpf(2.6, 0.4, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
 		if not compat and scale < 0.99:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 		else:

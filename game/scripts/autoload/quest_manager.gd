@@ -138,9 +138,23 @@ func get_completed_count() -> int:
 	return n
 
 
-func get_hud_summary() -> String:
+func is_completed(quest_id: String) -> bool:
+	for q in quests:
+		if str(q["id"]) == quest_id:
+			return bool(q["completed"])
+	return false
+
+
+func get_hud_summary(prefer_quest_id: String = "") -> String:
 	var done_n := get_completed_count()
 	var next_line := ConfigManager.t("q_hud_done_all")
+	if prefer_quest_id != "":
+		for q in quests:
+			if str(q["id"]) == prefer_quest_id and not bool(q["completed"]):
+				var dp: Dictionary = q["done_steps"]
+				var tp: Array = q["targets"]
+				next_line = "%s (%d/%d)" % [_quest_title(q), dp.size(), tp.size()]
+				return ConfigManager.t("q_hud_summary") % [done_n, quests.size(), chips, next_line]
 	for q in quests:
 		if not bool(q["completed"]):
 			var d: Dictionary = q["done_steps"]

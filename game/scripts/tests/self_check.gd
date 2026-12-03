@@ -1157,7 +1157,7 @@ func _run_checks() -> void:
 	main._on_interact_prop_requested("labyrinth_altar")
 	for _rf in range(3):
 		await get_tree().process_frame
-	if not _check(player.global_position.y < -12.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) < 1.5 and main._quests.chips >= 400 and world.labyrinth.visible, "Labyrinth Sanctuary claim must award 400 chips and teleport player to labyrinth entrance doors (pos=%s)" % str(player.global_position)): return
+	if not _check(player.global_position.y < -12.0 and player.global_position.distance_to(world.labyrinth.get_outside_door_pos()) < 1.5 and player.global_position.z > -26.8 and main._quests.chips >= 400 and world.labyrinth.visible, "Labyrinth Sanctuary claim must award 400 chips and place player OUTSIDE the entrance doors (pos=%s)" % str(player.global_position)): return
 	# Climbing stairs back to 1F Casino must restore Casino/Exterior/Sky and outdoor lighting
 	player.global_position = Vector3(14.5, 2.08, 0.2)
 	player.velocity = Vector3.ZERO
@@ -1187,7 +1187,7 @@ func _run_checks() -> void:
 	world.set_world_focus(player, true)
 	world.weather.sync_visuals_now(false)
 	main._on_interact_prop_requested("lab_random_door")
-	if not _check(player.global_position.y < -13.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 20.0, "Abyss Door failed to warp player to random labyrinth spot"): return
+	if not _check(player.global_position.y < -10.5 and player.global_position.y > -20.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 20.0, "Abyss Door failed to warp player to random labyrinth spot (pos=%s)" % str(player.global_position)): return
 	var rand_tile: Vector2i = world.labyrinth.world_to_tile(player.global_position)
 	if not _check(world.labyrinth.is_tile_open(rand_tile.x, rand_tile.y), "Random warp landed inside solid wall at tile %s" % str(rand_tile)): return
 	var rand_pos_saved: Vector3 = player.global_position
@@ -1279,6 +1279,69 @@ func _run_checks() -> void:
 	main._on_resume_requested()
 	if not _check(not get_tree().paused and player.controls_enabled and player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved, "Pause -> Resume inside Labyrinth failed to preserve state"): return
 
+	# Verify multi-level labyrinth (stairs/descents), directional entrance door, 20 crimson Lava portals, Lava obstacles & strict zone render culling!
+	var elev_b: Vector2 = world.labyrinth.get_elevation_bounds()
+	if not _check(elev_b.x <= -1.5 and elev_b.y >= 1.2, "Labyrinth must contain multi-level stairs/descents (bounds=%s)" % str(elev_b)): return
+	var lava_ports: Array = world.labyrinth.get_lava_portals()
+	if not _check(lava_ports.size() == 20, "Expected 20 evenly distributed crimson Lava portals, got %d" % lava_ports.size()): return
+	var lp_min_x := 1e9; var lp_max_x := -1e9; var lp_min_z := 1e9; var lp_max_z := -1e9
+	for lp_d: Dictionary in lava_ports:
+		var lp_v: Vector3 = lp_d["pos"]
+		lp_min_x = minf(lp_min_x, lp_v.x); lp_max_x = maxf(lp_max_x, lp_v.x)
+		lp_min_z = minf(lp_min_z, lp_v.z); lp_max_z = maxf(lp_max_z, lp_v.z)
+	if not _check(lp_min_x < -40.0 and lp_max_x > 40.0 and lp_min_z < -40.0 and lp_max_z > 40.0, "20 Lava portals not evenly spread across labyrinth bounds"): return
+
+	# Walking IN through right entrance door from stairs (+Z -> -Z) warps immediately to random far spot
+	world.labyrinth._tp_cooldown = 0.0
+	world.labyrinth._door_tracking = false
+	player.global_position = Vector3(14.5, -13.92, -26.4)
+	player.velocity = Vector3.ZERO
+	player._yaw = 0.0
+	world.set_world_focus(player, true)
+	for _df in range(2):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, true))
+	for _di in range(45):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, false))
+	if not _check(player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 40.0 and player.global_position.distance_to(world.labyrinth.get_exit_pos()) > 30.0, "Walking into entrance door from stairs must immediately warp far from entrance/exit (pos=%s)" % str(player.global_position)): return
+
+	# Walking OUT through entrance door from inside maze (-Z -> +Z) exits cleanly onto stairs
+	world.labyrinth._tp_cooldown = 0.0
+	world.labyrinth._door_tracking = false
+	player.global_position = Vector3(14.5, -13.92, -27.8)
+	player.velocity = Vector3.ZERO
+	player._yaw = PI
+	for _df2 in range(2):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, true))
+	for _do in range(45):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, false))
+	if not _check(player.global_position.z > -26.0, "Approaching entrance door from inside maze must allow normal exit (z=%.2f)" % player.global_position.z): return
+
+	# Enter Lava dimension from crimson portal -> normal jump, hazards, rising bubble reset, strict render culling, and 10 exits back to dungeon!
+	main._on_interact_prop_requested("lab_lava_portal_0")
+	for _lvf in range(4):
+		await get_tree().process_frame
+	var lava = world.lava_realm
+	if not _check(lava != null and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
+	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
+	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
+	if not _check(is_equal_approx(player.JUMP_VELOCITY, 5.4) and player.global_position.y < -6.0, "Player in Lava must keep normal jump physics"): return
+	# Simulate falling into magma sea / touching rising bubble -> resets cleanly to active Lava start pad
+	var lava_start: Vector3 = lava.get_active_entry_pos()
+	lava._hit_cooldown = 0.0
+	player.global_position = Vector3(lava_start.x + 15.0, lava.LAVA_DEATH_Y - 0.5, lava_start.z + 15.0)
+	for _lhf in range(3):
+		await get_tree().physics_frame
+	if not _check(player.global_position.distance_to(lava_start) < 1.2, "Magma sea / rising bubble failed to return player to Lava start! pos=%s start=%s" % [str(player.global_position), str(lava_start)]): return
+	# Exit Lava via one of the 10 return portals back to random open spot in Dungeon + verify Lava is culled again!
+	main._on_interact_prop_requested("lava_exit_0")
+	for _lxf in range(4):
+		await get_tree().process_frame
+	if not _check(player.global_position.y > -20.0 and player.global_position.y < -10.0 and world.labyrinth.visible and not lava.visible and not lava.is_physics_processing(), "Exiting Lava failed to return to random Dungeon spot and cull Lava dimension!"): return
+
 	# Clean up test save & reset labyrinth cleanly
 	if lab_save_bak.is_empty():
 		if FileAccess.file_exists(save_path):
@@ -1298,8 +1361,10 @@ func _run_checks() -> void:
 	var sc_node = world.sky_clouds
 	var bal_cnt: int = sc_node.get_balloon_count() if sc_node else 0
 	var cld_cnt: int = sc_node.get_cloud_bridge_count() if sc_node else 0
-	if not _check(sc_node != null and bal_cnt >= 220 and cld_cnt >= 60 and cld_cnt <= 210 and sc_node.clouds.size() >= 290, "SkyLunaPark balloon/cloud counts unexpected (balloons=%d clouds=%d total=%d)" % [bal_cnt, cld_cnt, sc_node.clouds.size() if sc_node else -1]): return
-	if not _check(sc_node.get_node_or_null("SkyBridgeCloudsMultiMesh") != null and sc_node.get_node_or_null("MidSkyMistBelt") == null, "Walkable bridge clouds must remain while non-solid mist clouds are removed"): return
+	var com_cnt: int = sc_node.get_comet_count() if sc_node else 0
+	if not _check(sc_node != null and bal_cnt >= 220 and cld_cnt >= 60 and cld_cnt <= 210 and com_cnt == 1000 and sc_node.clouds.size() >= 1290, "SkyLunaPark balloon/cloud/comet counts unexpected (balloons=%d clouds=%d comets=%d total=%d)" % [bal_cnt, cld_cnt, com_cnt, sc_node.clouds.size() if sc_node else -1]): return
+	if not _check(sc_node.get_node_or_null("SkyBridgeCloudsMultiMesh") != null and sc_node.get_node_or_null("MidSkyMistBelt") == null and sc_node.get_node_or_null("CometCoresMultiMesh") != null, "Walkable bridge clouds & 1000 comets must exist while mist clouds are removed"): return
+	if not _check(world._simple_grass_chunks.size() > 0 and not bool(world._simple_grass_chunks[0].get("optimization_by_distance")), "SimpleGrass chunks must disable origin-centered distance optimization so grass returns across whole valley"): return
 	if not _check(sc_node.is_all_reachable_from_start(), "SkyLunaPark graph must be 100%% reachable from Cloud #0"): return
 	var c0_p: Vector3 = sc_node.clouds[0]["pos"]
 	var c0_r: float = float(sc_node.clouds[0]["radius"])
@@ -1386,7 +1451,8 @@ func _run_checks() -> void:
 	var super_idxs: Array[int] = sc_node.get_super_bounce_indices()
 	if not _check(super_idxs.size() == int(bal_cnt / 20) and sc_node._super_cap_mm != null and sc_node._super_cap_mm.multimesh.instance_count == super_idxs.size(), "Expected every 20th balloon (%d/%d) to have Red Top cap" % [super_idxs.size(), bal_cnt]): return
 	var sb_idx: int = super_idxs[0]
-	if not _check(int(sc_node.clouds[sb_idx].get("halo_mm_idx", -1)) == -1 and sc_node._beacon_halo_mm.multimesh.instance_count == sc_node.clouds.size() - super_idxs.size(), "Red-top super balloon must replace standard crown circle ring"): return
+	if not _check(int(sc_node.clouds[sb_idx].get("halo_mm_idx", -1)) == -1 and sc_node.get_halo_count() == (bal_cnt + cld_cnt) - super_idxs.size(), "Red-top super balloon must replace standard crown circle ring"): return
+	if not _check(sc_node._top_beacon_nodes.has(int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])) and sc_node._top_beacon_nodes.size() >= 6, "Top Beacon Decks + 3 Edge Firework Balloons must be visible on balloon crowns"): return
 
 	# Test attractions: Bell, Hoop Boost, Burner Lift, Beacon Checkpoint & Firework, Ground Kiosk Teleport, Combo + F5/F9!
 	var beacon_i: int = int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])
@@ -1412,10 +1478,15 @@ func _run_checks() -> void:
 	var b2_p0: Vector3 = sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"]
 	for _df in range(18):
 		await get_tree().physics_frame
-	sc_node._physics_process(0.85)
+	sc_node._physics_process(0.45)
+	var b1_mid := (sc_node.clouds[1]["pos"] as Vector3) - b1_p0
+	var b2_mid := (sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"] as Vector3) - b2_p0
+	sc_node._physics_process(0.65)
 	var b1_delta := (sc_node.clouds[1]["pos"] as Vector3) - b1_p0
 	var b2_delta := (sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"] as Vector3) - b2_p0
-	if not _check(drifting_ok and b1_delta.length() > 0.05 and b2_delta.length() > 0.05, "Every balloon must gently drift along its own axis/speed (ok=%s d1=%.3f d2=%.3f)" % [str(drifting_ok), b1_delta.length(), b2_delta.length()]): return
+	var d1_max := maxf(b1_mid.length(), b1_delta.length())
+	var d2_max := maxf(b2_mid.length(), b2_delta.length())
+	if not _check(drifting_ok and d1_max > 0.05 and d2_max > 0.05, "Every balloon must gently drift along its own axis/speed (ok=%s d1=%.3f d2=%.3f)" % [str(drifting_ok), d1_max, d2_max]): return
 	var top_p: Vector3 = sc_node.clouds[beacon_i]["pos"]
 	player.velocity = Vector3.ZERO
 	player.global_position = top_p + Vector3(0.0, 0.12, 0.0)
@@ -1468,6 +1539,28 @@ func _run_checks() -> void:
 		peak_super_y = maxf(peak_super_y, player.global_position.y)
 	var super_gain: float = peak_super_y - sb_pos.y
 	if not _check(super_gain >= reg_gain * 1.80, "Red-top balloon bounce height must be ~2x regular (super=%.2f vs reg=%.2f)" % [super_gain, reg_gain]): return
+
+	# Verify 1000 Comets: faster angular drift & normal balloon jump velocity, plus ground-drop LOD snap reset!
+	var first_comet_i := int(sc_node._comet_indices[0])
+	var c_info: Dictionary = sc_node.clouds[first_comet_i]
+	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y) and float(c_info.get("drift_spd", 0.0)) >= 0.90, "Comet belt must start above balloons with faster sharp-turn speed (cy=%.1f by=%.1f)" % [float(c_info.get("base_pos", Vector3.ZERO).y), float(sc_node.clouds[beacon_i]["base_pos"].y)]): return
+	var cp_land: Vector3 = sc_node.clouds[first_comet_i]["pos"]
+	player.velocity = Vector3.ZERO
+	player.global_position = cp_land + Vector3(0.0, 0.12, 0.0)
+	player._standing_cloud_idx = -1
+	for _cbf in range(8):
+		await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, true))
+	Input.flush_buffered_events()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, false))
+	Input.flush_buffered_events()
+	if not _check(player.velocity.y >= player.CLOUD_JUMP_VELOCITY - 1.8 and player.velocity.y <= player.CLOUD_JUMP_VELOCITY + 3.5, "Comet jump must use normal balloon jump velocity (got %.2f)" % player.velocity.y): return
+	# Landing back down from high altitude must reset _peak_sky_y & snap Terrain3D detail cleanly
+	player.global_position = Vector3(-56.0, world.sample_height(-56.0, 32.0) + 0.05, 32.0)
+	player.ground_landed.emit()
+	world.update_zone_visibility(player.global_position)
+	if not _check(world._peak_sky_y < 40.0, "Descending from sky must reset _peak_sky_y and snap ground detail"): return
 	if sc_save_bak.is_empty():
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)

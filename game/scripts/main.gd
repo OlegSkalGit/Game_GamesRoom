@@ -21,6 +21,8 @@ var _fps_lbl: Label
 var _fps_accum: float = 0.0
 var _quest_hud_panel: PanelContainer
 var _quest_hud_lbl: Label
+var _sky_hud_panel: PanelContainer
+var _sky_hud_lbl: Label
 var _quest_journal_panel: PanelContainer
 var _quest_journal_lbl: Label
 var _race_hud_lbl: Label
@@ -129,8 +131,13 @@ func _ready() -> void:
 			_world.sky_clouds.trigger_jump_puff(cloud_idx)
 	)
 	_player.ground_landed.connect(func():
-		if _world and _world.sky_clouds:
-			_world.sky_clouds.reset_combo()
+		if _world:
+			if _world.sky_clouds:
+				_world.sky_clouds.reset_combo()
+			_world.set_world_focus(_player, true)
+			if _world.weather:
+				_world.weather.sync_visuals_now(false)
+		_refresh_quest_ui()
 	)
 	_player.hand_reach_triggered.connect(func():
 		if _player and _player._targeted_prop_id == "" and _player._targeted_painting_id == "" and _player.global_position.y > 16.0:
@@ -175,6 +182,21 @@ func _ready() -> void:
 			_flash_horror_overlay(Color(0.88, 0.04, 0.06, 0.85))
 			_show_toast(ConfigManager.t("toast_lab_caught"))
 		)
+		_world.labyrinth.random_door_entered.connect(func():
+			if _world and _player:
+				_world.set_world_focus(_player, true)
+				if _world.weather:
+					_world.weather.sync_visuals_now(false)
+			_flash_horror_overlay(Color(0.58, 0.20, 1.0, 0.68))
+			_show_toast(ConfigManager.t("toast_lab_random_door"))
+		)
+		_world.labyrinth.lava_portal_entered.connect(_enter_lava_from_portal)
+	if _world and _world.lava_realm:
+		_world.lava_realm.lava_hazard_hit.connect(func(_reason: String):
+			_flash_horror_overlay(Color(1.0, 0.22, 0.04, 0.78))
+			_show_toast(ConfigManager.t("toast_lava_hazard"))
+		)
+		_world.lava_realm.exit_to_dungeon_requested.connect(_exit_lava_to_dungeon)
 	if _world and _world.sky_clouds:
 		_world.sky_clouds.cloud_bonus_awarded.connect(func(_cloud_idx: int, bonus: int, vis_cnt: int, tot_cnt: int):
 			if _quests:
@@ -210,6 +232,8 @@ func _ready() -> void:
 				_show_toast(ConfigManager.t("toast_balloon_checkpoint") % [alt_m, bonus])
 			elif kind == "firework":
 				_show_toast(ConfigManager.t("toast_balloon_firework") % bonus)
+			elif kind == "crown":
+				_show_toast(ConfigManager.t("toast_crown_discovery") % 500)
 		)
 
 	_roulette_ui = RouletteOverlayScript.new()
@@ -323,6 +347,24 @@ func _build_hud() -> void:
 	_quest_hud_lbl.add_theme_font_size_override("font_size", 13)
 	_quest_hud_lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.78))
 	_quest_hud_panel.add_child(_quest_hud_lbl)
+
+	# Top-center Sky Luna-Park & Comet Belt HUD Pill (altitude, combo multiplier & glide status)
+	_sky_hud_panel = PanelContainer.new()
+	_sky_hud_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_sky_hud_panel.offset_left = -310
+	_sky_hud_panel.offset_right = 310
+	_sky_hud_panel.offset_top = 10
+	_sky_hud_panel.offset_bottom = 42
+	_sky_hud_panel.add_theme_stylebox_override("panel", sb)
+	_sky_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sky_hud_panel.visible = false
+	_hud_layer.add_child(_sky_hud_panel)
+	_sky_hud_lbl = Label.new()
+	_sky_hud_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sky_hud_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_sky_hud_lbl.add_theme_font_size_override("font_size", 14)
+	_sky_hud_lbl.add_theme_color_override("font_color", Color(0.76, 0.96, 1.0))
+	_sky_hud_panel.add_child(_sky_hud_lbl)
 
 	# Toggleable [Q] Quest Journal Overlay
 	_quest_journal_panel = PanelContainer.new()
@@ -555,7 +597,10 @@ func _refresh_quest_ui() -> void:
 	if _quests == null:
 		return
 	if _quest_hud_lbl:
-		_quest_hud_lbl.text = _quests.get_hud_summary()
+		var pref_q := ""
+		if _player and (_player.global_position.y >= 20.0 or _player.is_sky_airborne()):
+			pref_q = "sky_luna_park"
+		_quest_hud_lbl.text = _quests.get_hud_summary(pref_q)
 	if _quest_journal_lbl:
 		_quest_journal_lbl.text = _quests.format_journal_text()
 
@@ -702,8 +747,11 @@ func _process(delta: float) -> void:
 				if _player and not _player.is_lantern_on():
 					_player.set_lantern_enabled(true)
 				_show_toast(ConfigManager.t("toast_lab_enter"))
-			if _status_lbl and _world.labyrinth:
-				_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
+			if _status_lbl:
+				if p.y < -36.0:
+					_status_lbl.text = ConfigManager.t("hud_lava_status")
+				elif _world.labyrinth:
+					_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
 		elif _was_deep_underground:
 			_was_deep_underground = false
 			_update_status_hud("")
@@ -716,6 +764,18 @@ func _process(delta: float) -> void:
 		var roulette_prox := 0.0 if deep_underground else (clampf(1.0 - Vector2(p.x, p.z - 0.2).length() / 6.5, 0.0, 1.0) * indoors)
 		AudioSfx.set_ambient_state(_world.weather.get_rain_amount(), _world.weather.get_wind_strength(), indoors, water_prox, roulette_prox)
 		if not _is_driving:
+			if _sky_hud_panel and _sky_hud_lbl:
+				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (_player.global_position.y >= 20.0 or _player.is_sky_airborne())
+				_sky_hud_panel.visible = show_sky
+				if show_sky and _world.sky_clouds:
+					var alt_m := int(round(_player.global_position.y))
+					var combo_m: int = _world.sky_clouds.get_combo_multiplier()
+					var streak_n: int = _world.sky_clouds.get_streak_count()
+					var zone_s := (ConfigManager.t("hud_zone_comets") % _world.sky_clouds.get_comet_count()) if _player.global_position.y >= 332.0 else (ConfigManager.t("hud_zone_balloons") % _world.sky_clouds.get_balloon_count())
+					var glide_s := ConfigManager.t("hud_gliding_active") if _player.is_gliding() else (ConfigManager.t("hud_glide_ready") if not _player.is_on_floor() else zone_s)
+					_sky_hud_lbl.text = ConfigManager.t("hud_sky_combo") % [alt_m, combo_m, streak_n, glide_s]
+					if _quest_hud_lbl and _quests and not _quests.is_completed("sky_luna_park"):
+						_quest_hud_lbl.text = _quests.get_hud_summary("sky_luna_park")
 			if not deep_underground and indoors < 0.5 and not (_minigame_host and _minigame_host.is_active()) and not (_menu and _menu.visible) and is_instance_valid(_world.race_track) and _player and _player.get_camera():
 				var p_cam := _player.get_camera()
 				var ext_riv: Array[Dictionary] = _world.race_track.get_rivals_audio_info(p_cam.global_position, p_cam.global_transform.basis.x, _player.velocity, 75.0)
@@ -851,6 +911,7 @@ func _pause_to_menu() -> void:
 	_prompt_panel.visible = false
 	_status_lbl.visible = false
 	if _quest_hud_panel: _quest_hud_panel.visible = false
+	if _sky_hud_panel: _sky_hud_panel.visible = false
 	if _quest_journal_panel: _quest_journal_panel.visible = false
 	if _games_map_panel: _games_map_panel.visible = false
 	_menu.open_menu()
@@ -1246,7 +1307,9 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 					AudioSfx.play_fanfare()
 					_show_toast(ConfigManager.t("toast_lab_escaped") % 400)
 			if _player:
-				if _world and _world.labyrinth and _world.labyrinth.has_method("teleport_player_to_entrance_doors"):
+				if _world and _world.labyrinth and _world.labyrinth.has_method("teleport_player_outside_doors"):
+					_world.labyrinth.teleport_player_outside_doors(_player)
+				elif _world and _world.labyrinth and _world.labyrinth.has_method("teleport_player_to_entrance_doors"):
 					_world.labyrinth.teleport_player_to_entrance_doors(_player)
 				else:
 					_player.global_position = Vector3(14.5, 2.08, 0.2)
@@ -1265,7 +1328,11 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 				_flash_horror_overlay(Color(0.58, 0.20, 1.0, 0.68))
 				_show_toast(ConfigManager.t("toast_lab_random_door"))
 		_:
-			if prop_id.begins_with("lab_curio_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_curio"):
+			if prop_id.begins_with("lab_lava_portal_"):
+				_enter_lava_from_portal()
+			elif prop_id.begins_with("lava_exit_"):
+				_exit_lava_to_dungeon()
+			elif prop_id.begins_with("lab_curio_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_curio"):
 				var res: Dictionary = _world.labyrinth.activate_curio(prop_id, _player)
 				if res.is_empty():
 					return
@@ -1549,3 +1616,26 @@ func _exit_roulette_game() -> void:
 	_status_lbl.visible = false
 	if _quest_hud_panel:
 		_quest_hud_panel.visible = false
+
+
+func _enter_lava_from_portal() -> void:
+	if _world == null or _world.lava_realm == null or _player == null:
+		return
+	_world.lava_realm.enter_from_portal(_player)
+	_world.set_world_focus(_player, true)
+	if _world.weather:
+		_world.weather.sync_visuals_now(false)
+	AudioSfx.play_horror_teleport()
+	_flash_horror_overlay(Color(1.0, 0.16, 0.04, 0.76))
+	_show_toast(ConfigManager.t("toast_enter_lava"))
+
+
+func _exit_lava_to_dungeon() -> void:
+	if _world == null or _world.labyrinth == null or _player == null:
+		return
+	_world.labyrinth.teleport_player_random(_player)
+	_world.set_world_focus(_player, true)
+	if _world.weather:
+		_world.weather.sync_visuals_now(false)
+	_flash_horror_overlay(Color(0.24, 0.96, 0.88, 0.62))
+	_show_toast(ConfigManager.t("toast_lava_exit"))

@@ -1,13 +1,11 @@
 class_name SkyClouds
 extends Node3D
 
-# Hot-Air Balloon Luna-Park & Sky Bridge Clouds (~260 balloons + ~125 bridge clouds across the whole valley):
-# - Chaotic staggered checkerboard 3D placement rising very high (y = 35m .. 335m) with ~1.5x wider steps
-# - Solid, Checkered ("кубиками"), and Striped ("у смужку") envelopes that self-illuminate in their colors at night
-# - ~30% of adjacent balloon pairs linked by 1-2 fluffy bridge clouds
-# - Luna-Park attractions: bounce domes + walkable baskets with [E] burner lift, drifting cruiser balloons,
-#   neon accelerator hoops, ringable [E]/Click sky bells, 3 Beacon Lighthouses (checkpoint + fireworks),
-#   ground return kiosk near Ferris Wheel, and sky jump combo multiplier.
+# Hot-Air Balloon Luna-Park, Bridge Clouds & 1000 High-Altitude Comets:
+# - ~324 balloons + ~111 bridge clouds (y = 35m .. 335m) topped by the Royal Golden Balloon
+# - 1000 Comets ascending after the balloons (y = 337m .. 1580m) with faster, sharper trajectories & standard balloon jumps
+# - Lighthouse Beacons (~108m, ~208m, ~322m Crown), Edge Firework Balloons, ~15% Patrolling Shuttle Cruisers,
+#   every 20th Red-Top 2x bounce balloon, neon accelerator hoops, bells, kiosk teleport & sky combo multiplier.
 
 signal cloud_bonus_awarded(cloud_idx: int, bonus: int, visited_count: int, total_count: int)
 signal hoop_boost_triggered(hoop_idx: int, bonus: int)
@@ -16,6 +14,7 @@ signal beacon_activated(balloon_idx: int, kind: String, bonus: int)
 
 const BALLOON_SHADER_PATH := "res://shaders/balloon_envelope.gdshader"
 
+const COMET_COUNT := 1000
 const OLD_CLOUD_STEP_XZ := 13.4
 const BALLOON_STEP_XZ := 20.1 # 1.5x spacing vs old sky clouds
 const DIRECT_MAX_XZ := 21.5
@@ -25,7 +24,18 @@ const BRIDGE_MAX_DY := 4.8
 
 const BASE_BALLOON_BONUS := 40
 const BASE_CLOUD_BONUS := 25
+const BASE_COMET_BONUS := 30
 const TIER_BONUS := 12
+
+const COMET_PALETTES: Array[Color] = [
+	Color(0.32, 0.92, 1.00), # Ice Cyan
+	Color(0.76, 0.44, 1.00), # Electric Violet
+	Color(1.00, 0.84, 0.34), # Starlight Gold
+	Color(0.34, 0.98, 0.72), # Aurora Mint
+	Color(1.00, 0.56, 0.36), # Solar Peach
+	Color(0.42, 0.68, 1.00), # Sapphire Blue
+	Color(1.00, 0.40, 0.76), # Nova Rose
+]
 
 # Primary & secondary vibrant luna-park balloon palette pairs [primary, secondary]
 const BALLOON_PALETTES: Array[Array] = [
@@ -67,12 +77,20 @@ var _flame_mm: MultiMeshInstance3D
 var _puff_mm: MultiMeshInstance3D
 var _beacon_halo_mm: MultiMeshInstance3D
 var _super_cap_mm: MultiMeshInstance3D
+var _comet_mm: MultiMeshInstance3D
+var _comet_tail_mm: MultiMeshInstance3D
 
 var _envelope_mat: ShaderMaterial
 var _flame_mat: StandardMaterial3D
 var _cloud_mat: StandardMaterial3D
 var _super_cap_mat: StandardMaterial3D
+var _comet_mat: StandardMaterial3D
+var _comet_tail_mat: StandardMaterial3D
 var _puff_tfs: Array[Transform3D] = []
+var _balloon_indices: Array[int] = []
+var _comet_indices: Array[int] = []
+var _comet_sync_parity: int = 0
+var _crown_claimed: bool = false
 
 var _bounce_t: Dictionary = {} # cloud_idx -> remaining bounce anim time
 var _burner_lift_t: Dictionary = {} # balloon cloud_idx -> remaining burner boost time
@@ -85,7 +103,8 @@ var _fx_burst_particles: GPUParticles3D
 var _fx_firework_particles: GPUParticles3D
 var _hoop_nodes: Array[Node3D] = []
 var _bell_nodes: Array[Dictionary] = []
-var _beacon_nodes: Dictionary = {} # balloon_idx -> {"flag": MeshInstance3D, "flag_mat": StandardMaterial3D, "lanterns": Array[MeshInstance3D]}
+var _beacon_nodes: Dictionary = {} # balloon_idx -> basket props + flag_mat
+var _top_beacon_nodes: Dictionary = {} # balloon_idx -> top observation deck props + flag_mat_top
 var _lang_entries: Array[Dictionary] = [] # {"node": Node, "key": String, "is_label": bool}
 
 
@@ -131,6 +150,10 @@ func set_darkness(is_dark: bool, dark_k: float) -> void:
 		_cloud_mat.emission_energy_multiplier = lerpf(0.08, 0.22, _darkness if _is_dark else 0.0)
 	if _super_cap_mat:
 		_super_cap_mat.emission_energy_multiplier = lerpf(0.45, 1.35, _darkness if _is_dark else 0.0)
+	if _comet_mat:
+		_comet_mat.emission_energy_multiplier = lerpf(1.25, 2.35, _darkness if _is_dark else 0.0)
+	if _comet_tail_mat:
+		_comet_tail_mat.emission_energy_multiplier = lerpf(1.85, 3.10, _darkness if _is_dark else 0.0)
 
 
 func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
@@ -287,8 +310,9 @@ func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
 		else:
 			b_fails += 1
 
-	# Promote 3 showcase balloons at key altitudes (~105m, ~205m, ~322m) to Giant Beacon Lighthouses
+	# Promote 3 showcase balloons at key altitudes (~108m, ~208m, ~322m Crown) to Giant Beacon Lighthouses
 	var target_beacon_heights: Array[float] = [108.0, 208.0, 322.0]
+	var crown_bi := -1
 	for b_h: float in target_beacon_heights:
 		var best_bi := -1
 		var best_score := 1e9
@@ -301,33 +325,66 @@ func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
 				best_score = score
 				best_bi = bi
 		if best_bi >= 0:
-			_promote_to_beacon(best_bi, b_h >= 300.0)
+			var is_cr := b_h >= 300.0
+			_promote_to_beacon(best_bi, is_cr)
+			if is_cr:
+				crown_bi = best_bi
 
-	# Every balloon oscillates gently along its own unique 3D axis, distance & calm speed (~0.26..0.58 rad/s).
-	# ~15% extra-wide cruisers get slightly broader travel; ~28% get interactive burners.
+	# Promote 3 vibrant edge Firework Balloons (W lake side, E mountain side, S race track side)
+	var fw_targets: Array[Vector2] = [Vector2(-125.0, -35.0), Vector2(125.0, -45.0), Vector2(45.0, 125.0)]
+	for fwt: Vector2 in fw_targets:
+		var best_fb := -1
+		var best_d := 1e9
+		for bi: int in balloons:
+			if bool(clouds[bi].get("is_beacon", false)) or bool(clouds[bi].get("is_firework_balloon", false)):
+				continue
+			var bp: Vector3 = clouds[bi]["base_pos"]
+			if bp.y < 65.0 or bp.y > 185.0:
+				continue
+			var d := Vector2(bp.x - fwt.x, bp.z - fwt.y).length()
+			if d < best_d:
+				best_d = d
+				best_fb = bi
+		if best_fb >= 0:
+			clouds[best_fb]["is_firework_balloon"] = true
+			clouds[best_fb]["radius"] = maxf(float(clouds[best_fb]["radius"]), 4.9)
+			clouds[best_fb]["basket_drop"] = float(clouds[best_fb]["radius"]) * 2.42
+			clouds[best_fb]["col_primary"] = Color(0.95, 0.24, 0.62)
+			clouds[best_fb]["col_secondary"] = Color(0.24, 0.92, 0.98)
+			clouds[best_fb]["pattern_code"] = 0.94
+
+	# ~15% Patrolling Shuttle Cruisers ("Аеростати-маршрутки") orbit smoothly across valley sectors;
+	# ~28% get interactive burners.
 	var cruiser_cnt := 0
 	for bi: int in balloons:
-		if bool(clouds[bi].get("is_beacon", false)) or bi <= 2:
+		if bool(clouds[bi].get("is_beacon", false)) or bool(clouds[bi].get("is_firework_balloon", false)) or bi <= 2:
 			continue
 		if rng.randf() < 0.28:
 			clouds[bi]["has_burner"] = true
-		if rng.randf() < 0.15 and cruiser_cnt < 44:
+		if rng.randf() < 0.16 and cruiser_cnt < 46:
 			cruiser_cnt += 1
 			clouds[bi]["is_cruiser"] = true
-			clouds[bi]["drift_dist"] = rng.randf_range(2.8, 5.4)
-			clouds[bi]["drift_spd"] = rng.randf_range(0.30, 0.58)
+			clouds[bi]["orbit_rx"] = rng.randf_range(16.0, 28.0)
+			clouds[bi]["orbit_rz"] = rng.randf_range(12.0, 22.0)
+			clouds[bi]["orbit_ry"] = rng.randf_range(1.6, 3.4)
+			clouds[bi]["drift_spd"] = rng.randf_range(0.18, 0.30)
 
 	# Build Connectivity Spanning Graph from #0 & insert Bridge Clouds (1-2 clouds between ~30% of pairs)
 	# Any step wider than BRIDGE_MAX or steeper than DIRECT_MAX automatically gets stepped!
 	_connect_and_bridge_balloons(rng)
 
-	# Initialize exact starting live position for every balloon & mark every 20th balloon as Red Top (2x bounce height)
+	# After balloons & Royal Crown peak, build 1000 fast sharp-trajectory Comets rising up into space
+	_build_comets_sky_belt(rng, crown_bi)
+
+	# Initialize exact starting live position for every balloon/comet & mark every 20th balloon as Red Top (2x bounce height)
 	var b_seq := 0
 	for i: int in range(clouds.size()):
 		if clouds[i]["kind"] == "balloon":
 			b_seq += 1
 			if b_seq % 20 == 0:
 				clouds[i]["is_super_bounce"] = true
+			clouds[i]["pos"] = _compute_balloon_live_pos(i)
+		elif clouds[i]["kind"] == "comet":
 			clouds[i]["pos"] = _compute_balloon_live_pos(i)
 
 
@@ -373,6 +430,7 @@ func _append_balloon(pos: Vector3, rad: float, tier: int, rng: RandomNumberGener
 		"basket_drop": b_drop,
 		"is_beacon": is_beacon,
 		"is_crown": is_crown,
+		"is_firework_balloon": false,
 		"is_super_bounce": false,
 		"has_burner": is_beacon or rng.randf() < 0.26,
 		"is_cruiser": false,
@@ -391,10 +449,10 @@ func _promote_to_beacon(idx: int, is_crown: bool) -> void:
 	c["is_beacon"] = true
 	c["is_crown"] = is_crown
 	c["is_cruiser"] = false
-	c["drift_dist"] = minf(float(c.get("drift_dist", 1.5)), 1.6)
-	c["drift_spd"] = minf(float(c.get("drift_spd", 0.35)), 0.38)
+	c["drift_dist"] = minf(float(c.get("drift_dist", 1.2)), 1.3)
+	c["drift_spd"] = minf(float(c.get("drift_spd", 0.30)), 0.34)
 	c["has_burner"] = true
-	c["radius"] = 5.9 if is_crown else 5.35
+	c["radius"] = 7.4 if is_crown else 6.1
 	c["basket_drop"] = float(c["radius"]) * 2.38
 	if is_crown:
 		c["col_primary"] = Color(0.99, 0.82, 0.22)
@@ -405,6 +463,86 @@ func _promote_to_beacon(idx: int, is_crown: bool) -> void:
 		c["col_secondary"] = Color(0.99, 0.95, 0.76)
 		c["pattern_code"] = 0.36
 	beacons.append({"balloon_idx": idx, "is_crown": is_crown})
+
+
+func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
+	var start_bi := crown_bi
+	if start_bi < 0:
+		var best_y := -1e9
+		for i: int in range(clouds.size()):
+			if clouds[i]["kind"] == "balloon" and float(clouds[i]["base_pos"].y) > best_y:
+				best_y = float(clouds[i]["base_pos"].y)
+				start_bi = i
+	if start_bi < 0:
+		return
+
+	var spine_idxs: Array[int] = []
+	var prev_anchor := start_bi
+	var orbit_ang := 0.25
+	for ci: int in range(COMET_COUNT):
+		var use_recent := (spine_idxs.size() >= 1)
+		var anchor_i := prev_anchor
+		if use_recent:
+			var win := mini(spine_idxs.size(), 14 if rng.randf() < 0.24 else 5)
+			anchor_i = spine_idxs[spine_idxs.size() - rng.randi_range(1, win)]
+		var ap: Vector3 = clouds[anchor_i]["base_pos"]
+
+		var chosen := Vector3.ZERO
+		var found := false
+		for _try: int in range(12):
+			orbit_ang += rng.randf_range(0.55, 1.55)
+			var step_xz := rng.randf_range(8.5, 14.5)
+			var dy := rng.randf_range(0.85, 3.6) if ci > 0 else rng.randf_range(2.6, 4.4)
+			var tx := ap.x + cos(orbit_ang) * step_xz
+			var tz := ap.z + sin(orbit_ang) * step_xz
+			if absf(tx) > 175.0:
+				tx = ap.x - signf(ap.x) * step_xz * 0.75 + rng.randf_range(-3.0, 3.0)
+			if absf(tz) > 175.0:
+				tz = ap.z - signf(ap.z) * step_xz * 0.75 + rng.randf_range(-3.0, 3.0)
+			var cand := Vector3(clampf(tx, -182.0, 182.0), ap.y + dy, clampf(tz, -182.0, 182.0))
+			var too_close := false
+			var check_start := maxi(0, spine_idxs.size() - 32)
+			for j: int in range(check_start, spine_idxs.size()):
+				if (clouds[spine_idxs[j]]["base_pos"] as Vector3).distance_to(cand) < 5.8:
+					too_close = true
+					break
+			if not too_close:
+				chosen = cand
+				found = true
+				break
+
+		if not found:
+			var fp: Vector3 = clouds[prev_anchor]["base_pos"]
+			var back_dir := Vector2(-fp.x, -fp.z).normalized() if Vector2(fp.x, fp.z).length() > 80.0 else Vector2(cos(float(ci) * 0.9), sin(float(ci) * 0.9))
+			chosen = Vector3(clampf(fp.x + back_dir.x * 10.5, -182.0, 182.0), fp.y + 1.45, clampf(fp.z + back_dir.y * 10.5, -182.0, 182.0))
+			anchor_i = prev_anchor
+
+		var a1 := rng.randf() * TAU
+		var a2 := a1 + rng.randf_range(1.15, 2.0)
+		var d_ax1 := Vector3(cos(a1), rng.randf_range(-0.34, 0.34), sin(a1)).normalized()
+		var d_ax2 := Vector3(cos(a2), rng.randf_range(-0.28, 0.28), sin(a2)).normalized()
+		var comet_idx := clouds.size()
+		clouds.append({
+			"kind": "comet",
+			"pos": chosen,
+			"base_pos": chosen,
+			"vel": Vector3(0.0, 0.0, 1.0),
+			"radius": rng.randf_range(2.65, 3.35),
+			"tier": 3 + clampi(int((chosen.y - 335.0) / 280.0), 0, 5),
+			"parent": anchor_i,
+			"mm_idx": ci,
+			"halo_mm_idx": -1,
+			"col_primary": COMET_PALETTES[ci % COMET_PALETTES.size()],
+			"drift_axis": d_ax1,
+			"drift_axis_b": d_ax2,
+			"drift_dist": rng.randf_range(2.8, 5.4),
+			"drift_spd": rng.randf_range(0.95, 1.75),
+			"drift_phase": rng.randf() * TAU,
+			"puff_start": 0,
+			"puff_count": 0,
+		})
+		spine_idxs.append(comet_idx)
+		prev_anchor = comet_idx
 
 
 func _connect_and_bridge_balloons(rng: RandomNumberGenerator) -> void:
@@ -636,6 +774,14 @@ func _insert_bridge_clouds(u_idx: int, v_idx: int, rng: RandomNumberGenerator) -
 func _compute_reachable_set() -> Dictionary:
 	if clouds.is_empty():
 		return {}
+	# Spatial Y-bucket acceleration so reachability BFS over 1,435+ balloons/clouds/comets runs in < 4 ms.
+	var y_buckets: Dictionary = {}
+	for k: int in range(clouds.size()):
+		var yb := int(floor(float(clouds[k]["base_pos"].y) / 8.0))
+		if not y_buckets.has(yb):
+			y_buckets[yb] = [] as Array[int]
+		(y_buckets[yb] as Array[int]).append(k)
+
 	var seen := {0: true}
 	var queue: Array[int] = [0]
 	var head := 0
@@ -644,25 +790,42 @@ func _compute_reachable_set() -> Dictionary:
 		head += 1
 		var p0: Vector3 = clouds[cur]["base_pos"]
 		var r0 := float(clouds[cur]["radius"])
-		for j: int in range(clouds.size()):
-			if seen.has(j):
+		var yb0 := int(floor(p0.y / 8.0))
+		for by: int in range(yb0 - 3, yb0 + 2):
+			if not y_buckets.has(by):
 				continue
-			var p1: Vector3 = clouds[j]["base_pos"]
-			var r1 := float(clouds[j]["radius"])
-			var dy := p1.y - p0.y
-			var d_xz := Vector2(p1.x - p0.x, p1.z - p0.z).length()
-			# Comfortable single-jump / sprint jump envelope including platform radii & bridge/burner margin
-			var reach_xz := 16.5 + (r0 + r1 - 6.0) * 0.65
-			if clouds[cur]["kind"] == "balloon" and clouds[j]["kind"] == "balloon":
-				reach_xz = 21.8
-			if dy <= 5.5 and dy >= -18.0 and d_xz <= reach_xz:
-				seen[j] = true
-				queue.append(j)
+			for j: int in (y_buckets[by] as Array[int]):
+				if seen.has(j):
+					continue
+				var p1: Vector3 = clouds[j]["base_pos"]
+				var r1 := float(clouds[j]["radius"])
+				var dy := p1.y - p0.y
+				var d_xz := Vector2(p1.x - p0.x, p1.z - p0.z).length()
+				var reach_xz := 16.5 + (r0 + r1 - 6.0) * 0.65
+				if clouds[cur]["kind"] == "balloon" and clouds[j]["kind"] == "balloon":
+					reach_xz = 21.8
+				if dy <= 5.5 and dy >= -18.0 and d_xz <= reach_xz:
+					seen[j] = true
+					queue.append(j)
 	return seen
 
 
 func is_all_reachable_from_start() -> bool:
 	return not clouds.is_empty() and _compute_reachable_set().size() == clouds.size()
+
+
+func get_comet_count() -> int:
+	if not _comet_indices.is_empty():
+		return _comet_indices.size()
+	var n := 0
+	for c: Dictionary in clouds:
+		if c["kind"] == "comet":
+			n += 1
+	return n
+
+
+func get_halo_count() -> int:
+	return _beacon_halo_mm.multimesh.instance_count if (_beacon_halo_mm and _beacon_halo_mm.multimesh) else 0
 
 
 func get_balloon_count() -> int:
@@ -684,7 +847,7 @@ func get_cloud_bridge_count() -> int:
 func get_active_checkpoint_pos() -> Vector3:
 	if _active_checkpoint_idx >= 0 and _active_checkpoint_idx < clouds.size():
 		var c: Dictionary = clouds[_active_checkpoint_idx]
-		return (c["pos"] as Vector3) - Vector3(0.0, float(c.get("basket_drop", 11.0)) - 0.35, 0.0)
+		return (c["pos"] as Vector3) + Vector3(0.0, 0.35, 0.0)
 	return Vector3.ZERO
 
 
@@ -787,7 +950,11 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 909102
 
-	var balloon_indices: Array[int] = []
+	_balloon_indices.clear()
+	_comet_indices.clear()
+	_top_beacon_nodes.clear()
+	_beacon_nodes.clear()
+	var balloon_indices := _balloon_indices
 	var cloud_indices: Array[int] = []
 	var super_indices: Array[int] = []
 	var halo_indices: Array[int] = []
@@ -802,6 +969,10 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 			else:
 				clouds[i]["halo_mm_idx"] = halo_indices.size()
 				halo_indices.append(i)
+		elif clouds[i]["kind"] == "comet":
+			clouds[i]["mm_idx"] = _comet_indices.size()
+			_comet_indices.append(i)
+			clouds[i]["halo_mm_idx"] = -1
 		else:
 			clouds[i]["mm_idx"] = cloud_indices.size()
 			cloud_indices.append(i)
@@ -869,17 +1040,17 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 				add_child(burn_b)
 				c["col_burner"] = burn_b
 
-			if bool(c.get("is_beacon", false)):
+			if bool(c.get("is_beacon", false)) or bool(c.get("is_firework_balloon", false)):
 				_build_beacon_deck_props(i, c)
 		else:
 			var sb := StaticBody3D.new()
-			sb.name = "SkyBridgeCloudCol_%d" % i
+			sb.name = ("CometCol_%d" if c["kind"] == "comet" else "SkyBridgeCloudCol_%d") % i
 			sb.position = pos
 			sb.collision_layer = 1
 			sb.collision_mask = 0
 			var cs2 := CollisionShape3D.new()
 			var cyl2 := CylinderShape3D.new()
-			cyl2.radius = rad * 0.95
+			cyl2.radius = rad * (0.96 if c["kind"] == "comet" else 0.95)
 			cyl2.height = 0.64
 			cs2.shape = cyl2
 			cs2.position = Vector3(0.0, -0.32, 0.0)
@@ -1044,6 +1215,54 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_beacon_halo_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beacon_halo_mm)
 
+	# 5b. MultiMesh: 1000 High-Altitude Comets (Crystalline Cores + Trailing Directional Tails)
+	_comet_mat = StandardMaterial3D.new()
+	_comet_mat.vertex_color_use_as_albedo = true
+	_comet_mat.albedo_color = Color.WHITE
+	_comet_mat.roughness = 0.28
+	_comet_mat.metallic = 0.18
+	_comet_mat.emission_enabled = true
+	_comet_mat.emission = Color(0.75, 0.88, 1.0)
+	_comet_mat.emission_energy_multiplier = 1.25
+	var comet_core_m := SphereMesh.new()
+	comet_core_m.radius = 1.0; comet_core_m.height = 1.1; comet_core_m.radial_segments = 10; comet_core_m.rings = 5
+	comet_core_m.material = _comet_mat
+	var cm_mm := MultiMesh.new()
+	cm_mm.transform_format = MultiMesh.TRANSFORM_3D
+	cm_mm.use_colors = true
+	cm_mm.mesh = comet_core_m
+	cm_mm.instance_count = _comet_indices.size()
+	_comet_mm = MultiMeshInstance3D.new()
+	_comet_mm.name = "CometCoresMultiMesh"
+	_comet_mm.multimesh = cm_mm
+	_comet_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_comet_mm)
+
+	_comet_tail_mat = StandardMaterial3D.new()
+	_comet_tail_mat.vertex_color_use_as_albedo = true
+	_comet_tail_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
+	_comet_tail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_comet_tail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_comet_tail_mat.emission_enabled = true
+	_comet_tail_mat.emission = Color(0.85, 0.94, 1.0)
+	_comet_tail_mat.emission_energy_multiplier = 1.85
+	var comet_tail_m := CylinderMesh.new()
+	comet_tail_m.top_radius = 0.03; comet_tail_m.bottom_radius = 0.56; comet_tail_m.height = 1.0; comet_tail_m.radial_segments = 8
+	comet_tail_m.material = _comet_tail_mat
+	var ct_mm := MultiMesh.new()
+	ct_mm.transform_format = MultiMesh.TRANSFORM_3D
+	ct_mm.use_colors = true
+	ct_mm.mesh = comet_tail_m
+	ct_mm.instance_count = _comet_indices.size()
+	_comet_tail_mm = MultiMeshInstance3D.new()
+	_comet_tail_mm.name = "CometTailsMultiMesh"
+	_comet_tail_mm.multimesh = ct_mm
+	_comet_tail_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_comet_tail_mm)
+
+	for c_idx: int in _comet_indices:
+		_apply_comet_instance_transform(c_idx)
+
 	# 6. Neon Sky Accelerator Hoops, Sky Bells, Ground Kiosk & Particle Pools
 	_build_hoops_and_bells()
 	_build_ground_return_kiosk(ferris_pos)
@@ -1053,7 +1272,104 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 
 func _build_beacon_deck_props(balloon_idx: int, c: Dictionary) -> void:
 	var pos: Vector3 = c["pos"]
+	var rad := float(c["radius"])
 	var b_drop := float(c["basket_drop"])
+	var is_bcn := bool(c.get("is_beacon", false))
+	var is_crn := bool(c.get("is_crown", false))
+	var is_fw := bool(c.get("is_firework_balloon", false))
+
+	# 1. Top Observation Crown Props right where players land (visible lighthouse beam, flagpole & firework launcher!)
+	var top_root := Node3D.new()
+	top_root.name = "TopBeaconDeckProps_%d" % balloon_idx
+	top_root.position = pos
+	add_child(top_root)
+
+	var beam_col := Color(1.0, 0.86, 0.24, 0.22) if is_crn else (Color(0.24, 0.92, 1.0, 0.20) if is_bcn else Color(1.0, 0.34, 0.78, 0.18))
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = beam_col
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var beam_m := CylinderMesh.new()
+	beam_m.top_radius = 0.08
+	beam_m.bottom_radius = 0.65 if is_crn else 0.45
+	beam_m.height = 28.0 if is_crn else (22.0 if is_bcn else 14.0)
+	beam_m.radial_segments = 10
+	beam_m.material = beam_mat
+	var beam := MeshInstance3D.new()
+	beam.mesh = beam_m
+	beam.position = Vector3(0.0, beam_m.height * 0.5, 0.0)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	top_root.add_child(beam)
+
+	var rim_r := rad * 0.66
+	var top_lan_mat := StandardMaterial3D.new()
+	top_lan_mat.albedo_color = Color(1.0, 0.88, 0.38) if is_crn else Color(0.45, 0.96, 1.0)
+	top_lan_mat.emission_enabled = true
+	top_lan_mat.emission = top_lan_mat.albedo_color
+	top_lan_mat.emission_energy_multiplier = 2.6
+	var top_post_mat := StandardMaterial3D.new()
+	top_post_mat.albedo_color = Color(0.88, 0.72, 0.22) if is_crn else Color(0.22, 0.28, 0.42)
+	top_post_mat.metallic = 0.65
+	var p_post_m := CylinderMesh.new(); p_post_m.top_radius = 0.06; p_post_m.bottom_radius = 0.08; p_post_m.height = 1.05; p_post_m.material = top_post_mat
+	var p_orb_m := SphereMesh.new(); p_orb_m.radius = 0.18; p_orb_m.height = 0.32; p_orb_m.material = top_lan_mat
+	for k_p: int in range(4):
+		var pa := float(k_p) * TAU * 0.25 + 0.785
+		var p_xz := Vector3(cos(pa) * rim_r, 0.48, sin(pa) * rim_r)
+		var pm_i := MeshInstance3D.new(); pm_i.mesh = p_post_m; pm_i.position = p_xz; top_root.add_child(pm_i)
+		var po_i := MeshInstance3D.new(); po_i.mesh = p_orb_m; po_i.position = p_xz + Vector3(0.0, 0.62, 0.0); top_root.add_child(po_i)
+
+	var top_flag_mat: StandardMaterial3D = null
+	if is_bcn:
+		var t_pole := MeshInstance3D.new()
+		var tpm := CylinderMesh.new(); tpm.top_radius = 0.05; tpm.bottom_radius = 0.07; tpm.height = 3.2; tpm.material = top_post_mat
+		t_pole.mesh = tpm; t_pole.position = Vector3(-1.85, 1.55, -1.85); top_root.add_child(t_pole)
+		top_flag_mat = StandardMaterial3D.new()
+		top_flag_mat.albedo_color = Color(0.95, 0.30, 0.24)
+		top_flag_mat.emission_enabled = true; top_flag_mat.emission = Color(0.95, 0.25, 0.18); top_flag_mat.emission_energy_multiplier = 2.0
+		var t_flag := MeshInstance3D.new()
+		var tfm := BoxMesh.new(); tfm.size = Vector3(1.25, 0.72, 0.08)
+		t_flag.mesh = tfm; t_flag.material_override = top_flag_mat; t_flag.position = Vector3(-1.18, 2.72, -1.85); top_root.add_child(t_flag)
+		var tfl_b := StaticBody3D.new(); tfl_b.collision_layer = 2; tfl_b.collision_mask = 0; tfl_b.position = Vector3(-1.6, 1.5, -1.85)
+		var tfl_cs := CollisionShape3D.new(); var tfl_sp := SphereShape3D.new(); tfl_sp.radius = 1.35; tfl_cs.shape = tfl_sp
+		tfl_b.add_child(tfl_cs)
+		tfl_b.set_meta("interact_id", "balloon_checkpoint_%d" % balloon_idx)
+		tfl_b.set_meta("interact_title", ConfigManager.t("prop_balloon_checkpoint"))
+		_reg_lang_prop(tfl_b, "prop_balloon_checkpoint")
+		top_root.add_child(tfl_b)
+
+	if is_bcn or is_fw:
+		var f_pos := Vector3(1.85, 0.0, 1.85) if is_bcn else Vector3(1.35, 0.0, 1.35)
+		var tfw_ped := MeshInstance3D.new()
+		var tfpm := CylinderMesh.new(); tfpm.top_radius = 0.28; tfpm.bottom_radius = 0.38; tfpm.height = 1.05
+		var tfpm_mat := StandardMaterial3D.new(); tfpm_mat.albedo_color = Color(0.18, 0.22, 0.36); tfpm_mat.metallic = 0.55
+		tfpm.material = tfpm_mat; tfw_ped.mesh = tfpm; tfw_ped.position = f_pos + Vector3(0.0, 0.52, 0.0); top_root.add_child(tfw_ped)
+		var tfw_btn := MeshInstance3D.new()
+		var tfbm := SphereMesh.new(); tfbm.radius = 0.24; tfbm.height = 0.40
+		var tfwb_mat := StandardMaterial3D.new(); tfwb_mat.albedo_color = Color(1.0, 0.30, 0.72)
+		tfwb_mat.emission_enabled = true; tfwb_mat.emission = Color(1.0, 0.34, 0.78); tfwb_mat.emission_energy_multiplier = 2.8
+		tfbm.material = tfwb_mat; tfw_btn.mesh = tfbm; tfw_btn.position = f_pos + Vector3(0.0, 1.15, 0.0); top_root.add_child(tfw_btn)
+		var tfw_b := StaticBody3D.new(); tfw_b.collision_layer = 2; tfw_b.collision_mask = 0; tfw_b.position = f_pos + Vector3(0.0, 1.1, 0.0)
+		var tfw_cs := CollisionShape3D.new(); var tfw_sp := SphereShape3D.new(); tfw_sp.radius = 1.35; tfw_cs.shape = tfw_sp
+		tfw_b.add_child(tfw_cs)
+		tfw_b.set_meta("interact_id", "balloon_firework_%d" % balloon_idx)
+		tfw_b.set_meta("interact_title", ConfigManager.t("prop_balloon_firework"))
+		_reg_lang_prop(tfw_b, "prop_balloon_firework")
+		top_root.add_child(tfw_b)
+
+	if is_crn:
+		var crown_arch := MeshInstance3D.new()
+		var cam_t := TorusMesh.new(); cam_t.inner_radius = rad * 0.46; cam_t.outer_radius = rad * 0.56; cam_t.rings = 24; cam_t.ring_segments = 8
+		var c_mat := StandardMaterial3D.new(); c_mat.albedo_color = Color(1.0, 0.84, 0.18); c_mat.metallic = 0.85; c_mat.roughness = 0.22
+		c_mat.emission_enabled = true; c_mat.emission = Color(1.0, 0.82, 0.22); c_mat.emission_energy_multiplier = 1.65
+		cam_t.material = c_mat; crown_arch.mesh = cam_t; crown_arch.position = Vector3(0.0, 0.14, 0.0); top_root.add_child(crown_arch)
+
+	_top_beacon_nodes[balloon_idx] = {"root": top_root, "flag_mat": top_flag_mat}
+
+	if not is_bcn:
+		return
+
+	# 2. Classic Beacon Basket props (glowing lanterns + mirrored flagpole & firework button)
 	var root := Node3D.new()
 	root.name = "BeaconDeckProps_%d" % balloon_idx
 	root.position = pos - Vector3(0.0, b_drop, 0.0)
@@ -1270,21 +1586,72 @@ func _emit_burst_at(pos: Vector3, is_firework: bool = false) -> void:
 	gp.emitting = true
 
 
+static func _tri_wave(p: float) -> float:
+	return 2.0 * absf(fposmod(p, 2.0) - 1.0) - 1.0
+
+
 func _compute_balloon_live_pos(i: int) -> Vector3:
 	var c: Dictionary = clouds[i]
 	var p: Vector3 = c["base_pos"]
-	var d_dist := float(c.get("drift_dist", 0.0))
-	if d_dist > 0.001:
-		var d_axis: Vector3 = c.get("drift_axis", Vector3.RIGHT)
-		var spd := float(c.get("drift_spd", 0.35))
+	if c.get("kind", "") == "comet":
+		var spd := float(c.get("drift_spd", 1.25))
 		var ph := float(c.get("drift_phase", 0.0))
-		p += d_axis * (sin(_anim_t * spd + ph) * d_dist)
+		var d_dist := float(c.get("drift_dist", 3.8))
+		var d_axis: Vector3 = c.get("drift_axis", Vector3.RIGHT)
+		var d_axis_b: Vector3 = c.get("drift_axis_b", Vector3.FORWARD)
+		var t1 := _tri_wave(_anim_t * spd * 0.48 + ph)
+		var t2 := _tri_wave(_anim_t * spd * 0.72 + ph + 0.5)
+		p += d_axis * (t1 * d_dist) + d_axis_b * (t2 * d_dist * 0.65)
+		return p
+	if bool(c.get("is_cruiser", false)):
+		var rx := float(c.get("orbit_rx", 20.0))
+		var rz := float(c.get("orbit_rz", 16.0))
+		var ry := float(c.get("orbit_ry", 2.4))
+		var spd := float(c.get("drift_spd", 0.24))
+		var ph := float(c.get("drift_phase", 0.0))
+		var th := _anim_t * spd + ph
+		p += Vector3(cos(th) * rx, sin(th * 1.6 + ph) * ry, sin(th) * rz)
+	else:
+		var d_dist := float(c.get("drift_dist", 0.0))
+		if d_dist > 0.001:
+			var d_axis: Vector3 = c.get("drift_axis", Vector3.RIGHT)
+			var spd := float(c.get("drift_spd", 0.35))
+			var ph := float(c.get("drift_phase", 0.0))
+			p += d_axis * (sin(_anim_t * spd + ph) * d_dist)
 	if _burner_lift_t.has(i):
 		var rem := float(_burner_lift_t[i])
 		var u := 1.0 - clampf(rem / 8.0, 0.0, 1.0)
 		var lift_h := sin(u * PI) * 8.8
 		p.y += lift_h
 	return p
+
+
+func _apply_comet_instance_transform(i: int) -> void:
+	var c: Dictionary = clouds[i]
+	var mm_idx := int(c["mm_idx"])
+	if mm_idx < 0:
+		return
+	var pos: Vector3 = c["pos"]
+	var rad := float(c["radius"])
+	var stretch := 1.0
+	if _bounce_t.has(i):
+		var u := 1.0 - clampf(float(_bounce_t[i]) / 0.44, 0.0, 1.0)
+		stretch = 1.0 + sin(u * PI) * 0.16
+	var squash_y := 0.56 / stretch
+	if _comet_mm and _comet_mm.multimesh:
+		var cb := Basis(Vector3.UP, float(i) * 0.7 + _anim_t * 0.45).scaled(Vector3(rad * 0.98 * stretch, squash_y, rad * 0.98 * stretch))
+		_comet_mm.multimesh.set_instance_transform(mm_idx, Transform3D(cb, pos - Vector3(0.0, 0.18, 0.0)))
+	if _comet_tail_mm and _comet_tail_mm.multimesh:
+		var vel: Vector3 = c.get("vel", Vector3.RIGHT)
+		if vel.length_squared() < 0.01:
+			vel = c.get("drift_axis", Vector3.RIGHT)
+		var tail_dir := -vel.normalized()
+		var ref := Vector3.UP if absf(tail_dir.y) < 0.9 else Vector3.RIGHT
+		var ax_x := tail_dir.cross(ref).normalized()
+		var ax_z := ax_x.cross(tail_dir).normalized()
+		var tail_len := clampf(rad * 2.0 + vel.length() * 0.36, 4.2, 8.8)
+		var tb := Basis(ax_x * (rad * 0.46), tail_dir * tail_len, ax_z * (rad * 0.46))
+		_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(tb, pos + tail_dir * (tail_len * 0.44) - Vector3(0.0, 0.18, 0.0)))
 
 
 func _apply_balloon_instance_transform(i: int) -> void:
@@ -1297,9 +1664,9 @@ func _apply_balloon_instance_transform(i: int) -> void:
 	var b_drop := float(c["basket_drop"])
 	var stretch := 1.0
 	if _bounce_t.has(i):
-		var u := 1.0 - clampf(float(_bounce_t[i]) / 0.42, 0.0, 1.0)
-		stretch = 1.0 + sin(u * PI) * 0.08
-	var squash_y := 1.0 / sqrt(stretch)
+		var u := 1.0 - clampf(float(_bounce_t[i]) / 0.44, 0.0, 1.0)
+		stretch = 1.0 + sin(u * PI) * exp(-u * 1.4) * 0.17
+	var squash_y := 1.0 / (stretch * sqrt(stretch))
 	var b_scale := rad * 1.04
 	if _envelope_mm and _envelope_mm.multimesh:
 		var env_basis := Basis(Vector3.UP, float(i) * 0.43).scaled(Vector3(b_scale * stretch, b_scale * squash_y, b_scale * stretch))
@@ -1320,11 +1687,8 @@ func _apply_balloon_instance_transform(i: int) -> void:
 
 
 func _sync_dynamic_balloons(delta: float) -> void:
-	for i: int in range(clouds.size()):
+	for i: int in _balloon_indices:
 		var c: Dictionary = clouds[i]
-		if c["kind"] != "balloon":
-			continue
-
 		if _burner_lift_t.has(i):
 			var rem_b := float(_burner_lift_t[i]) - delta
 			if rem_b <= 0.0:
@@ -1361,7 +1725,37 @@ func _sync_dynamic_balloons(delta: float) -> void:
 			var bn: Node3D = _beacon_nodes[i].get("root") as Node3D
 			if is_instance_valid(bn):
 				bn.position = new_pos - Vector3(0.0, b_drop, 0.0)
+		if _top_beacon_nodes.has(i):
+			var tbn: Node3D = _top_beacon_nodes[i].get("root") as Node3D
+			if is_instance_valid(tbn):
+				tbn.position = new_pos
 		_apply_balloon_instance_transform(i)
+
+	var ref_y := _player.global_position.y if is_instance_valid(_player) else 6.0
+	_comet_sync_parity = 1 - _comet_sync_parity
+	for ci: int in _comet_indices:
+		var c: Dictionary = clouds[ci]
+		var near := absf(float(c["base_pos"].y) - ref_y) <= 78.0
+		if _bounce_t.has(ci):
+			var rem_c := float(_bounce_t[ci]) - delta
+			if rem_c <= 0.0:
+				_bounce_t.erase(ci)
+			else:
+				_bounce_t[ci] = rem_c
+		if not near and (ci % 2 != _comet_sync_parity) and not _bounce_t.has(ci):
+			continue
+		var old_p: Vector3 = c["pos"]
+		var new_p := _compute_balloon_live_pos(ci)
+		c["pos"] = new_p
+		var dt_eff := delta if near else maxf(delta * 2.0, 0.002)
+		var vel_c := (new_p - old_p) / maxf(dt_eff, 0.001)
+		c["vel"] = vel_c
+		if near:
+			var dome_c := c.get("col_dome") as StaticBody3D
+			if is_instance_valid(dome_c):
+				dome_c.position = new_p
+				dome_c.constant_linear_velocity = vel_c
+		_apply_comet_instance_transform(ci)
 
 	# Keep bells anchored to drifting balloons synced
 	for bell_i: int in range(bells.size()):
@@ -1399,6 +1793,16 @@ func _refresh_visual_states() -> void:
 			for j: int in range(ps, ps + pc):
 				var tint := base_col if j == ps else base_col.lerp(Color.WHITE, 0.25)
 				_puff_mm.multimesh.set_instance_color(j, tint)
+	if _comet_mm and _comet_mm.multimesh and _comet_tail_mm and _comet_tail_mm.multimesh:
+		for ci: int in _comet_indices:
+			var cc := clouds[ci]
+			var c_mm_i := int(cc["mm_idx"])
+			if c_mm_i < 0:
+				continue
+			var base_cc: Color = cc["col_primary"]
+			var draw_cc := base_cc.lerp(Color(0.75, 0.90, 1.0), 0.35) if _visited.has(ci) else base_cc
+			_comet_mm.multimesh.set_instance_color(c_mm_i, draw_cc)
+			_comet_tail_mm.multimesh.set_instance_color(c_mm_i, Color(draw_cc.r, draw_cc.g, draw_cc.b, 0.35 if _visited.has(ci) else 0.55))
 
 
 func _sync_beacons() -> void:
@@ -1515,24 +1919,34 @@ func trigger_jump_puff(idx: int) -> void:
 func visit_cloud(idx: int) -> int:
 	if idx < 0 or idx >= clouds.size():
 		return 0
-	_bounce_t[idx] = 0.42
+	_bounce_t[idx] = 0.44
 	if _visited.has(idx):
 		return 0
 	_visited[idx] = true
 	_combo_streak += 1
 	_refresh_visual_states()
 	var combo_mult := mini(5, 1 + (_combo_streak - 1) / 3)
-	var is_bal: bool = clouds[idx]["kind"] == "balloon"
-	var base := BASE_BALLOON_BONUS if is_bal else BASE_CLOUD_BONUS
+	var kind_s := str(clouds[idx]["kind"])
+	var base := BASE_BALLOON_BONUS if kind_s == "balloon" else (BASE_COMET_BONUS if kind_s == "comet" else BASE_CLOUD_BONUS)
 	if bool(clouds[idx].get("is_golden_updraft", false)):
 		base += 20
 	var bonus := (base + int(clouds[idx]["tier"]) * TIER_BONUS) * combo_mult
+	if bool(clouds[idx].get("is_crown", false)) and not _crown_claimed:
+		_crown_claimed = true
+		bonus += 500
+		AudioSfx.play_firework_burst()
+		_emit_burst_at((clouds[idx]["pos"] as Vector3) + Vector3(0.0, 5.5, 0.0), true)
+		beacon_activated.emit(idx, "crown", 0)
 	cloud_bonus_awarded.emit(idx, bonus, _visited.size(), clouds.size())
 	return bonus
 
 
 func get_combo_multiplier() -> int:
 	return mini(5, 1 + maxi(0, _combo_streak - 1) / 3)
+
+
+func get_streak_count() -> int:
+	return _combo_streak
 
 
 func reset_combo() -> void:
@@ -1583,12 +1997,13 @@ func activate_sky_prop(prop_id: String, p_player: Node3D) -> Dictionary:
 			var is_new := not _unlocked_checkpoints.has(c_idx)
 			_unlocked_checkpoints[c_idx] = true
 			_active_checkpoint_idx = c_idx
-			if _beacon_nodes.has(c_idx):
-				var fm := _beacon_nodes[c_idx].get("flag_mat") as StandardMaterial3D
-				if fm:
-					fm.albedo_color = Color(0.24, 0.96, 0.56)
-					fm.emission = Color(0.22, 0.98, 0.54)
-					fm.emission_energy_multiplier = 2.6
+			for flag_dict: Dictionary in [_beacon_nodes, _top_beacon_nodes]:
+				if flag_dict.has(c_idx):
+					var fm := flag_dict[c_idx].get("flag_mat") as StandardMaterial3D
+					if fm:
+						fm.albedo_color = Color(0.24, 0.96, 0.56)
+						fm.emission = Color(0.22, 0.98, 0.54)
+						fm.emission_energy_multiplier = 2.6
 			var bonus := 100 if is_new else 0
 			AudioSfx.play_checkpoint_chime()
 			beacon_activated.emit(c_idx, "checkpoint", bonus)
@@ -1627,6 +2042,16 @@ func get_total_count() -> int:
 func _sync_all_saved_positions() -> void:
 	for i: int in range(clouds.size()):
 		var c: Dictionary = clouds[i]
+		if c["kind"] == "comet":
+			var new_cp := _compute_balloon_live_pos(i)
+			c["pos"] = new_cp
+			var dome_c := c.get("col_dome") as StaticBody3D
+			if is_instance_valid(dome_c):
+				dome_c.position = new_cp
+				dome_c.constant_linear_velocity = Vector3.ZERO
+				dome_c.reset_physics_interpolation()
+			_apply_comet_instance_transform(i)
+			continue
 		if c["kind"] != "balloon":
 			c["pos"] = c["base_pos"]
 			continue
@@ -1652,6 +2077,11 @@ func _sync_all_saved_positions() -> void:
 			if is_instance_valid(bn):
 				bn.position = new_pos - Vector3(0.0, b_drop, 0.0)
 				bn.reset_physics_interpolation()
+		if _top_beacon_nodes.has(i):
+			var tbn: Node3D = _top_beacon_nodes[i].get("root") as Node3D
+			if is_instance_valid(tbn):
+				tbn.position = new_pos
+				tbn.reset_physics_interpolation()
 		_apply_balloon_instance_transform(i)
 
 	for bell_i: int in range(bells.size()):
@@ -1677,13 +2107,15 @@ func reset_state() -> void:
 	_fired_beacons.clear()
 	_bells_rung.clear()
 	_hoop_cd.clear()
+	_crown_claimed = false
 	_anim_t = 0.0
-	for bi_k in _beacon_nodes.keys():
-		var fm := _beacon_nodes[bi_k].get("flag_mat") as StandardMaterial3D
-		if fm:
-			fm.albedo_color = Color(0.95, 0.30, 0.24)
-			fm.emission = Color(0.95, 0.25, 0.18)
-			fm.emission_energy_multiplier = 1.6
+	for flag_dict: Dictionary in [_beacon_nodes, _top_beacon_nodes]:
+		for bi_k in flag_dict.keys():
+			var fm := flag_dict[bi_k].get("flag_mat") as StandardMaterial3D
+			if fm:
+				fm.albedo_color = Color(0.95, 0.30, 0.24)
+				fm.emission = Color(0.95, 0.25, 0.18)
+				fm.emission_energy_multiplier = 1.6
 	_sync_all_saved_positions()
 	_refresh_visual_states()
 
@@ -1725,6 +2157,7 @@ func get_save_state() -> Dictionary:
 		"burner_lifts": lifts_sv,
 		"bounce_t": bounce_sv,
 		"hoop_cd": hoop_sv,
+		"crown_claimed": _crown_claimed,
 	}
 
 
@@ -1732,6 +2165,7 @@ func apply_save_state(st: Dictionary) -> void:
 	reset_state()
 	_anim_t = float(st.get("anim_t", 0.0))
 	_combo_streak = int(st.get("combo_streak", 0))
+	_crown_claimed = bool(st.get("crown_claimed", false))
 	var lifts_sv: Variant = st.get("burner_lifts", {})
 	if lifts_sv is Dictionary:
 		for k in (lifts_sv as Dictionary).keys():
@@ -1762,12 +2196,13 @@ func apply_save_state(st: Dictionary) -> void:
 		for v in (cp_arr as Array):
 			var idx := int(v)
 			_unlocked_checkpoints[idx] = true
-			if _beacon_nodes.has(idx):
-				var fm := _beacon_nodes[idx].get("flag_mat") as StandardMaterial3D
-				if fm:
-					fm.albedo_color = Color(0.24, 0.96, 0.56)
-					fm.emission = Color(0.22, 0.98, 0.54)
-					fm.emission_energy_multiplier = 2.6
+			for flag_dict: Dictionary in [_beacon_nodes, _top_beacon_nodes]:
+				if flag_dict.has(idx):
+					var fm := flag_dict[idx].get("flag_mat") as StandardMaterial3D
+					if fm:
+						fm.albedo_color = Color(0.24, 0.96, 0.56)
+						fm.emission = Color(0.22, 0.98, 0.54)
+						fm.emission_energy_multiplier = 2.6
 	var fw_arr: Variant = st.get("fired_beacons", [])
 	if fw_arr is Array:
 		for v in (fw_arr as Array):

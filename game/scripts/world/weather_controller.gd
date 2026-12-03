@@ -406,15 +406,17 @@ func _apply_visual_state(rate: float) -> void:
 				(tw as Tween).kill()
 			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
 		var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
-		var target_ug_amb_e := 0.58 if low_gi else 0.44
+		var in_lava := (player_node != null) and (player_node.global_position.y < -36.0)
+		var target_ug_amb_e := (0.56 if low_gi else 0.44) if in_lava else (0.58 if low_gi else 0.44)
 		var base_amb_e := float(get_meta("_base_ambient_e", 0.48))
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
 		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
-		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(Color(0.24, 0.27, 0.34), ug_t)
+		var ug_amb_col := Color(0.42, 0.14, 0.06) if in_lava else Color(0.24, 0.27, 0.34)
+		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(ug_amb_col, ug_t)
 		env.ambient_light_energy = lerpf(base_amb_e, target_ug_amb_e, ug_t)
 
 		# Smooth distance/horizon depth fog outdoors (hides terrain rim & far LOD cleanly at high altitude),
-		# transitioning seamlessly into dense exponential dungeon fog underground.
+		# transitioning seamlessly into dense exponential dungeon / volcanic ember fog underground.
 		var sun_y := get_sun_y()
 		var day_w := clampf((sun_y + 0.02) / 0.26, 0.0, 1.0)
 		var twi_w := clampf(1.0 - absf(sun_y - 0.05) / 0.14, 0.0, 1.0)
@@ -423,12 +425,13 @@ func _apply_visual_state(rate: float) -> void:
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
 		surf_fog = surf_fog.lerp(overcast_col, overcast_t)
-		env.fog_light_color = surf_fog.lerp(Color(0.065, 0.074, 0.098), ug_t)
+		var ug_fog_col := Color(0.24, 0.045, 0.015) if in_lava else Color(0.065, 0.074, 0.098)
+		env.fog_light_color = surf_fog.lerp(ug_fog_col, ug_t)
 		if ug_t > 0.05:
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_aerial_perspective = 0.0
 			env.fog_sky_affect = 0.0
-			env.fog_density = lerpf(0.002, 0.016, ug_t)
+			env.fog_density = 0.0125 if in_lava else lerpf(0.002, 0.016, ug_t)
 		else:
 			env.fog_mode = Environment.FOG_MODE_DEPTH
 			env.fog_sky_affect = 0.0
@@ -436,13 +439,13 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_depth_curve = 1.25
 			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 			var py := player_node.global_position.y if player_node else 6.0
-			var alt_bonus := clampf((py - 22.0) * 1.65, 0.0, 320.0)
-			var cur_far := minf(1520.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
+			var alt_bonus := clampf((py - 22.0) * 1.45, 0.0, 760.0)
+			var cur_far := minf(2150.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
 			var fog_scale := 0.30 if _target_weather == WeatherType.FOGGY else (0.56 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.78 if _target_weather == WeatherType.CLOUDY else 1.0))
-			var alt_haze := clampf((py - 90.0) / 210.0, 0.0, 0.25)
+			var alt_haze := clampf((py - 90.0) / 210.0, 0.0, 0.16)
 			var f_end := clampf(cur_far * 0.92 * fog_scale, 130.0, cur_far * 0.96)
 			var clear_or_cloudy := (_target_weather == WeatherType.CLEAR or _target_weather == WeatherType.CLOUDY)
-			var f_begin := clampf(f_end * lerpf(0.36 if clear_or_cloudy else 0.24, 0.22, alt_haze), 24.0, f_end - 45.0)
+			var f_begin := clampf(f_end * lerpf(0.38 if clear_or_cloudy else 0.24, 0.28, alt_haze), 24.0, f_end - 45.0)
 			env.fog_depth_begin = f_begin
 			env.fog_depth_end = f_end
 

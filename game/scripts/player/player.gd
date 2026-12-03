@@ -44,6 +44,8 @@ var _standing_cloud_idx: int = -1
 var _sky_airborne: bool = false
 var _is_gliding: bool = false
 var _glide_sfx_cd: float = 0.0
+var _land_dip: float = 0.0
+var _pre_move_vy: float = 0.0
 
 var _camera: Camera3D
 var _ray: RayCast3D
@@ -126,6 +128,14 @@ func grant_air_impulse(impulse: Vector3) -> void:
 	velocity += impulse
 	_sky_airborne = true
 	_standing_cloud_idx = -1
+
+
+func is_gliding() -> bool:
+	return _is_gliding
+
+
+func is_sky_airborne() -> bool:
+	return _sky_airborne
 
 
 func get_body_rig() -> Node3D:
@@ -281,9 +291,11 @@ func _physics_process(delta: float) -> void:
 		if not is_equal_approx(_lantern.light_energy, target_energy):
 			_lantern.light_energy = target_energy
 			_lantern.spot_range = target_range
+	if _land_dip > 0.0:
+		_land_dip = maxf(0.0, _land_dip - delta * 1.15)
 	if _camera:
-		var target_eye_y := EYE_HEIGHT - (0.14 if (not deep_underground and global_position.y < WorldBuilder.WATER_LEVEL - 1.0) else 0.0)
-		_camera.position.y = lerpf(_camera.position.y, target_eye_y, clampf(delta * 6.0, 0.0, 1.0))
+		var target_eye_y := EYE_HEIGHT - (0.14 if (not deep_underground and global_position.y < WorldBuilder.WATER_LEVEL - 1.0) else 0.0) - _land_dip
+		_camera.position.y = lerpf(_camera.position.y, target_eye_y, clampf(delta * 12.0, 0.0, 1.0))
 
 	if _boundary_turn_t > 0.0:
 		_boundary_turn_t = maxf(0.0, _boundary_turn_t - delta)
@@ -340,6 +352,8 @@ func _physics_process(delta: float) -> void:
 		_sky_airborne = false
 		ground_landed.emit()
 	elif on_floor and not _was_on_floor and not in_deep_water:
+		if _pre_move_vy < -3.2:
+			_land_dip = clampf(-_pre_move_vy * 0.011, 0.04, 0.21)
 		if cloud_idx >= 0:
 			AudioSfx.play_step("carpet")
 			_sky_airborne = true
@@ -367,9 +381,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		if not on_floor:
 			velocity.y -= GRAVITY * delta
-			if not deep_underground and (_sky_airborne or global_position.y > 18.0) and velocity.y < -0.9 and Input.is_physical_key_pressed(KEY_SPACE):
+			if not deep_underground and (_sky_airborne or global_position.y > 18.0) and velocity.y < -0.7 and Input.is_physical_key_pressed(KEY_SPACE):
 				_is_gliding = true
-				velocity.y = maxf(velocity.y, lerpf(velocity.y, -3.6, clampf(delta * 9.5, 0.0, 1.0)))
+				velocity.y = maxf(velocity.y, lerpf(velocity.y, -2.1, clampf(delta * 11.5, 0.0, 1.0)))
 				if not was_gliding and _glide_sfx_cd <= 0.0:
 					_glide_sfx_cd = 0.8
 					AudioSfx.play_boost_whoosh()
@@ -403,7 +417,7 @@ func _physics_process(delta: float) -> void:
 	var is_sprinting := Input.is_physical_key_pressed(KEY_SHIFT)
 	var spd := SPRINT_SPEED if is_sprinting else WALK_SPEED
 	if _is_gliding:
-		spd *= 1.18
+		spd *= 1.42
 	if _speed_boost_t > 0.0:
 		spd *= 1.42
 	if in_water_zone:
@@ -411,6 +425,7 @@ func _physics_process(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, wish_dir.x * spd, delta * (7.5 if in_deep_water else 11.0))
 	velocity.z = lerpf(velocity.z, wish_dir.z * spd, delta * (7.5 if in_deep_water else 11.0))
 
+	_pre_move_vy = velocity.y
 	move_and_slide()
 
 	# Smooth 180-degree turnaround & pushback when approaching valley outer border (-224..224)

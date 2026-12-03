@@ -340,7 +340,8 @@ func update_pose(
 		var r_off := Vector3(0.145, 0.018, -0.21)
 		var l_rot := Vector3.ZERO
 		var r_rot := Vector3.ZERO
-		var squash_sc := 1.0 - sin(_land_squash * PI) * 0.16 if _land_squash > 0.0 else 1.0
+		var land_curve := sin(_land_squash * PI) if _land_squash > 0.0 else 0.0
+		var squash_sc := 1.0 - land_curve * 0.24
 
 		if on_floor:
 			var stride_z := (0.24 if sprinting else 0.16) * minf(move_amt, 1.35)
@@ -349,12 +350,12 @@ func update_pose(
 			var sr := sin(_walk_phase + PI)
 			l_off.z += sl * stride_z
 			r_off.z += sr * stride_z
-			l_off.y += maxf(0.0, cos(_walk_phase)) * lift_h
-			r_off.y += maxf(0.0, cos(_walk_phase + PI)) * lift_h
-			l_rot.x = sl * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2)
-			r_rot.x = sr * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2)
+			l_off.y += maxf(0.0, cos(_walk_phase)) * lift_h + land_curve * 0.006
+			r_off.y += maxf(0.0, cos(_walk_phase + PI)) * lift_h + land_curve * 0.006
+			l_rot.x = sl * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2) + land_curve * 0.26
+			r_rot.x = sr * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2) + land_curve * 0.26
 
-			if world_space != null and visible_body and global_position.y > -20.0:
+			if world_space != null and visible_body and global_position.y > -72.0:
 				var fy_basis := Basis(Vector3.UP, yaw)
 				for fi: int in range(2):
 					var loc_p := l_off if fi == 0 else r_off
@@ -425,7 +426,7 @@ func update_pose(
 
 	# Airborne downward Landing Target Ring
 	if _drop_ring:
-		if not visible_body or on_floor or world_space == null or global_position.y < -4.0:
+		if not visible_body or on_floor or world_space == null or (global_position.y < -4.0 and global_position.y > -36.0):
 			_drop_ring.visible = false
 		else:
 			var from_p := global_position + Vector3(0.0, 0.25, 0.0)

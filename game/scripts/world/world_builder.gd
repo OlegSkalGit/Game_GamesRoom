@@ -4,6 +4,7 @@ extends Node3D
 const RaceTrackScript := preload("res://scripts/world/race_track.gd")
 const FerrisWheelScript := preload("res://scripts/world/ferris_wheel.gd")
 const BasementLabyrinthScript := preload("res://scripts/world/basement_labyrinth.gd")
+const LavaRealmScript := preload("res://scripts/world/lava_realm.gd")
 const SkyCloudsScript := preload("res://scripts/world/sky_clouds.gd")
 
 const WATER_LEVEL := 1.6
@@ -17,6 +18,7 @@ var weather: WeatherController
 var wildlife: WildlifeController
 var casino_room: CasinoRoom
 var labyrinth
+var lava_realm
 var race_track
 var ferris_wheel
 var sky_clouds
@@ -52,8 +54,10 @@ var _t3d_lightweight_shader: Shader
 var _underground_culled: bool = false
 var _basement_ext_culled: bool = false
 var _labyrinth_visible: bool = true
+var _lava_visible: bool = false
 var _casino_culled_in_maze: bool = false
 var _sg_singleton: Node
+var _peak_sky_y: float = 0.0
 
 
 static func _use_lightweight_terrain_shader() -> bool:
@@ -114,6 +118,11 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	if yield_frames:
 		await get_tree().process_frame
 
+	lava_realm = LavaRealmScript.new()
+	lava_realm.name = "LavaRealm"
+	add_child(lava_realm)
+	lava_realm.build_lava_realm(player)
+
 	weather = WeatherController.new()
 	weather.name = "WeatherController"
 	add_child(weather)
@@ -140,12 +149,16 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 			weather.player_node = target
 		return
 	if terrain:
+		var vp_cam := get_viewport().get_camera_3d() if get_viewport() else null
+		if vp_cam:
+			terrain.set_camera(vp_cam)
 		if terrain.clipmap_target != target:
 			terrain.clipmap_target = target
 		if terrain.collision_target != target:
 			terrain.collision_target = target
 		if snap_now and terrain.has_method(&"snap"):
 			terrain.call(&"snap")
+	_peak_sky_y = target.global_position.y
 	if weather:
 		weather.player_node = target
 	if _sg_singleton == null:
@@ -155,9 +168,15 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 
 
 func update_zone_visibility(p_pos: Vector3) -> void:
-	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it or near East Basement tunnel mouth
-	var in_lab_or_shaft := p_pos.y < -1.5
-	var near_lab_stairs := (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
+	# 0. Show Volcanic Lava dimension ONLY below -36m and disable it completely everywhere else
+	var in_lava := p_pos.y < -36.0
+	if is_instance_valid(lava_realm) and (in_lava != _lava_visible or lava_realm.visible != in_lava):
+		_lava_visible = in_lava
+		lava_realm.set_zone_active(in_lava)
+
+	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it or near East Basement tunnel mouth (never inside Lava!)
+	var in_lab_or_shaft := (not in_lava) and (p_pos.y < -1.5)
+	var near_lab_stairs := (not in_lava) and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
 	var want_lab := in_lab_or_shaft or near_lab_stairs
 	if is_instance_valid(labyrinth) and (want_lab != _labyrinth_visible or labyrinth.visible != want_lab):
 		_labyrinth_visible = want_lab
@@ -169,10 +188,10 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 			tun.visible = want_lab
 		casino_room.set_upper_floor_shadows_enabled(p_pos.y >= 4.5)
 
-	# 2. When deep inside dungeon past the stair tunnel bend, hide CasinoRoom so ONLY dungeon renders
+	# 2. When deep inside dungeon past the stair tunnel bend (or inside Lava), hide CasinoRoom so ONLY active zone renders
 	#    LabStairTunnel remains visible independently so looking toward exit NEVER shows a black square!
 	var want_casino_cull := _casino_culled_in_maze
-	if p_pos.y < -10.5 and (p_pos.z < -30.5 or absf(p_pos.x - 14.5) > 6.5):
+	if in_lava or (p_pos.y < -10.5 and (p_pos.z < -30.5 or absf(p_pos.x - 14.5) > 6.5)):
 		want_casino_cull = true
 	elif p_pos.y > -9.2 or (p_pos.z >= -23.5 and absf(p_pos.x - 14.5) <= 5.0):
 		want_casino_cull = false
@@ -192,13 +211,19 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		if want_bsm_cull != _basement_ext_culled:
 			_set_basement_heavy_cull(want_bsm_cull)
 
-	# 4. Adjust camera far plane dynamically by zone, view distance, and sky altitude
+	# 4. Snap Terrain3D clipmap back to high-detail LOD0 when descending from sky onto ground,
+	#    and adjust camera far plane dynamically by zone, view distance, and sky/comet altitude.
+	_peak_sky_y = maxf(_peak_sky_y, p_pos.y)
+	if p_pos.y < 34.0 and _peak_sky_y >= 46.0 and not _underground_culled and not _basement_ext_culled:
+		_peak_sky_y = p_pos.y
+		if terrain and terrain.has_method(&"snap"):
+			terrain.call(&"snap")
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
-		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.65, 0.0, 320.0)
-		var sky_far := minf(1520.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
-		var target_far := 76.0 if (_underground_culled or _basement_ext_culled) else sky_far
+		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.45, 0.0, 760.0)
+		var sky_far := minf(2150.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
+		var target_far := 92.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far)
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
 
@@ -258,7 +283,7 @@ func set_underground_cull(culled: bool) -> void:
 	if culled:
 		_basement_ext_culled = false
 	for ch in get_children():
-		if ch == labyrinth or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
+		if ch == labyrinth or ch == lava_realm or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
 			continue
 		if is_instance_valid(casino_room) and ch == casino_room.get_lab_stair_tunnel():
 			continue
@@ -1922,8 +1947,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			sg_node.set("scale_var", -0.35)
 			sg_node.set("grass_strength", 0.55)
 			sg_node.set("interactive", true)
-			sg_node.set("optimization_by_distance", true)
-			sg_node.set("optimization_level", 6.0)
+			sg_node.set("optimization_by_distance", false)
 			sg_node.visibility_range_end = 62.0
 			sg_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sg_node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -2417,9 +2441,9 @@ func _apply_graphics_settings() -> void:
 	var grass_ratio := clampf(fol_density / 1.45, 0.28, 1.0)
 	var tree_ratio := clampf(tree_density / 1.45, 0.30, 1.0)
 	var lod_t := clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0)
-	var tree_lod0_end := lerpf(16.0, 44.0, lod_t) * dist_scale
-	var tree_lod1_end := lerpf(36.0, 84.0, lod_t) * dist_scale
-	var tree_far_end := 210.0 * dist_scale
+	var tree_lod0_end := lerpf(32.0, 58.0, lod_t) * dist_scale
+	var tree_lod1_end := lerpf(64.0, 118.0, lod_t) * dist_scale
+	var tree_far_end := 220.0 * dist_scale
 
 	for sg in _simple_grass_chunks:
 		if sg and sg.multimesh:
@@ -2427,14 +2451,11 @@ func _apply_graphics_settings() -> void:
 				sg.multimesh.instance_count,
 				int(round(float(sg.multimesh.instance_count) * grass_ratio))
 			)
-			sg.set("optimization_by_distance", true)
-			sg.set("optimization_level", lerpf(8.5, 4.5, lod_t))
-			sg.set("optimization_dist_min", lerpf(6.0, 18.0, lod_t) * dist_scale)
-			sg.set("optimization_dist_max", 42.0 * dist_scale)
+			sg.set("optimization_by_distance", false)
 			sg.visibility_range_begin = 0.0
-			sg.visibility_range_end = lerpf(34.0, 48.0, lod_t) * dist_scale
+			sg.visibility_range_end = lerpf(42.0, 64.0, lod_t) * dist_scale
 
-	var flora_dist := lerpf(22.0, 42.0, lod_t) * dist_scale
+	var flora_dist := lerpf(34.0, 56.0, lod_t) * dist_scale
 	for mm_list in [_fern_mms, _flower_mms, _grass_clump_mms]:
 		for mm_node in mm_list:
 			if mm_node and mm_node.multimesh:

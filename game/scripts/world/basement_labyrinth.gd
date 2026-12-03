@@ -7,6 +7,8 @@ signal teleport_shortcut
 signal scare_pulse
 signal sanctuary_claimed
 signal clue_discovered(total_found: int)
+signal random_door_entered
+signal lava_portal_entered
 
 const TILE := 6.0
 const GRID_N := 69 # 34x34 logical maze cells (odd indices 1..67) -> 414m x 414m under whole valley
@@ -19,6 +21,8 @@ const ENTRANCE_TILE := Vector2i(35, 29)
 const TUNNEL_LINK_TILE := Vector2i(35, 30)
 
 var _grid: PackedByteArray = PackedByteArray() # 0 = open, 1 = wall
+var _tile_elev: PackedFloat32Array = PackedFloat32Array()
+var _elev_stats: Vector2 = Vector2.ZERO
 var _exit_tile: Vector2i = Vector2i(1, 1)
 var _bfs_path: Array[Vector2i] = []
 
@@ -28,6 +32,7 @@ var _bulb_mm: MultiMesh
 var _chunks: Array[MeshInstance3D] = []
 var _light_pool: Array[OmniLight3D] = []
 var _teleports: Array[Dictionary] = [] # {"type":"corridor"|"floor", "pos":Vector3, "dir":Vector3, "dest":Vector3, "ring":Node3D, "shortcut":bool}
+var _lava_portals: Array[Dictionary] = [] # {"pos":Vector3, "tile":Vector2i, "ring":Node3D}
 var _vortex_rings: Array[Node3D] = []
 var _clues: Array[Dictionary] = []
 var _clues_found: int = 0
@@ -55,6 +60,8 @@ var _beacon_t: float = 0.0
 
 var _tp_cooldown: float = 0.0
 var _caught_cooldown: float = 0.0
+var _door_prev_z: float = 0.0
+var _door_tracking: bool = false
 var _ambience_timer: float = 3.2
 var _whisper_cd: float = 5.5
 var _heartbeat_cd: float = 0.0
@@ -70,6 +77,7 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_lamps()
 	_build_horror_props()
 	_build_teleports()
+	_build_lava_portals()
 	_build_entrance_teleport_door()
 	_init_wall_marks()
 	_build_clues()
@@ -90,8 +98,59 @@ func get_clues_total() -> int:
 	return _clues.size()
 
 
+func get_tile_elevation(tx: int, tz: int) -> float:
+	if tx < 0 or tz < 0 or tx >= GRID_N or tz >= GRID_N or _tile_elev.is_empty():
+		return 0.0
+	return _tile_elev[tz * GRID_N + tx]
+
+
+func get_elevation_bounds() -> Vector2:
+	return _elev_stats
+
+
+func get_lava_portals() -> Array[Dictionary]:
+	return _lava_portals
+
+
+func get_outside_door_pos() -> Vector3:
+	return Vector3(14.5, FLOOR_Y + 0.06, -24.8)
+
+
+func _get_stair_endpoints(tx: int, tz: int) -> Array:
+	if _tile_elev.is_empty():
+		return [0, 0.0, 0.0]
+	var x_odd := (tx % 2 == 1)
+	var z_odd := (tz % 2 == 1)
+	if (not x_odd) and z_odd and tx > 0 and tx < GRID_N - 1:
+		var e0 := get_tile_elevation(tx - 1, tz)
+		var e1 := get_tile_elevation(tx + 1, tz)
+		if absf(e1 - e0) > 0.05:
+			return [1, e0, e1]
+	elif x_odd and (not z_odd) and tz > 0 and tz < GRID_N - 1:
+		var e0 := get_tile_elevation(tx, tz - 1)
+		var e1 := get_tile_elevation(tx, tz + 1)
+		if absf(e1 - e0) > 0.05:
+			return [2, e0, e1]
+	var e := get_tile_elevation(tx, tz)
+	return [0, e, e]
+
+
+func get_floor_y_at(wx: float, wz: float) -> float:
+	var tx := clampi(int(floor((wx - ORIGIN_X) / TILE)), 0, GRID_N - 1)
+	var tz := clampi(int(floor((wz - ORIGIN_Z) / TILE)), 0, GRID_N - 1)
+	var ep := _get_stair_endpoints(tx, tz)
+	var axis := int(ep[0])
+	if axis == 1:
+		var u := clampf((wx - (ORIGIN_X + float(tx) * TILE)) / TILE, 0.0, 1.0)
+		return FLOOR_Y + lerpf(float(ep[1]), float(ep[2]), u)
+	elif axis == 2:
+		var v := clampf((wz - (ORIGIN_Z + float(tz) * TILE)) / TILE, 0.0, 1.0)
+		return FLOOR_Y + lerpf(float(ep[1]), float(ep[2]), v)
+	return FLOOR_Y + float(ep[1])
+
+
 func tile_to_world(tx: int, tz: int) -> Vector3:
-	return Vector3(ORIGIN_X + (float(tx) + 0.5) * TILE, FLOOR_Y, ORIGIN_Z + (float(tz) + 0.5) * TILE)
+	return Vector3(ORIGIN_X + (float(tx) + 0.5) * TILE, FLOOR_Y + get_tile_elevation(tx, tz), ORIGIN_Z + (float(tz) + 0.5) * TILE)
 
 
 func world_to_tile(pos: Vector3) -> Vector2i:
@@ -235,6 +294,62 @@ func _generate_maze() -> void:
 		back = parent[back]
 	_bfs_path.append(ENTRANCE_TILE)
 	_bfs_path.reverse()
+	_generate_elevations()
+
+
+func _generate_elevations() -> void:
+	_tile_elev.resize(GRID_N * GRID_N)
+	_tile_elev.fill(0.0)
+	for cz: int in range(1, GRID_N - 1, 2):
+		for cx: int in range(1, GRID_N - 1, 2):
+			if not is_tile_open(cx, cz):
+				continue
+			var t := Vector2i(cx, cz)
+			if (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 4.0 or (cx == 35 and cz >= 27):
+				continue
+			var field := sin(float(cx) * 0.24 + 0.4) * cos(float(cz) * 0.22 - 0.3) + 0.42 * cos(float(cx - cz) * 0.16)
+			if field > 0.32:
+				_tile_elev[cz * GRID_N + cx] = 1.8
+			elif field < -0.32:
+				_tile_elev[cz * GRID_N + cx] = -2.2
+
+	# Ensure adjacent open odd chambers differ by at most 2.2m (<= 20 deg slope on 6m stair/ramp)
+	for _pass: int in range(3):
+		for tz: int in range(1, GRID_N - 1):
+			for tx: int in range(1, GRID_N - 1):
+				if not is_tile_open(tx, tz):
+					continue
+				if (tx % 2 == 0) and (tz % 2 == 1):
+					var e_l := _tile_elev[tz * GRID_N + (tx - 1)]
+					var e_r := _tile_elev[tz * GRID_N + (tx + 1)]
+					if absf(e_r - e_l) > 2.5:
+						if Vector2i(tx - 1, tz).distance_to(ENTRANCE_TILE) > Vector2i(tx + 1, tz).distance_to(ENTRANCE_TILE):
+							_tile_elev[tz * GRID_N + (tx - 1)] = 0.0
+						else:
+							_tile_elev[tz * GRID_N + (tx + 1)] = 0.0
+				elif (tx % 2 == 1) and (tz % 2 == 0):
+					var e_n := _tile_elev[(tz - 1) * GRID_N + tx]
+					var e_s := _tile_elev[(tz + 1) * GRID_N + tx]
+					if absf(e_s - e_n) > 2.5:
+						if Vector2i(tx, tz - 1).distance_to(ENTRANCE_TILE) > Vector2i(tx, tz + 1).distance_to(ENTRANCE_TILE):
+							_tile_elev[(tz - 1) * GRID_N + tx] = 0.0
+						else:
+							_tile_elev[(tz + 1) * GRID_N + tx] = 0.0
+
+	var min_e := 0.0
+	var max_e := 0.0
+	for tz: int in range(1, GRID_N - 1):
+		for tx: int in range(1, GRID_N - 1):
+			if not is_tile_open(tx, tz):
+				continue
+			if (tx % 2 == 0) and (tz % 2 == 1):
+				_tile_elev[tz * GRID_N + tx] = 0.5 * (_tile_elev[tz * GRID_N + (tx - 1)] + _tile_elev[tz * GRID_N + (tx + 1)])
+			elif (tx % 2 == 1) and (tz % 2 == 0):
+				_tile_elev[tz * GRID_N + tx] = 0.5 * (_tile_elev[(tz - 1) * GRID_N + tx] + _tile_elev[(tz + 1) * GRID_N + tx])
+			var e := _tile_elev[tz * GRID_N + tx]
+			min_e = minf(min_e, e)
+			max_e = maxf(max_e, e)
+	_elev_stats = Vector2(min_e, max_e)
 
 
 func _make_catacomb_materials() -> Array[StandardMaterial3D]:
@@ -330,29 +445,78 @@ func _build_geometry_and_colliders() -> void:
 					var x1 := x0 + TILE
 					var z0 := ORIGIN_Z + float(tz) * TILE
 					var z1 := z0 + TILE
-					var y0 := FLOOR_Y
-					var y1 := FLOOR_Y + WALL_H
+					var ep := _get_stair_endpoints(tx, tz)
+					var axis := int(ep[0])
+					var e0 := float(ep[1])
+					var e1 := float(ep[2])
+					var y0_nw := FLOOR_Y + e0
+					var y0_ne := FLOOR_Y + (e1 if axis == 1 else e0)
+					var y0_sw := FLOOR_Y + (e1 if axis == 2 else e0)
+					var y0_se := FLOOR_Y + e1
+					var yc_nw := y0_nw + WALL_H
+					var yc_ne := y0_ne + WALL_H
+					var yc_sw := y0_sw + WALL_H
+					var yc_se := y0_se + WALL_H
 
-					_add_quad(st_f, Vector3(x0, y0, z0), Vector3(x1, y0, z0), Vector3(x1, y0, z1), Vector3(x0, y0, z1), Vector3.UP)
+					if axis == 0:
+						_add_quad(st_f, Vector3(x0, y0_nw, z0), Vector3(x1, y0_ne, z0), Vector3(x1, y0_se, z1), Vector3(x0, y0_sw, z1), Vector3.UP)
+					else:
+						# Staircase on even parity tiles, smooth ramp descent on odd parity tiles
+						var steps := 10 if ((tx + tz) % 2 == 0) else 1
+						for si: int in range(steps):
+							var u0 := float(si) / float(steps)
+							var u1 := float(si + 1) / float(steps)
+							if axis == 1:
+								var sx0 := lerpf(x0, x1, u0)
+								var sx1 := lerpf(x0, x1, u1)
+								var sy0 := FLOOR_Y + lerpf(e0, e1, u0)
+								var sy1 := FLOOR_Y + lerpf(e0, e1, u1)
+								if steps == 1:
+									var n_s := Vector3(e0 - e1, TILE, 0.0).normalized()
+									_add_quad(st_f, Vector3(sx0, sy0, z0), Vector3(sx1, sy1, z0), Vector3(sx1, sy1, z1), Vector3(sx0, sy0, z1), n_s)
+								else:
+									var top_y := sy1 if e1 > e0 else sy0
+									_add_quad(st_f, Vector3(sx0, top_y, z0), Vector3(sx1, top_y, z0), Vector3(sx1, top_y, z1), Vector3(sx0, top_y, z1), Vector3.UP)
+									if e1 > e0:
+										_add_quad(st_w, Vector3(sx0, sy0, z1), Vector3(sx0, top_y, z1), Vector3(sx0, top_y, z0), Vector3(sx0, sy0, z0), Vector3.LEFT)
+									else:
+										_add_quad(st_w, Vector3(sx1, sy1, z0), Vector3(sx1, top_y, z0), Vector3(sx1, top_y, z1), Vector3(sx1, sy1, z1), Vector3.RIGHT)
+							else:
+								var sz0 := lerpf(z0, z1, u0)
+								var sz1 := lerpf(z0, z1, u1)
+								var sy0 := FLOOR_Y + lerpf(e0, e1, u0)
+								var sy1 := FLOOR_Y + lerpf(e0, e1, u1)
+								if steps == 1:
+									var n_s := Vector3(0.0, TILE, e0 - e1).normalized()
+									_add_quad(st_f, Vector3(x0, sy0, sz0), Vector3(x1, sy0, sz0), Vector3(x1, sy1, sz1), Vector3(x0, sy1, sz1), n_s)
+								else:
+									var top_y := sy1 if e1 > e0 else sy0
+									_add_quad(st_f, Vector3(x0, top_y, sz0), Vector3(x1, top_y, sz0), Vector3(x1, top_y, sz1), Vector3(x0, top_y, sz1), Vector3.UP)
+									if e1 > e0:
+										_add_quad(st_w, Vector3(x0, sy0, sz0), Vector3(x0, top_y, sz0), Vector3(x1, top_y, sz0), Vector3(x1, sy0, sz0), Vector3.FORWARD)
+									else:
+										_add_quad(st_w, Vector3(x1, sy1, sz1), Vector3(x1, top_y, sz1), Vector3(x0, top_y, sz1), Vector3(x0, sy1, sz1), Vector3.BACK)
+
 					if Vector2i(tx, tz) != TUNNEL_LINK_TILE:
-						var c0 := Vector3(x0, y1, z1); var c1 := Vector3(x1, y1, z1); var c2 := Vector3(x1, y1, z0); var c3 := Vector3(x0, y1, z0)
-						_add_quad(st_f, c0, c1, c2, c3, Vector3.DOWN)
+						var c0 := Vector3(x0, yc_sw, z1); var c1 := Vector3(x1, yc_se, z1); var c2 := Vector3(x1, yc_ne, z0); var c3 := Vector3(x0, yc_nw, z0)
+						var cn := Vector3.DOWN if axis == 0 else (Vector3(e1 - e0, -TILE, 0.0).normalized() if axis == 1 else Vector3(0.0, -TILE, e1 - e0).normalized())
+						_add_quad(st_f, c0, c1, c2, c3, cn)
 						add_occ_quad.call(c0, c1, c2, c3)
 
 					if not is_tile_open(tx, tz - 1):
-						var w0 := Vector3(x0, y0, z0); var w1 := Vector3(x0, y1, z0); var w2 := Vector3(x1, y1, z0); var w3 := Vector3(x1, y0, z0)
+						var w0 := Vector3(x0, y0_nw - 0.15, z0); var w1 := Vector3(x0, yc_nw, z0); var w2 := Vector3(x1, yc_ne, z0); var w3 := Vector3(x1, y0_ne - 0.15, z0)
 						_add_quad(st_w, w0, w1, w2, w3, Vector3.BACK)
 						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx, tz + 1) and Vector2i(tx, tz) != TUNNEL_LINK_TILE:
-						var w0 := Vector3(x1, y0, z1); var w1 := Vector3(x1, y1, z1); var w2 := Vector3(x0, y1, z1); var w3 := Vector3(x0, y0, z1)
+						var w0 := Vector3(x1, y0_se - 0.15, z1); var w1 := Vector3(x1, yc_se, z1); var w2 := Vector3(x0, yc_sw, z1); var w3 := Vector3(x0, y0_sw - 0.15, z1)
 						_add_quad(st_w, w0, w1, w2, w3, Vector3.FORWARD)
 						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx - 1, tz):
-						var w0 := Vector3(x0, y0, z1); var w1 := Vector3(x0, y1, z1); var w2 := Vector3(x0, y1, z0); var w3 := Vector3(x0, y0, z0)
+						var w0 := Vector3(x0, y0_sw - 0.15, z1); var w1 := Vector3(x0, yc_sw, z1); var w2 := Vector3(x0, yc_nw, z0); var w3 := Vector3(x0, y0_nw - 0.15, z0)
 						_add_quad(st_w, w0, w1, w2, w3, Vector3.RIGHT)
 						add_occ_quad.call(w0, w1, w2, w3)
 					if not is_tile_open(tx + 1, tz):
-						var w0 := Vector3(x1, y0, z0); var w1 := Vector3(x1, y1, z0); var w2 := Vector3(x1, y1, z1); var w3 := Vector3(x1, y0, z1)
+						var w0 := Vector3(x1, y0_ne - 0.15, z0); var w1 := Vector3(x1, yc_ne, z0); var w2 := Vector3(x1, yc_se, z1); var w3 := Vector3(x1, y0_se - 0.15, z1)
 						_add_quad(st_w, w0, w1, w2, w3, Vector3.LEFT)
 						add_occ_quad.call(w0, w1, w2, w3)
 
@@ -388,20 +552,76 @@ func _build_geometry_and_colliders() -> void:
 		occ_inst.occluder = occ_res
 		add_child(occ_inst)
 
-	# Merged Floor + Wall Physics Body
+	# Merged Multi-Level Floor, Sloped Stair/Ramp & Wall Physics Body
 	var body := StaticBody3D.new()
 	body.name = "LabyrinthCollider"
 	_maze_body = body
 	add_child(body)
 
-	var floor_cs := CollisionShape3D.new()
-	var floor_box := BoxShape3D.new()
-	floor_box.size = Vector3(float(GRID_N) * TILE + 8.0, 0.5, float(GRID_N) * TILE + 8.0)
-	floor_cs.shape = floor_box
-	floor_cs.position = Vector3(ORIGIN_X + float(GRID_N) * TILE * 0.5, FLOOR_Y - 0.25, ORIGIN_Z + float(GRID_N) * TILE * 0.5)
-	body.add_child(floor_cs)
+	# Sub-basement safety slab beneath lowest crypt floor so stair tunnel link (tz=31..34) keeps landing collision too
+	var base_cs := CollisionShape3D.new()
+	var base_box := BoxShape3D.new()
+	base_box.size = Vector3(12.0, 0.5, 42.0)
+	base_cs.shape = base_box
+	base_cs.position = Vector3(14.5, FLOOR_Y - 0.25, -14.0)
+	body.add_child(base_cs)
+
+	for tz in range(GRID_N):
+		var run_start := -1
+		var run_e := 0.0
+		for tx in range(GRID_N + 1):
+			var open_here := (tx < GRID_N) and is_tile_open(tx, tz)
+			var ep_h := _get_stair_endpoints(tx, tz) if open_here else [0, 0.0, 0.0]
+			var is_flat := open_here and int(ep_h[0]) == 0
+			var e_here := float(ep_h[1])
+			if is_flat:
+				if run_start < 0:
+					run_start = tx
+					run_e = e_here
+				elif absf(e_here - run_e) > 0.05:
+					var run_len := tx - run_start
+					var f_cs := CollisionShape3D.new()
+					var f_box := BoxShape3D.new()
+					f_box.size = Vector3(float(run_len) * TILE + 0.1, 0.5, TILE + 0.1)
+					f_cs.shape = f_box
+					f_cs.position = Vector3(ORIGIN_X + (float(run_start) + float(run_len) * 0.5) * TILE, FLOOR_Y + run_e - 0.25, ORIGIN_Z + (float(tz) + 0.5) * TILE)
+					body.add_child(f_cs)
+					run_start = tx
+					run_e = e_here
+			else:
+				if run_start >= 0:
+					var run_len := tx - run_start
+					var f_cs := CollisionShape3D.new()
+					var f_box := BoxShape3D.new()
+					f_box.size = Vector3(float(run_len) * TILE + 0.1, 0.5, TILE + 0.1)
+					f_cs.shape = f_box
+					f_cs.position = Vector3(ORIGIN_X + (float(run_start) + float(run_len) * 0.5) * TILE, FLOOR_Y + run_e - 0.25, ORIGIN_Z + (float(tz) + 0.5) * TILE)
+					body.add_child(f_cs)
+					run_start = -1
+				if open_here and int(ep_h[0]) != 0:
+					var axis_h := int(ep_h[0])
+					var dy := float(ep_h[2]) - float(ep_h[1])
+					var span := sqrt(TILE * TILE + dy * dy)
+					var ang := atan2(dy, TILE)
+					var mid_y := FLOOR_Y + 0.5 * (float(ep_h[1]) + float(ep_h[2]))
+					var cx := ORIGIN_X + (float(tx) + 0.5) * TILE
+					var cz := ORIGIN_Z + (float(tz) + 0.5) * TILE
+					var s_cs := CollisionShape3D.new()
+					var s_box := BoxShape3D.new()
+					if axis_h == 1:
+						s_box.size = Vector3(span + 0.18, 0.36, TILE + 0.1)
+						s_cs.shape = s_box
+						var rb := Basis(Vector3.FORWARD, -ang)
+						s_cs.transform = Transform3D(rb, Vector3(cx, mid_y, cz) - (rb * Vector3(0.0, 0.18, 0.0)))
+					else:
+						s_box.size = Vector3(TILE + 0.1, 0.36, span + 0.18)
+						s_cs.shape = s_box
+						var rb := Basis(Vector3.RIGHT, -ang)
+						s_cs.transform = Transform3D(rb, Vector3(cx, mid_y, cz) - (rb * Vector3(0.0, 0.18, 0.0)))
+					body.add_child(s_cs)
 
 	# Merge consecutive closed X-runs per row into minimal BoxShape3Ds (leave Casino stairwell shaft tx=35, tz=31..34 unobstructed!)
+	const COLLIDER_WALL_H := WALL_H + 4.4
 	for tz in range(GRID_N):
 		var run_start := -1
 		for tx in range(GRID_N + 1):
@@ -413,10 +633,10 @@ func _build_geometry_and_colliders() -> void:
 				var run_len := tx - run_start
 				var cs := CollisionShape3D.new()
 				var box := BoxShape3D.new()
-				var b_sz := Vector3(float(run_len) * TILE, WALL_H, TILE)
+				var b_sz := Vector3(float(run_len) * TILE, COLLIDER_WALL_H, TILE)
 				var b_pos := Vector3(
 					ORIGIN_X + (float(run_start) + float(run_len) * 0.5) * TILE,
-					FLOOR_Y + WALL_H * 0.5,
+					FLOOR_Y - 2.3 + COLLIDER_WALL_H * 0.5,
 					ORIGIN_Z + (float(tz) + 0.5) * TILE
 				)
 				box.size = b_sz
@@ -430,7 +650,7 @@ func _build_geometry_and_colliders() -> void:
 	var x_max := ORIGIN_X + float(GRID_N) * TILE + 4.0
 	var z_min := ORIGIN_Z - 4.0
 	var z_max := ORIGIN_Z + float(GRID_N) * TILE + 4.0
-	var roof_y := FLOOR_Y + WALL_H + 0.25
+	var roof_y := FLOOR_Y + 1.85 + WALL_H + 0.25
 	for slab: Array in [
 		[Vector2(x_min, z_min), Vector2(x_max, -27.2)],
 		[Vector2(x_min, -1.8), Vector2(x_max, z_max)],
@@ -622,23 +842,24 @@ func _build_horror_props() -> void:
 			var w_op := is_tile_open(tx - 1, tz)
 			var e_op := is_tile_open(tx + 1, tz)
 			var open_dirs := int(n_op) + int(s_op) + int(w_op) + int(e_op)
+			var is_sloped := int(_get_stair_endpoints(tx, tz)[0]) != 0
 
 			# Corner stone ribs strictly hugging walls (+/-2.78m) so passages stay >5.0m clear
-			if (tx + tz) % 3 == 0 and (tx % 2 == 1 or tz % 2 == 1):
+			if (not is_sloped) and (tx + tz) % 3 == 0 and (tx % 2 == 1 or tz % 2 == 1):
 				var ox := -2.76 if not w_op else (2.76 if not e_op else 0.0)
 				var oz := -2.76 if not n_op else (2.76 if not s_op else 0.0)
 				if ox != 0.0 and oz != 0.0:
 					pillar_tfs.append(Transform3D(Basis.IDENTITY, wp + Vector3(ox, WALL_H * 0.5, oz)))
 
 			# Hanging iron chains overhead in dim corridors (Y > 2.95m, never touches player)
-			if open_dirs == 2 and rng.randf() < 0.24:
+			if (not is_sloped) and open_dirs == 2 and rng.randf() < 0.24:
 				var cx := rng.randf_range(-1.6, 1.6)
 				var cz := rng.randf_range(-1.6, 1.6)
 				var h_sc := rng.randf_range(0.75, 1.25)
 				chain_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, h_sc, 1.0)), wp + Vector3(cx, WALL_H - 0.58 * h_sc, cz)))
 
 			# Dark damp blood/oil stains along corridors
-			if rng.randf() < 0.14:
+			if (not is_sloped) and rng.randf() < 0.14:
 				var sc := rng.randf_range(0.85, 1.85)
 				puddle_tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, 1.0, sc * rng.randf_range(0.65, 1.25))), wp + Vector3(rng.randf_range(-1.4, 1.4), 0.012, rng.randf_range(-1.4, 1.4))))
 
@@ -728,7 +949,7 @@ func _build_teleports() -> void:
 	for tz in range(3, GRID_N - 3):
 		for tx in range(3, GRID_N - 3):
 			var t := Vector2i(tx, tz)
-			if not is_tile_open(tx, tz) or t == ENTRANCE_TILE or t == _exit_tile:
+			if not is_tile_open(tx, tz) or t == ENTRANCE_TILE or t == _exit_tile or int(_get_stair_endpoints(tx, tz)[0]) != 0:
 				continue
 			var d_ent := (t - ENTRANCE_TILE).length()
 			if d_ent < 4.5 or (t - _exit_tile).length() < 4.5:
@@ -931,10 +1152,11 @@ func _build_clues() -> void:
 		var d := nxt - cur
 		var yaw := atan2(float(-d.x), float(-d.y))
 		var base_pos := tile_to_world(cur.x, cur.y)
+		var f_off := 0.24 if int(_get_stair_endpoints(cur.x, cur.y)[0]) != 0 else 0.05
 
 		# 1. Floor glowing directional chevron pointing physically toward exit next tile!
 		var floor_arrow := Node3D.new()
-		floor_arrow.position = base_pos + Vector3(0.0, 0.05, 0.0)
+		floor_arrow.position = base_pos + Vector3(0.0, f_off, 0.0)
 		floor_arrow.rotation.y = yaw
 		add_child(floor_arrow)
 		var fl_sh := MeshInstance3D.new(); fl_sh.mesh = shaft_m; fl_sh.position = Vector3(0.0, 0.0, 0.25); fl_sh.visibility_range_end = 52.0
@@ -1113,7 +1335,7 @@ func activate_curio(cid: String, p_player: Node3D) -> Dictionary:
 		for m: Dictionary in _monsters:
 			var m_pos := (m["node"] as Node3D).global_position
 			if p_player and m_pos.distance_to(p_player.global_position) < 38.0:
-				m["target_pos"] = Vector3(p_player.global_position.x, FLOOR_Y, p_player.global_position.z)
+				m["target_pos"] = Vector3(p_player.global_position.x, get_floor_y_at(p_player.global_position.x, p_player.global_position.z), p_player.global_position.z)
 				m["chasing"] = true
 		AudioSfx.play_horror_scare()
 		AudioSfx.play_horror_curio(true)
@@ -1420,64 +1642,159 @@ func claim_sanctuary() -> bool:
 	return true
 
 
+func _build_lava_portals() -> void:
+	_lava_portals.clear()
+	var used_tiles: Dictionary = {ENTRANCE_TILE: true, TUNNEL_LINK_TILE: true, _exit_tile: true}
+	for tp: Dictionary in _teleports:
+		used_tiles[world_to_tile(tp["pos"] as Vector3)] = true
+
+	var red_core_mat := StandardMaterial3D.new()
+	red_core_mat.albedo_color = Color(1.0, 0.08, 0.04)
+	red_core_mat.emission_enabled = true
+	red_core_mat.emission = Color(1.0, 0.05, 0.02)
+	red_core_mat.emission_energy_multiplier = 4.6
+	red_core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var red_rim_mat := StandardMaterial3D.new()
+	red_rim_mat.albedo_color = Color(0.95, 0.14, 0.06)
+	red_rim_mat.emission_enabled = true
+	red_rim_mat.emission = Color(1.0, 0.18, 0.04)
+	red_rim_mat.emission_energy_multiplier = 3.8
+
+	var obsidian_mat := StandardMaterial3D.new()
+	obsidian_mat.albedo_color = Color(0.10, 0.04, 0.04)
+	obsidian_mat.roughness = 0.78
+
+	var base_m := CylinderMesh.new(); base_m.top_radius = 1.48; base_m.bottom_radius = 1.65; base_m.height = 0.14; base_m.radial_segments = 16; base_m.material = obsidian_mat
+	var pool_m := CylinderMesh.new(); pool_m.top_radius = 1.18; pool_m.bottom_radius = 1.18; pool_m.height = 0.06; pool_m.radial_segments = 16; pool_m.material = red_core_mat
+	var arch_m := CylinderMesh.new(); arch_m.top_radius = 1.15; arch_m.bottom_radius = 1.15; arch_m.height = 0.08; arch_m.radial_segments = 16; arch_m.material = red_core_mat
+	var seg_m := BoxMesh.new(); seg_m.size = Vector3(0.30, 0.09, 0.09); seg_m.material = red_rim_mat
+
+	# 4 x 5 spatial sectors -> 20 evenly distributed bright-red portals to the Lava realm!
+	const SX_COUNT := 4
+	const SZ_COUNT := 5
+	var x_lo := 3
+	var x_hi := GRID_N - 4
+	var z_lo := 3
+	var z_hi := GRID_N - 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90202
+	var portal_idx := 0
+
+	for sz: int in range(SZ_COUNT):
+		for sx: int in range(SX_COUNT):
+			var tx0 := x_lo + int(floor(float(sx) * float(x_hi - x_lo + 1) / float(SX_COUNT)))
+			var tx1 := x_lo + int(floor(float(sx + 1) * float(x_hi - x_lo + 1) / float(SX_COUNT))) - 1
+			var tz0 := z_lo + int(floor(float(sz) * float(z_hi - z_lo + 1) / float(SZ_COUNT)))
+			var tz1 := z_lo + int(floor(float(sz + 1) * float(z_hi - z_lo + 1) / float(SZ_COUNT))) - 1
+			var sec_center := Vector2(0.5 * float(tx0 + tx1), 0.5 * float(tz0 + tz1))
+
+			var cands: Array[Vector2i] = []
+			for tz: int in range(tz0, tz1 + 1):
+				for tx: int in range(tx0, tx1 + 1):
+					var t := Vector2i(tx, tz)
+					if not is_tile_open(tx, tz) or used_tiles.has(t) or int(_get_stair_endpoints(tx, tz)[0]) != 0:
+						continue
+					if (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 3.5:
+						continue
+					cands.append(t)
+			# Fallback across whole maze if any edge sector is unusually tight
+			if cands.is_empty():
+				for tz: int in range(3, GRID_N - 3, 2):
+					for tx: int in range(3, GRID_N - 3, 2):
+						var t := Vector2i(tx, tz)
+						if is_tile_open(tx, tz) and not used_tiles.has(t) and (t - ENTRANCE_TILE).length() >= 4.5 and (t - _exit_tile).length() >= 3.5:
+							cands.append(t)
+			if cands.is_empty():
+				continue
+
+			cands.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+				return Vector2(a).distance_squared_to(sec_center) < Vector2(b).distance_squared_to(sec_center)
+			)
+			var pick := cands[rng.randi() % mini(3, cands.size())]
+			used_tiles[pick] = true
+			var wp := tile_to_world(pick.x, pick.y)
+
+			var root := Node3D.new()
+			root.name = "LabLavaPortal_%d" % portal_idx
+			root.position = wp
+			add_child(root)
+
+			var bm := MeshInstance3D.new(); bm.mesh = base_m; bm.position = Vector3(0.0, 0.05, 0.0); bm.visibility_range_end = 56.0; root.add_child(bm)
+			var pm := MeshInstance3D.new(); pm.mesh = pool_m; pm.position = Vector3(0.0, 0.12, 0.0); pm.visibility_range_end = 56.0; root.add_child(pm)
+			var am := MeshInstance3D.new(); am.mesh = arch_m; am.position = Vector3(0.0, 1.55, 0.0); am.rotation.x = PI * 0.5; am.visibility_range_end = 56.0; root.add_child(am)
+
+			var ring := Node3D.new()
+			ring.position = Vector3(0.0, 1.55, 0.0)
+			root.add_child(ring)
+			for ri: int in range(8):
+				var ang := float(ri) * (TAU / 8.0)
+				var smi := MeshInstance3D.new(); smi.mesh = seg_m
+				smi.position = Vector3(cos(ang) * 1.24, sin(ang) * 1.24, 0.0)
+				smi.rotation.z = ang + PI * 0.5
+				smi.visibility_range_end = 56.0
+				ring.add_child(smi)
+			_vortex_rings.append(ring)
+
+			var trig := StaticBody3D.new()
+			trig.collision_layer = 2; trig.collision_mask = 0
+			trig.position = Vector3(0.0, 1.4, 0.0)
+			var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = 1.3; cs.shape = sp
+			trig.add_child(cs)
+			trig.set_meta("interact_id", "lab_lava_portal_%d" % portal_idx)
+			trig.set_meta("interact_title", ConfigManager.t("prop_lab_lava_portal"))
+			root.add_child(trig)
+
+			_lava_portals.append({"pos": wp, "tile": pick, "ring": ring})
+			portal_idx += 1
+
+
 func _build_entrance_teleport_door() -> void:
-	# Ornate Arched Teleport Door immediately past the entrance stairs at SW corner (12.05, -14.0, -28.65), angled toward arriving player
+	# One-way Directional Portal Doorway across stairwell bottom (14.5, -14.0, -27.05):
+	# Walking IN from stairs (+Z -> -Z) warps immediately to a random deep room;
+	# Walking OUT from maze (-Z -> +Z) exits cleanly up the stairs!
 	var frame_mat := StandardMaterial3D.new(); frame_mat.albedo_color = Color(0.14, 0.12, 0.16); frame_mat.roughness = 0.72; frame_mat.metallic = 0.35
 	var bronze_mat := StandardMaterial3D.new(); bronze_mat.albedo_color = Color(0.72, 0.54, 0.24); bronze_mat.metallic = 0.85; bronze_mat.roughness = 0.32
 	var portal_mat := StandardMaterial3D.new()
-	portal_mat.albedo_color = Color(0.42, 0.14, 0.92)
+	portal_mat.albedo_color = Color(0.46, 0.14, 0.96, 0.36)
+	portal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	portal_mat.emission_enabled = true; portal_mat.emission = Color(0.58, 0.22, 1.0); portal_mat.emission_energy_multiplier = 3.2
+	portal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rune_mat := StandardMaterial3D.new()
 	rune_mat.albedo_color = Color(0.24, 0.96, 0.90)
 	rune_mat.emission_enabled = true; rune_mat.emission = Color(0.24, 0.96, 0.90); rune_mat.emission_energy_multiplier = 3.8
 
 	var door_root := Node3D.new()
 	door_root.name = "LabEntranceTeleportDoor"
-	if not is_tile_open(ENTRANCE_TILE.x - 1, ENTRANCE_TILE.y):
-		door_root.position = Vector3(ORIGIN_X + float(ENTRANCE_TILE.x) * TILE + 0.14, FLOOR_Y, -29.8)
-		door_root.rotation.y = PI * 0.5
-	elif not is_tile_open(ENTRANCE_TILE.x + 1, ENTRANCE_TILE.y):
-		door_root.position = Vector3(ORIGIN_X + float(ENTRANCE_TILE.x + 1) * TILE - 0.14, FLOOR_Y, -29.8)
-		door_root.rotation.y = -PI * 0.5
-	else:
-		door_root.position = Vector3(12.25, FLOOR_Y, -28.75)
-		door_root.rotation.y = -PI * 0.25
+	door_root.position = Vector3(14.5, FLOOR_Y, -27.05)
 	_entrance_door_pos = door_root.position
 	add_child(door_root)
 
-	var step := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(2.25, 0.14, 0.78)
-	step.mesh = sm; step.material_override = frame_mat; step.position = Vector3(0.0, 0.07, 0.05)
+	var step := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(4.2, 0.08, 0.75)
+	step.mesh = sm; step.material_override = frame_mat; step.position = Vector3(0.0, 0.03, 0.0)
 	door_root.add_child(step)
 
-	for sx: float in [-0.95, 0.95]:
-		var jamb := MeshInstance3D.new(); var jm := BoxMesh.new(); jm.size = Vector3(0.24, 2.95, 0.34)
-		jamb.mesh = jm; jamb.material_override = frame_mat; jamb.position = Vector3(sx, 1.52, 0.0)
+	for sx: float in [-1.88, 1.88]:
+		var jamb := MeshInstance3D.new(); var jm := BoxMesh.new(); jm.size = Vector3(0.34, 3.25, 0.42)
+		jamb.mesh = jm; jamb.material_override = frame_mat; jamb.position = Vector3(sx, 1.62, 0.0)
 		door_root.add_child(jamb)
 
-	var lintel := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(2.26, 0.32, 0.40)
-	lintel.mesh = lm; lintel.material_override = bronze_mat; lintel.position = Vector3(0.0, 3.05, 0.0)
+	var lintel := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(4.25, 0.36, 0.46)
+	lintel.mesh = lm; lintel.material_override = bronze_mat; lintel.position = Vector3(0.0, 3.32, 0.0)
 	door_root.add_child(lintel)
 
-	var backing := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.76, 2.82, 0.16)
-	backing.mesh = bm; backing.material_override = frame_mat; backing.position = Vector3(0.0, 1.50, -0.04)
-	door_root.add_child(backing)
-
-	var leaf := MeshInstance3D.new(); var pm := BoxMesh.new(); pm.size = Vector3(1.62, 2.70, 0.08)
-	leaf.mesh = pm; leaf.material_override = portal_mat; leaf.position = Vector3(0.0, 1.48, 0.05)
-	door_root.add_child(leaf)
-
-	var knob := MeshInstance3D.new(); var km := SphereMesh.new(); km.radius = 0.09; km.height = 0.18
-	knob.mesh = km; knob.material_override = bronze_mat; knob.position = Vector3(0.60, 1.28, 0.14)
-	door_root.add_child(knob)
+	var veil := MeshInstance3D.new(); var pm := BoxMesh.new(); pm.size = Vector3(3.46, 3.12, 0.05)
+	veil.mesh = pm; veil.material_override = portal_mat; veil.position = Vector3(0.0, 1.56, 0.0)
+	door_root.add_child(veil)
 
 	var door_ring := Node3D.new()
-	door_ring.position = Vector3(0.0, 1.58, 0.12)
+	door_ring.position = Vector3(0.0, 1.65, 0.06)
 	door_root.add_child(door_ring)
-	var rseg_m := BoxMesh.new(); rseg_m.size = Vector3(0.24, 0.07, 0.05); rseg_m.material = rune_mat
-	for ri in range(6):
-		var ang := float(ri) * (TAU / 6.0)
+	var rseg_m := BoxMesh.new(); rseg_m.size = Vector3(0.28, 0.08, 0.06); rseg_m.material = rune_mat
+	for ri in range(8):
+		var ang := float(ri) * (TAU / 8.0)
 		var rmi := MeshInstance3D.new(); rmi.mesh = rseg_m
-		rmi.position = Vector3(cos(ang) * 0.56, sin(ang) * 0.56, 0.0)
+		rmi.position = Vector3(cos(ang) * 0.92, sin(ang) * 0.92, 0.0)
 		rmi.rotation.z = ang + PI * 0.5
 		door_ring.add_child(rmi)
 	_vortex_rings.append(door_ring)
@@ -1485,21 +1802,49 @@ func _build_entrance_teleport_door() -> void:
 	var lbl := Label3D.new()
 	lbl.font = ConfigManager.get_ui_font()
 	lbl.text = ConfigManager.t("lab_door_sign")
-	lbl.position = Vector3(0.0, 3.38, 0.22)
+	lbl.position = Vector3(0.0, 3.66, 0.25)
 	lbl.pixel_size = 0.0042
 	lbl.font_size = 30
 	lbl.modulate = Color(0.74, 0.56, 1.0)
 	lbl.outline_size = 3
 	door_root.add_child(lbl)
 
+	var lbl_in := Label3D.new()
+	lbl_in.font = ConfigManager.get_ui_font()
+	lbl_in.text = ConfigManager.t("lab_entrance_sign")
+	lbl_in.position = Vector3(0.0, 3.66, -0.25)
+	lbl_in.rotation.y = PI
+	lbl_in.pixel_size = 0.0042
+	lbl_in.font_size = 28
+	lbl_in.modulate = Color(0.32, 0.98, 0.62)
+	lbl_in.outline_size = 3
+	door_root.add_child(lbl_in)
+
 	var d_body := StaticBody3D.new()
 	d_body.collision_layer = 2; d_body.collision_mask = 0
-	d_body.position = Vector3(0.0, 1.5, 0.06)
-	var d_cs := CollisionShape3D.new(); var d_box := BoxShape3D.new(); d_box.size = Vector3(1.9, 2.9, 0.45); d_cs.shape = d_box
+	d_body.position = Vector3(1.55, 1.5, 0.25)
+	var d_cs := CollisionShape3D.new(); var d_box := BoxShape3D.new(); d_box.size = Vector3(0.9, 2.8, 0.6); d_cs.shape = d_box
 	d_body.add_child(d_cs)
 	d_body.set_meta("interact_id", "lab_random_door")
 	d_body.set_meta("interact_title", ConfigManager.t("prop_lab_random_door"))
 	door_root.add_child(d_body)
+
+
+func teleport_player_outside_doors(p_player: Node3D) -> Vector3:
+	if p_player == null:
+		return Vector3.ZERO
+	var dest := get_outside_door_pos()
+	p_player.global_position = dest
+	if "velocity" in p_player:
+		p_player.set("velocity", Vector3.ZERO)
+	_tp_cooldown = 1.6
+	_caught_cooldown = maxf(_caught_cooldown, 2.5)
+	_door_tracking = false
+	if p_player.has_method("set_view_angles"):
+		p_player.call("set_view_angles", PI, -0.05) # Face +Z straight up stairs!
+	if p_player.has_method("reset_physics_interpolation"):
+		p_player.call("reset_physics_interpolation")
+	return dest
 
 
 func teleport_player_to_entrance_doors(p_player: Node3D) -> Vector3:
@@ -1510,6 +1855,7 @@ func teleport_player_to_entrance_doors(p_player: Node3D) -> Vector3:
 	if "velocity" in p_player:
 		p_player.set("velocity", Vector3.ZERO)
 	_caught_cooldown = maxf(_caught_cooldown, 2.5)
+	_door_tracking = false
 	var to_door := Vector2(_entrance_door_pos.x - dest.x, _entrance_door_pos.z - dest.z)
 	if to_door.length_squared() > 0.01 and p_player.has_method("set_view_angles"):
 		p_player.call("set_view_angles", atan2(-to_door.x, -to_door.y), -0.04)
@@ -1527,7 +1873,7 @@ func teleport_player_random(p_player: Node3D) -> Vector3:
 			var t := Vector2i(tx, tz)
 			if not is_tile_open(tx, tz) or t == ENTRANCE_TILE or t == _exit_tile:
 				continue
-			if (t - ENTRANCE_TILE).length() < 12.0 or (t - _exit_tile).length() < 4.0 or (t - p_tile).length() < 3.0:
+			if (t - ENTRANCE_TILE).length() < 14.0 or (t - _exit_tile).length() < 12.0 or (t - p_tile).length() < 4.0:
 				continue
 			var wp := tile_to_world(tx, tz)
 			var far_from_monsters := true
@@ -1538,12 +1884,19 @@ func teleport_player_random(p_player: Node3D) -> Vector3:
 			fallback_cells.append(t)
 			if far_from_monsters:
 				safe_cells.append(t)
+	if fallback_cells.is_empty():
+		for tz in range(3, GRID_N - 3, 2):
+			for tx in range(3, GRID_N - 3, 2):
+				var t := Vector2i(tx, tz)
+				if is_tile_open(tx, tz) and (t - ENTRANCE_TILE).length() >= 8.0 and (t - _exit_tile).length() >= 5.0:
+					fallback_cells.append(t)
 	var pool := safe_cells if not safe_cells.is_empty() else fallback_cells
 	if pool.is_empty():
 		return get_entrance_pos()
 	var pick := pool[randi() % pool.size()]
 	var dest := tile_to_world(pick.x, pick.y) + Vector3(0.0, 0.08, 0.0)
 	_tp_cooldown = 1.6
+	_door_tracking = false
 	p_player.global_position = dest
 	p_player.velocity = Vector3.ZERO
 	for dir_v: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
@@ -1781,6 +2134,7 @@ func apply_save_state(st: Dictionary) -> void:
 	_blackout_t = float(st.get("blackout_t", 0.0))
 	_tp_cooldown = float(st.get("tp_cooldown", 0.0))
 	_caught_cooldown = float(st.get("caught_cooldown", 0.0))
+	_door_tracking = false
 	_chase_intensity = 0.0
 
 	var mon_saved: Array = st.get("monsters", []) as Array
@@ -1847,12 +2201,32 @@ func _process(delta: float) -> void:
 	if _player == null:
 		return
 	var p_pos := _player.global_position
-	var in_labyrinth := p_pos.y < -2.0
+	var in_labyrinth := p_pos.y < -2.0 and p_pos.y >= -36.0
 	if not in_labyrinth:
+		_door_tracking = false
 		for l: OmniLight3D in _light_pool:
 			l.light_energy = 0.0
 		_chase_intensity = 0.0
 		return
+
+	# Directional Entrance Door at stairwell mouth (Z = -27.05):
+	# Walking IN from stairs (+Z -> -Z) warps immediately to a random deep maze room;
+	# Walking OUT from maze (-Z -> +Z) or spawning/teleporting exits freely up the stairs!
+	if absf(p_pos.x - 14.5) < 2.6 and p_pos.z > -32.0 and p_pos.z < -21.5 and absf(p_pos.y - FLOOR_Y) < 2.2:
+		if not _door_tracking:
+			_door_prev_z = p_pos.z
+			_door_tracking = true
+		else:
+			var dz := p_pos.z - _door_prev_z
+			var vel_z := (_player.velocity.z as float) if ("velocity" in _player) else 0.0
+			if _tp_cooldown <= 0.0 and _door_prev_z > -27.05 and p_pos.z <= -27.05 and dz < -0.001 and dz > -1.2 and vel_z < -0.25:
+				_door_tracking = false
+				teleport_player_random(_player)
+				random_door_entered.emit()
+				return
+			_door_prev_z = p_pos.z
+	else:
+		_door_tracking = false
 
 	for sp: Node3D in _vortex_rings:
 		if is_instance_valid(sp):
@@ -1933,14 +2307,21 @@ func _process(delta: float) -> void:
 			AudioSfx.play_horror_clue()
 			clue_discovered.emit(_clues_found)
 
-	# One-way teleports (corridor arches & jumpable floor traps!)
+	# One-way teleports (corridor arches & jumpable floor traps!) + 20 crimson Lava Portals
+	var fy_player := get_floor_y_at(p_pos.x, p_pos.z)
 	if _tp_cooldown <= 0.0:
+		for lp: Dictionary in _lava_portals:
+			var lpos: Vector3 = lp["pos"]
+			if absf(p_pos.x - lpos.x) < 1.35 and absf(p_pos.z - lpos.z) < 1.35 and absf(p_pos.y - lpos.y) < 1.85:
+				_tp_cooldown = 1.6
+				lava_portal_entered.emit()
+				return
 		for tp: Dictionary in _teleports:
 			var tp_pos: Vector3 = tp["pos"]
-			if absf(p_pos.x - tp_pos.x) < float(tp["half_x"]) and absf(p_pos.z - tp_pos.z) < float(tp["half_z"]):
+			if absf(p_pos.x - tp_pos.x) < float(tp["half_x"]) and absf(p_pos.z - tp_pos.z) < float(tp["half_z"]) and absf(p_pos.y - tp_pos.y) < 2.4:
 				var is_floor := str(tp["type"]) == "floor"
 				# Floor rifts can cleanly be jumped over (apex ~0.95m above floor)!
-				if (not is_floor) or (p_pos.y < FLOOR_Y + 0.48):
+				if (not is_floor) or (p_pos.y < fy_player + 0.48):
 					_tp_cooldown = 1.6
 					_player.global_position = tp["dest"] as Vector3
 					_player.velocity = Vector3.ZERO
@@ -2036,7 +2417,7 @@ func _process(delta: float) -> void:
 		var tgt_pos: Vector3 = m["target_pos"]
 		if sees_player:
 			if cur_tile == p_tile:
-				tgt_pos = Vector3(p_pos.x, FLOOR_Y, p_pos.z)
+				tgt_pos = Vector3(p_pos.x, get_floor_y_at(p_pos.x, p_pos.z), p_pos.z)
 			else:
 				var step_dir := Vector2i(signi(p_tile.x - cur_tile.x), 0)
 				if step_dir == Vector2i.ZERO or not is_tile_open(cur_tile.x + step_dir.x, cur_tile.y):
@@ -2044,7 +2425,7 @@ func _process(delta: float) -> void:
 				if is_tile_open(cur_tile.x + step_dir.x, cur_tile.y + step_dir.y):
 					tgt_pos = tile_to_world(cur_tile.x + step_dir.x, cur_tile.y + step_dir.y)
 				elif dist < 6.0:
-					tgt_pos = Vector3(p_pos.x, FLOOR_Y, p_pos.z)
+					tgt_pos = Vector3(p_pos.x, get_floor_y_at(p_pos.x, p_pos.z), p_pos.z)
 			m["target_pos"] = tgt_pos
 		elif m_pos.distance_to(tgt_pos) < 0.55:
 			var prev_t: Vector2i = m["tile"]
@@ -2057,12 +2438,12 @@ func _process(delta: float) -> void:
 		if move_v.length_squared() > 0.01:
 			var dir_n := move_v.normalized()
 			node.global_position += dir_n * spd * delta
-			node.global_position.y = FLOOR_Y + absf(sin(t_now * spd * 1.4 + float(m["phase"]))) * 0.08
+			node.global_position.y = get_floor_y_at(node.global_position.x, node.global_position.z) + absf(sin(t_now * spd * 1.4 + float(m["phase"]))) * 0.08
 			var desired_yaw := atan2(-dir_n.x, -dir_n.z)
 			node.rotation.y = lerp_angle(node.rotation.y, desired_yaw, clampf(delta * 6.5, 0.0, 1.0))
 			node.rotation.z = sin(t_now * spd * 1.4 + float(m["phase"])) * 0.08
 
-		var can_jump_past := bool(m["crawler"]) and p_pos.y > FLOOR_Y + 0.55
+		var can_jump_past := bool(m["crawler"]) and p_pos.y > get_floor_y_at(p_pos.x, p_pos.z) + 0.55
 		if dist < 0.90 and float(m["stagger_t"]) <= 0.0 and not can_jump_past and _caught_cooldown <= 0.0 and p_pos.distance_to(get_entrance_pos()) > 7.0:
 			_caught_cooldown = 2.0
 			_player.global_position = get_entrance_pos()
