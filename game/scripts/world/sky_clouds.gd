@@ -1532,10 +1532,17 @@ func _build_ground_return_kiosk(ferris_pos: Vector3) -> void:
 	_reg_lang_prop(lbl, "balloon_kiosk_sign", true)
 	k_root.add_child(lbl)
 
+	var post_col := StaticBody3D.new()
+	post_col.collision_layer = 1; post_col.collision_mask = 0
+	post_col.position = Vector3(0.0, 0.95, 0.0)
+	var pc_cs := CollisionShape3D.new(); var pc_cyl := CylinderShape3D.new(); pc_cyl.radius = 0.28; pc_cyl.height = 1.9; pc_cs.shape = pc_cyl
+	post_col.add_child(pc_cs)
+	k_root.add_child(post_col)
+
 	var kb := StaticBody3D.new()
 	kb.collision_layer = 2; kb.collision_mask = 0
-	kb.position = Vector3(0.0, 1.3, 0.0)
-	var k_cs := CollisionShape3D.new(); var k_box := BoxShape3D.new(); k_box.size = Vector3(1.1, 2.3, 1.1); k_cs.shape = k_box
+	kb.position = Vector3(0.0, 1.25, 0.0)
+	var k_cs := CollisionShape3D.new(); var k_box := BoxShape3D.new(); k_box.size = Vector3(1.5, 2.5, 1.5); k_cs.shape = k_box
 	kb.add_child(k_cs)
 	kb.set_meta("interact_id", "balloon_kiosk")
 	kb.set_meta("interact_title", ConfigManager.t("prop_balloon_kiosk"))
@@ -2019,13 +2026,28 @@ func activate_sky_prop(prop_id: String, p_player: Node3D) -> Dictionary:
 			beacon_activated.emit(f_idx, "firework", fw_bonus)
 			return {"kind": "firework", "idx": f_idx, "bonus": fw_bonus}
 	elif prop_id == "balloon_kiosk":
-		if has_active_checkpoint() and is_instance_valid(p_player):
-			var dest := get_active_checkpoint_pos() + Vector3(0.0, 0.45, 0.0)
-			p_player.global_position = dest
-			if "velocity" in p_player:
-				p_player.set("velocity", Vector3.ZERO)
-			AudioSfx.play_pipe_warp()
-			return {"kind": "kiosk_warp", "alt": int(round(dest.y))}
+		if is_instance_valid(p_player):
+			var target_bi := -1
+			if has_active_checkpoint():
+				target_bi = _active_checkpoint_idx
+			elif not beacons.is_empty():
+				target_bi = int(beacons[0]["balloon_idx"])
+			elif not clouds.is_empty():
+				target_bi = 0
+			if target_bi >= 0 and target_bi < clouds.size():
+				var dest := (clouds[target_bi]["pos"] as Vector3) + Vector3(0.0, 0.32, 0.0)
+				p_player.global_position = dest
+				if "velocity" in p_player:
+					p_player.set("velocity", Vector3.ZERO)
+				if "_standing_cloud_idx" in p_player:
+					p_player.set("_standing_cloud_idx", -1)
+				if "_sky_airborne" in p_player:
+					p_player.set("_sky_airborne", true)
+				if p_player.has_method("reset_physics_interpolation"):
+					p_player.reset_physics_interpolation()
+				_emit_burst_at(dest, false)
+				AudioSfx.play_pipe_warp()
+				return {"kind": "kiosk_warp", "alt": int(round(dest.y))}
 		AudioSfx.play_switch()
 		return {"kind": "kiosk_locked"}
 	return {}

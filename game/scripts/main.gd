@@ -1437,6 +1437,7 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 							_world.set_world_focus(_player, true)
 							if _world.weather:
 								_world.weather.sync_visuals_now(false)
+						_flash_horror_overlay(Color(0.24, 0.90, 1.0, 0.36))
 						_show_toast(ConfigManager.t("toast_balloon_kiosk_warp") % int(sres.get("alt", 0)))
 					"kiosk_locked":
 						_show_toast(ConfigManager.t("toast_balloon_kiosk_locked"))

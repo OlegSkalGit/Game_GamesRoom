@@ -1520,6 +1520,30 @@ func _run_checks() -> void:
 	player._input(func_make_key(KEY_E, true))
 	if not _check(rig.get_right_hand_reach() > 0.8, "Pressing E failed to trigger hand reach-out animation"): return
 
+	# Verify Ground Ferris-Hill КУЛЯ-МАЯК Kiosk raycast detection & physical [E] warp even BEFORE unlocking any checkpoint
+	sc_node.reset_state()
+	var kiosk_n := sc_node.get_node_or_null("BalloonReturnKiosk") as Node3D
+	if not _check(kiosk_n != null, "BalloonReturnKiosk node missing near Ferris Wheel"): return
+	var kp := kiosk_n.global_position
+	var k_stand_z := kp.z + 2.1
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(kp.x, world.sample_height(kp.x, k_stand_z) + 0.08, k_stand_z)
+	player._yaw = 0.0
+	player._pitch = -0.12
+	player._camera.rotation = Vector3(player._pitch, player._yaw, 0.0)
+	player.reset_physics_interpolation()
+	player._camera.reset_physics_interpolation()
+	for _kf in range(4):
+		await get_tree().physics_frame
+	player._ray.force_raycast_update()
+	player._update_painting_target()
+	if not _check(player._targeted_prop_id == "balloon_kiosk", "Ground Beacon Kiosk near Ferris Wheel failed raycast targeting (got '%s')" % player._targeted_prop_id): return
+	player._input(func_make_key(KEY_E, true))
+	if not _check(player.global_position.y >= 95.0, "Pressing [E] on ground Куля-Маяк kiosk must warp player up to Beacon #0 (~108m) even without prior checkpoint (y=%.1f)" % player.global_position.y): return
+	for _klf in range(22):
+		await get_tree().physics_frame
+	if not _check(player.is_on_floor() and player.global_position.y >= 95.0, "Player failed to land stably on Beacon #0 after kiosk warp (on_floor=%s y=%.1f)" % [str(player.is_on_floor()), player.global_position.y]): return
+
 	sc_node.reset_state()
 	main._quests.apply_save_state({})
 	var chips_before_c0: int = main._quests.chips

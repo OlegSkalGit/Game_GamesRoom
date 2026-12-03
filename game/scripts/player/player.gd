@@ -46,6 +46,8 @@ var _is_gliding: bool = false
 var _glide_sfx_cd: float = 0.0
 var _land_dip: float = 0.0
 var _pre_move_vy: float = 0.0
+var _prev_phys_pos: Vector3 = Vector3.ZERO
+var _has_prev_phys_pos: bool = false
 
 var _camera: Camera3D
 var _ray: RayCast3D
@@ -313,9 +315,12 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		global_position.x = clampf(global_position.x, -236.0, 236.0)
 		global_position.z = clampf(global_position.z, -236.0, 236.0)
+		_prev_phys_pos = global_position
+		_has_prev_phys_pos = true
 		return
 
-	var on_floor := is_on_floor()
+	var teleported := _has_prev_phys_pos and global_position.distance_squared_to(_prev_phys_pos) > 9.0
+	var on_floor := is_on_floor() and not teleported
 	var cloud_idx := -1
 	var cloud_jump_h_mult := 1.0
 	if on_floor:
@@ -487,6 +492,8 @@ func _physics_process(delta: float) -> void:
 		_body_rig.update_pose(delta, _yaw, _pitch, velocity, on_floor, horiz_speed, is_sprinting, _is_gliding, EYE_HEIGHT, sp, [get_rid()], controls_enabled)
 
 	_update_painting_target()
+	_prev_phys_pos = global_position
+	_has_prev_phys_pos = true
 
 
 func _is_painting_unobstructed(pn: Node3D) -> bool:
