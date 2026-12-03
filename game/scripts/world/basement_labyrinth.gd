@@ -832,19 +832,42 @@ static func _shuffle_with_rng(arr: Array, rng: RandomNumberGenerator) -> void:
 func _add_prop_mm(mm_name: String, mesh: Mesh, tfs: Array[Transform3D], vis_end: float = 54.0) -> void:
 	if tfs.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = tfs.size()
-	for i in range(tfs.size()):
-		mm.set_instance_transform(i, tfs[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = mm_name
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	mmi.visibility_range_end = vis_end
-	add_child(mmi)
+	# Chunk spatially into 8x8 sectors centered at each cell's midpoint so visibility_range_end never culls distant rooms by maze origin!
+	const GRID_CHUNKS := 8
+	var span := float(GRID_N) * TILE
+	var step := span / float(GRID_CHUNKS)
+	var cells: Dictionary = {}
+	for tf: Transform3D in tfs:
+		var gx := clampi(int((tf.origin.x - ORIGIN_X) / step), 0, GRID_CHUNKS - 1)
+		var gz := clampi(int((tf.origin.z - ORIGIN_Z) / step), 0, GRID_CHUNKS - 1)
+		var k := Vector2i(gx, gz)
+		if not cells.has(k):
+			cells[k] = [] as Array[Transform3D]
+		(cells[k] as Array[Transform3D]).append(tf)
+
+	var eff_vis := maxf(vis_end, 72.0) if vis_end > 0.0 else 0.0
+	for k: Vector2i in cells.keys():
+		var c_tfs: Array[Transform3D] = cells[k]
+		var centroid := Vector3.ZERO
+		for tf: Transform3D in c_tfs:
+			centroid += tf.origin
+		centroid /= float(c_tfs.size())
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = c_tfs.size()
+		for i: int in range(c_tfs.size()):
+			var loc_tf := c_tfs[i]
+			loc_tf.origin -= centroid
+			mm.set_instance_transform(i, loc_tf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "%s_%d_%d" % [mm_name, k.x, k.y]
+		mmi.position = centroid
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mmi.visibility_range_end = eff_vis
+		add_child(mmi)
 
 
 func _build_horror_props() -> void:
@@ -886,7 +909,7 @@ func _build_horror_props() -> void:
 			# Dark damp blood/oil stains along corridors
 			if (not is_sloped) and rng.randf() < 0.14:
 				var sc := rng.randf_range(0.85, 1.85)
-				puddle_tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, 1.0, sc * rng.randf_range(0.65, 1.25))), wp + Vector3(rng.randf_range(-1.4, 1.4), 0.012, rng.randf_range(-1.4, 1.4))))
+				puddle_tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, 1.0, sc * rng.randf_range(0.65, 1.25))), wp + Vector3(rng.randf_range(-1.4, 1.4), 0.024, rng.randf_range(-1.4, 1.4))))
 
 			# Dead-end creepy skulls & silent shadow totems (scary silhouettes in blind alcoves!)
 			if open_dirs == 1 and Vector2i(tx, tz).distance_to(ENTRANCE_TILE) > 3.5:
@@ -929,9 +952,9 @@ func _build_horror_props() -> void:
 	_add_prop_mm("LabChainsMM", ch_m, chain_tfs, 48.0)
 
 	var pud_mat := StandardMaterial3D.new()
-	pud_mat.albedo_color = Color(0.16, 0.02, 0.03, 0.88); pud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pud_mat.roughness = 0.12; pud_mat.metallic = 0.15
-	var pud_m := CylinderMesh.new(); pud_m.top_radius = 0.75; pud_m.bottom_radius = 0.75; pud_m.height = 0.02; pud_m.radial_segments = 10; pud_m.material = pud_mat
-	_add_prop_mm("LabPuddlesMM", pud_m, puddle_tfs, 44.0)
+	pud_mat.albedo_color = Color(0.16, 0.02, 0.03, 0.90); pud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pud_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; pud_mat.render_priority = 1; pud_mat.roughness = 0.12; pud_mat.metallic = 0.15
+	var pud_m := CylinderMesh.new(); pud_m.top_radius = 0.75; pud_m.bottom_radius = 0.75; pud_m.height = 0.024; pud_m.radial_segments = 10; pud_m.material = pud_mat
+	_add_prop_mm("LabPuddlesMM", pud_m, puddle_tfs, 74.0)
 
 	var bone_mat := StandardMaterial3D.new()
 	bone_mat.albedo_color = Color(0.76, 0.71, 0.62); bone_mat.roughness = 0.74
@@ -1807,7 +1830,6 @@ func _build_ambient_drips_and_phantom() -> void:
 	_drip_mm = MultiMeshInstance3D.new()
 	_drip_mm.name = "LabWaterDripsMM"
 	_drip_mm.multimesh = mm
-	_drip_mm.visibility_range_end = 42.0
 	_drip_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_drip_mm)
 
@@ -2044,8 +2066,9 @@ func _init_wall_marks() -> void:
 		mat.albedo_color = c
 		mat.albedo_texture = splat_tex
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		mat.alpha_scissor_threshold = 0.24
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mat.alpha_scissor_threshold = 0.08
+		mat.render_priority = 2
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_wall_mark_mats.append(mat)
 
@@ -2060,7 +2083,7 @@ func _apply_wall_mark_slot(slot: int, tf: Transform3D, col_idx: int) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		mi.ignore_occlusion_culling = true
-		mi.visibility_range_end = 68.0
+		mi.visibility_range_end = 76.0
 		mi.visible = false
 		add_child(mi)
 		_wall_mark_nodes.append(mi)
@@ -2104,7 +2127,7 @@ func place_wall_mark_from_camera(cam: Camera3D) -> bool:
 	var sc := randf_range(0.86, 1.18)
 	var roll := randf_range(-0.45, 0.45) if absf(n.y) < 0.8 else randf() * TAU
 	var b := Basis(right, up, n).rotated(n, roll).scaled(Vector3(sc, sc, 1.0))
-	var offset_pos := pos + n * (0.048 + 0.0005 * float(slot % 32))
+	var offset_pos := pos + n * (0.068 + 0.0005 * float(slot % 32))
 
 	_apply_wall_mark_slot(slot, Transform3D(b, offset_pos), slot % maxi(_wall_mark_mats.size(), 1))
 	_wall_marks_total += 1

@@ -851,9 +851,9 @@ func _run_checks() -> void:
 
 	main._menu.set_game_started(true)
 	main._menu.open_menu()
-	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_saves_menu != null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
+	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
 	main._menu._btn_save.pressed.emit()
-	if not _check(ConfigManager.has_save() and main._menu._btn_load != null, "Menu Save Game (F5) button failed to save or reveal Load button"): return
+	if not _check(ConfigManager.has_save() and main._menu._btn_load != null, "Menu Save Game (F5) button failed to save or reveal single Load button"): return
 	for sv_tmp: Dictionary in ConfigManager.list_saves():
 		ConfigManager.delete_save(str(sv_tmp["id"]))
 	main._menu._open_subtab("game")
@@ -976,8 +976,8 @@ func _run_checks() -> void:
 	if not _check(main._quests.chips == 222 and main._player.global_position.x > 30.0, "F9 Quick Load must load the latest save slot (got chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
 
 	main._menu.open_menu()
-	main._menu._open_subtab("saves")
-	if not _check(main._menu._active_tab == "saves" and main._menu._sub_vbox.get_child_count() >= 3, "Saves submenu failed to list saved game cards"): return
+	main._menu._btn_load.pressed.emit()
+	if not _check(main._menu._active_tab == "saves" and main._menu._sub_vbox.get_child_count() >= 3, "Single Load button failed to open Saves submenu with saved cards"): return
 	main._menu.load_slot_requested.emit(save_older_id)
 	if not _check(main._quests.chips == 111 and main._player.global_position.x < -10.0, "Loading specific older slot from Saves Submenu failed (chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
 
@@ -1308,6 +1308,11 @@ func _run_checks() -> void:
 	# Verify multi-floor labyrinth (stairs/descents down & up), eerie drips & phantom dread, directional entrance door, 20 crimson Lava portals, Lava obstacles & strict zone render culling!
 	var elev_b: Vector2 = world.labyrinth.get_elevation_bounds()
 	if not _check(elev_b.x <= -6.8 and elev_b.y >= 2.5, "Labyrinth must contain multi-floor stairs down (-6.8m+) & up (+2.5m+) (bounds=%s)" % str(elev_b)): return
+	var puddle_chunks := 0
+	for ch_lab: Node in world.labyrinth.get_children():
+		if ch_lab is MultiMeshInstance3D and ch_lab.name.begins_with("LabPuddlesMM_"):
+			puddle_chunks += 1
+	if not _check(puddle_chunks >= 8, "LabPuddlesMM must be spatially chunked so floor stains stay visible across whole dungeon (chunks=%d)" % puddle_chunks): return
 	if not _check(world.labyrinth.get_node_or_null("LabWaterDripsMM") != null and world.labyrinth.get_node_or_null("LabPhantomEyes") != null, "Labyrinth ambient water drips and phantom dread eyes missing"): return
 	AudioSfx.play_horror_drip(-0.6, 0.9)
 	AudioSfx.play_horror_dread(0.5, 2)

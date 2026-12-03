@@ -24,7 +24,6 @@ var _btn_play: Button
 var _btn_resume: Button
 var _btn_save: Button
 var _btn_load: Button
-var _btn_saves_menu: Button
 var _btn_settings: Button
 var _btn_tab_display: Button
 var _btn_tab_graphics: Button
@@ -388,7 +387,7 @@ func _toggle_settings_panel() -> void:
 
 
 func _clear_tab_widget_refs() -> void:
-	_btn_play = null; _btn_resume = null; _btn_save = null; _btn_load = null; _btn_saves_menu = null
+	_btn_play = null; _btn_resume = null; _btn_save = null; _btn_load = null
 	_opt_res = null; _opt_win_mode = null; _opt_vsync = null; _opt_fps = null; _opt_lang = null; _chk_show_fps = null
 	_sld_scale = null; _sld_aa = null; _sld_shadows = null; _sld_dist = null; _sld_lod_detail = null
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
@@ -457,22 +456,13 @@ func _build_game_panel() -> void:
 
 		if has_save:
 			_btn_load = Button.new()
-			_btn_load.text = ConfigManager.t("menu_load_f9")
+			_btn_load.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
 			_style_button(_btn_load, false, false)
 			_btn_load.pressed.connect(func():
 				AudioSfx.play_ui_click()
-				load_game_requested.emit()
+				_open_subtab("saves")
 			)
 			_sub_vbox.add_child(_btn_load)
-
-		_btn_saves_menu = Button.new()
-		_btn_saves_menu.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
-		_style_button(_btn_saves_menu, false, false)
-		_btn_saves_menu.pressed.connect(func():
-			AudioSfx.play_ui_click()
-			_open_subtab("saves")
-		)
-		_sub_vbox.add_child(_btn_saves_menu)
 
 		_sub_vbox.add_child(HSeparator.new())
 
@@ -486,25 +476,15 @@ func _build_game_panel() -> void:
 	)
 	_sub_vbox.add_child(_btn_play)
 
-	if not is_game_started:
-		if has_save:
-			_btn_load = Button.new()
-			_btn_load.text = ConfigManager.t("menu_load_f9")
-			_style_button(_btn_load, true, false)
-			_btn_load.pressed.connect(func():
-				AudioSfx.play_ui_click()
-				load_game_requested.emit()
-			)
-			_sub_vbox.add_child(_btn_load)
-
-		_btn_saves_menu = Button.new()
-		_btn_saves_menu.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
-		_style_button(_btn_saves_menu, false, false)
-		_btn_saves_menu.pressed.connect(func():
+	if not is_game_started and has_save:
+		_btn_load = Button.new()
+		_btn_load.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
+		_style_button(_btn_load, true, false)
+		_btn_load.pressed.connect(func():
 			AudioSfx.play_ui_click()
 			_open_subtab("saves")
 		)
-		_sub_vbox.add_child(_btn_saves_menu)
+		_sub_vbox.add_child(_btn_load)
 
 	var save_info := Label.new()
 	save_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

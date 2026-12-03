@@ -8,6 +8,7 @@ game/assets/textures/*
 !game/assets/textures/python3d/
 game/config.cfg
 game/savegame.cfg
+game/saves/
 *.tmp
 *.log
 .run_mode
