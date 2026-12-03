@@ -976,7 +976,7 @@ func _run_checks() -> void:
 	if not _check(main._quests.chips == 222 and main._player.global_position.x > 30.0, "F9 Quick Load must load the latest save slot (got chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
 
 	main._menu.open_menu()
-	if not _check(not main._menu._btn_load.text.contains("/") and not main._menu._btn_load.text.contains("100"), "Main Load button text must not show save count digits: %s" % main._menu._btn_load.text): return
+	if not _check(not main._menu._btn_save.text.contains("F5") and not main._menu._btn_load.text.contains("/") and not main._menu._btn_load.text.contains("100"), "Save/Load button labels must stay clean without (F5) or digits: save='%s' load='%s'" % [main._menu._btn_save.text, main._menu._btn_load.text]): return
 	main._menu._btn_load.pressed.emit()
 	if not _check(main._menu._active_tab == "saves" and main._menu._sub_vbox.get_child_count() >= 3, "Single Load button failed to open Saves submenu with saved cards"): return
 	# Click older save entry directly (no Load button!) -> opens Load confirmation -> confirm loads older slot
