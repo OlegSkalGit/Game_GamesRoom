@@ -1379,7 +1379,14 @@ func _run_checks() -> void:
 	for _ja in range(72):
 		await get_tree().physics_frame
 		peak_cloud_y = maxf(peak_cloud_y, player.global_position.y)
-	if not _check(peak_cloud_y - c0_p.y >= 7.0, "Balloon/cloud jump peak height too low: %.2f m" % (peak_cloud_y - c0_p.y)): return
+	var reg_gain: float = peak_cloud_y - c0_p.y
+	if not _check(reg_gain >= 7.0, "Balloon/cloud jump peak height too low: %.2f m" % reg_gain): return
+
+	# Verify every 20th balloon has a Red Top instead of standard crown circle ring
+	var super_idxs: Array[int] = sc_node.get_super_bounce_indices()
+	if not _check(super_idxs.size() == int(bal_cnt / 20) and sc_node._super_cap_mm != null and sc_node._super_cap_mm.multimesh.instance_count == super_idxs.size(), "Expected every 20th balloon (%d/%d) to have Red Top cap" % [super_idxs.size(), bal_cnt]): return
+	var sb_idx: int = super_idxs[0]
+	if not _check(int(sc_node.clouds[sb_idx].get("halo_mm_idx", -1)) == -1 and sc_node._beacon_halo_mm.multimesh.instance_count == sc_node.clouds.size() - super_idxs.size(), "Red-top super balloon must replace standard crown circle ring"): return
 
 	# Test attractions: Bell, Hoop Boost, Burner Lift, Beacon Checkpoint & Firework, Ground Kiosk Teleport, Combo + F5/F9!
 	var beacon_i: int = int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])
@@ -1441,6 +1448,26 @@ func _run_checks() -> void:
 	if not _check(sc_node.get_visited_count() == 2 and sc_node.has_active_checkpoint(), "F9 Quick Load must restore saved visited balloons & sky checkpoint"): return
 	if not _check(absf(sc_node._anim_t - saved_anim_t) < 0.001 and b1_restored.distance_to(saved_b1_pos) < 0.01 and beacon_restored.distance_to(saved_beacon_pos) < 0.01 and beacon_col_restored.distance_to(saved_beacon_pos) < 0.01, "F9 failed to restore exact balloon & burner positions (d1=%.4f db=%.4f)" % [b1_restored.distance_to(saved_b1_pos), beacon_restored.distance_to(saved_beacon_pos)]): return
 	if not _check(fox_restored.distance_to(saved_fox_pos) < 0.01 and absf(bird_restored_ang - saved_bird_ang) < 0.001 and absf(world.ferris_wheel.get_save_angle() - saved_fw_ang) < 0.001 and absf(float(world.race_track.rivals[0]["s"]) - saved_r0_s) < 0.01, "F9 failed to restore moving wildlife, ferris wheel, or AI rival positions"): return
+	var sb_pos: Vector3 = sc_node.clouds[sb_idx]["pos"]
+	player.velocity = Vector3.ZERO
+	player.global_position = sb_pos + Vector3(0.0, 0.12, 0.0)
+	player._standing_cloud_idx = -1
+	for _sbf in range(10):
+		await get_tree().physics_frame
+	sb_pos = sc_node.clouds[sb_idx]["pos"]
+	Input.parse_input_event(func_make_key(KEY_SPACE, true))
+	Input.flush_buffered_events()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, false))
+	Input.flush_buffered_events()
+	var super_vy: float = player.velocity.y
+	if not _check(super_vy >= player.CLOUD_JUMP_VELOCITY * 1.38, "Red-top balloon jump velocity must launch for 2x height (got %.2f)" % super_vy): return
+	var peak_super_y: float = player.global_position.y
+	for _sja in range(105):
+		await get_tree().physics_frame
+		peak_super_y = maxf(peak_super_y, player.global_position.y)
+	var super_gain: float = peak_super_y - sb_pos.y
+	if not _check(super_gain >= reg_gain * 1.80, "Red-top balloon bounce height must be ~2x regular (super=%.2f vs reg=%.2f)" % [super_gain, reg_gain]): return
 	if sc_save_bak.is_empty():
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)

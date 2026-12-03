@@ -46,10 +46,18 @@ void fragment() {
 		base_col = mix(v_col1, v_col2, diag);
 	}
 
-	// Crown bounce medallion on top & reinforced collar near throat
-	float crown = smoothstep(0.89, 0.92, v);
+	float is_super = step(0.50, v_state);
+	float sub_state = max(0.0, v_state - is_super * 0.60);
+
+	// Crown bounce medallion on top (crimson red top cap on every 20th super-bounce balloon) & throat ring
+	float reg_crown = smoothstep(0.89, 0.92, v);
+	float super_crown = smoothstep(0.80, 0.85, v);
+	float crown = mix(reg_crown, super_crown, is_super);
 	float throat_ring = 1.0 - smoothstep(0.06, 0.09, v);
-	base_col = mix(base_col, mix(v_col2, vec3(0.98, 0.86, 0.36), 0.35), max(crown, throat_ring) * 0.90);
+	vec3 reg_col = mix(v_col2, vec3(0.98, 0.86, 0.36), 0.35);
+	vec3 super_col = mix(vec3(0.92, 0.06, 0.08), vec3(1.0, 0.24, 0.16), smoothstep(0.88, 0.98, v));
+	base_col = mix(base_col, reg_col, throat_ring * 0.90);
+	base_col = mix(base_col, mix(reg_col, super_col, is_super), crown * mix(0.90, 1.0, is_super));
 
 	// Subtle fabric gore shading + daytime translucency sheen
 	float gore_shade = mix(0.84, 1.04, seam);
@@ -57,13 +65,14 @@ void fragment() {
 	ROUGHNESS = 0.68;
 	METALLIC = 0.04;
 
-	float burner_boost = max(0.0, (v_state - 0.5) * 2.0);
-	float visited_glow = clamp(v_state * 2.0, 0.0, 1.0);
+	float visited_glow = clamp(sub_state / 0.20, 0.0, 1.0);
+	float burner_boost = clamp((sub_state - 0.20) / 0.20, 0.0, 1.0);
 	float throat_heat = pow(clamp(1.0 - v * 1.12, 0.0, 1.0), 1.65);
 
-	// Self-illumination in own colors at sunset/night + glowing internal burner warmth
+	// Self-illumination in own colors at sunset/night + glowing internal burner warmth + red top highlight
 	float night_e = dark_glow * mix(0.95, 1.45, visited_glow * 0.5 + burner_boost * 0.5);
 	vec3 own_emit = ALBEDO * (0.04 + night_e);
+	vec3 super_emit = super_col * (is_super * super_crown * (0.28 + 0.55 * dark_glow));
 	vec3 burner_emit = vec3(1.0, 0.58, 0.16) * throat_heat * (0.12 + 0.55 * dark_glow + 1.35 * burner_boost);
-	EMISSION = own_emit + burner_emit;
+	EMISSION = own_emit + burner_emit + super_emit;
 }

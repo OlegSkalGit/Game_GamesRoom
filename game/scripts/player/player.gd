@@ -305,6 +305,7 @@ func _physics_process(delta: float) -> void:
 
 	var on_floor := is_on_floor()
 	var cloud_idx := -1
+	var cloud_jump_h_mult := 1.0
 	if on_floor:
 		for ci: int in range(get_slide_collision_count()):
 			var sc := get_slide_collision(ci)
@@ -312,6 +313,8 @@ func _physics_process(delta: float) -> void:
 				var col := sc.get_collider()
 				if col is Object and (col as Object).has_meta("sky_cloud_idx"):
 					cloud_idx = int((col as Object).get_meta("sky_cloud_idx"))
+					if (col as Object).has_meta("sky_jump_height_mult"):
+						cloud_jump_h_mult = float((col as Object).get_meta("sky_jump_height_mult"))
 					break
 		if cloud_idx < 0:
 			var floor_hit := move_and_collide(Vector3(0.0, -0.14, 0.0), true)
@@ -319,6 +322,8 @@ func _physics_process(delta: float) -> void:
 				var fcol := floor_hit.get_collider()
 				if fcol is Object and (fcol as Object).has_meta("sky_cloud_idx"):
 					cloud_idx = int((fcol as Object).get_meta("sky_cloud_idx"))
+					if (fcol as Object).has_meta("sky_jump_height_mult"):
+						cloud_jump_h_mult = float((fcol as Object).get_meta("sky_jump_height_mult"))
 	if cloud_idx != _standing_cloud_idx:
 		_standing_cloud_idx = cloud_idx
 		if cloud_idx >= 0:
@@ -370,7 +375,7 @@ func _physics_process(delta: float) -> void:
 					AudioSfx.play_boost_whoosh()
 		elif Input.is_physical_key_pressed(KEY_SPACE):
 			if cloud_idx >= 0:
-				velocity.y = CLOUD_JUMP_VELOCITY
+				velocity.y = CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0))
 				_sky_airborne = true
 				AudioSfx.play_cloud_jump()
 				cloud_jumped.emit(cloud_idx)

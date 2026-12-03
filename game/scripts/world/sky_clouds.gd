@@ -66,10 +66,12 @@ var _basket_mm: MultiMeshInstance3D
 var _flame_mm: MultiMeshInstance3D
 var _puff_mm: MultiMeshInstance3D
 var _beacon_halo_mm: MultiMeshInstance3D
+var _super_cap_mm: MultiMeshInstance3D
 
 var _envelope_mat: ShaderMaterial
 var _flame_mat: StandardMaterial3D
 var _cloud_mat: StandardMaterial3D
+var _super_cap_mat: StandardMaterial3D
 var _puff_tfs: Array[Transform3D] = []
 
 var _bounce_t: Dictionary = {} # cloud_idx -> remaining bounce anim time
@@ -127,6 +129,8 @@ func set_darkness(is_dark: bool, dark_k: float) -> void:
 		_flame_mat.emission_energy_multiplier = lerpf(2.2, 4.4, _darkness if _is_dark else 0.0)
 	if _cloud_mat:
 		_cloud_mat.emission_energy_multiplier = lerpf(0.08, 0.22, _darkness if _is_dark else 0.0)
+	if _super_cap_mat:
+		_super_cap_mat.emission_energy_multiplier = lerpf(0.45, 1.35, _darkness if _is_dark else 0.0)
 
 
 func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
@@ -317,9 +321,13 @@ func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
 	# Any step wider than BRIDGE_MAX or steeper than DIRECT_MAX automatically gets stepped!
 	_connect_and_bridge_balloons(rng)
 
-	# Initialize exact starting live position for each balloon so colliders/meshes never pop on frame 1
+	# Initialize exact starting live position for every balloon & mark every 20th balloon as Red Top (2x bounce height)
+	var b_seq := 0
 	for i: int in range(clouds.size()):
 		if clouds[i]["kind"] == "balloon":
+			b_seq += 1
+			if b_seq % 20 == 0:
+				clouds[i]["is_super_bounce"] = true
 			clouds[i]["pos"] = _compute_balloon_live_pos(i)
 
 
@@ -358,12 +366,14 @@ func _append_balloon(pos: Vector3, rad: float, tier: int, rng: RandomNumberGener
 		"tier": tier,
 		"parent": -1,
 		"mm_idx": -1,
+		"super_mm_idx": -1,
 		"col_primary": pal[0],
 		"col_secondary": pal[1],
 		"pattern_code": pat_code,
 		"basket_drop": b_drop,
 		"is_beacon": is_beacon,
 		"is_crown": is_crown,
+		"is_super_bounce": false,
 		"has_burner": is_beacon or rng.randf() < 0.26,
 		"is_cruiser": false,
 		"drift_axis": d_axis,
@@ -779,13 +789,24 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 
 	var balloon_indices: Array[int] = []
 	var cloud_indices: Array[int] = []
+	var super_indices: Array[int] = []
+	var halo_indices: Array[int] = []
 	for i: int in range(clouds.size()):
 		if clouds[i]["kind"] == "balloon":
 			clouds[i]["mm_idx"] = balloon_indices.size()
 			balloon_indices.append(i)
+			if bool(clouds[i].get("is_super_bounce", false)):
+				clouds[i]["super_mm_idx"] = super_indices.size()
+				super_indices.append(i)
+				clouds[i]["halo_mm_idx"] = -1
+			else:
+				clouds[i]["halo_mm_idx"] = halo_indices.size()
+				halo_indices.append(i)
 		else:
 			clouds[i]["mm_idx"] = cloud_indices.size()
 			cloud_indices.append(i)
+			clouds[i]["halo_mm_idx"] = halo_indices.size()
+			halo_indices.append(i)
 
 	# 1. Colliders for every Balloon (Dome top + Walkable Basket deck + Burner handle) and every Bridge Cloud
 	for i: int in range(clouds.size()):
@@ -807,6 +828,8 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 			cs.position = Vector3(0.0, -0.34, 0.0)
 			body.add_child(cs)
 			body.set_meta("sky_cloud_idx", i)
+			if bool(c.get("is_super_bounce", false)):
+				body.set_meta("sky_jump_height_mult", 2.0)
 			add_child(body)
 			c["col_dome"] = body
 
@@ -824,6 +847,8 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 			b_cs.position = Vector3(0.0, -0.17, 0.0)
 			basket_body.add_child(b_cs)
 			basket_body.set_meta("sky_cloud_idx", i)
+			if bool(c.get("is_super_bounce", false)):
+				basket_body.set_meta("sky_jump_height_mult", 2.0)
 			add_child(basket_body)
 			c["col_basket"] = basket_body
 
@@ -925,6 +950,30 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_flame_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_flame_mm)
 
+	# 3b. Raised 3D Crimson Red Top Caps on every 20th super-bounce balloon
+	_super_cap_mat = StandardMaterial3D.new()
+	_super_cap_mat.albedo_color = Color(0.95, 0.08, 0.10)
+	_super_cap_mat.roughness = 0.34
+	_super_cap_mat.metallic = 0.10
+	_super_cap_mat.emission_enabled = true
+	_super_cap_mat.emission = Color(0.94, 0.10, 0.10)
+	_super_cap_mat.emission_energy_multiplier = 0.45
+	var cap_m := CylinderMesh.new()
+	cap_m.top_radius = 0.52
+	cap_m.bottom_radius = 0.68
+	cap_m.height = 0.14
+	cap_m.radial_segments = 20
+	cap_m.material = _super_cap_mat
+	var sc_mm := MultiMesh.new()
+	sc_mm.transform_format = MultiMesh.TRANSFORM_3D
+	sc_mm.mesh = cap_m
+	sc_mm.instance_count = super_indices.size()
+	_super_cap_mm = MultiMeshInstance3D.new()
+	_super_cap_mm.name = "SuperBounceCapsMultiMesh"
+	_super_cap_mm.multimesh = sc_mm
+	_super_cap_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_super_cap_mm)
+
 	for bi_arr_idx: int in range(balloon_indices.size()):
 		var ci := balloon_indices[bi_arr_idx]
 		_apply_balloon_instance_transform(ci)
@@ -932,7 +981,8 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 		var p_col: Color = c["col_primary"]
 		var s_col: Color = c["col_secondary"]
 		env_mm.set_instance_color(bi_arr_idx, Color(p_col.r, p_col.g, p_col.b, float(c["pattern_code"])))
-		env_mm.set_instance_custom_data(bi_arr_idx, Color(s_col.r, s_col.g, s_col.b, 0.0))
+		var st_init := 0.60 if bool(c.get("is_super_bounce", false)) else 0.0
+		env_mm.set_instance_custom_data(bi_arr_idx, Color(s_col.r, s_col.g, s_col.b, st_init))
 
 	# 4. MultiMesh: Bridge Clouds (fluffy sculpted clouds connecting ~30% of pairs)
 	_puff_tfs.clear()
@@ -987,7 +1037,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	var bh_mm := MultiMesh.new()
 	bh_mm.transform_format = MultiMesh.TRANSFORM_3D
 	bh_mm.mesh = halo_m
-	bh_mm.instance_count = clouds.size()
+	bh_mm.instance_count = halo_indices.size()
 	_beacon_halo_mm = MultiMeshInstance3D.new()
 	_beacon_halo_mm.name = "SkyParkourBeaconsMultiMesh"
 	_beacon_halo_mm.multimesh = bh_mm
@@ -1263,6 +1313,10 @@ func _apply_balloon_instance_transform(i: int) -> void:
 		var boost := 1.85 if _burner_lift_t.has(i) else 1.0
 		var fl_pul := boost * (0.85 + 0.25 * sin(_anim_t * 9.0 + float(i)))
 		_flame_mm.multimesh.set_instance_transform(mm_idx, Transform3D(Basis.IDENTITY.scaled(Vector3(fl_pul, fl_pul * 1.3, fl_pul)), basket_pos + Vector3(0.0, 1.25, 0.0)))
+	var super_mm_idx := int(c.get("super_mm_idx", -1))
+	if super_mm_idx >= 0 and _super_cap_mm and _super_cap_mm.multimesh:
+		var cap_basis := Basis(Vector3.UP, float(i) * 0.43).scaled(Vector3(b_scale * stretch, squash_y, b_scale * stretch))
+		_super_cap_mm.multimesh.set_instance_transform(super_mm_idx, Transform3D(cap_basis, pos + Vector3(0.0, 0.03 * squash_y, 0.0)))
 
 
 func _sync_dynamic_balloons(delta: float) -> void:
@@ -1331,9 +1385,8 @@ func _refresh_visual_states() -> void:
 			if mm_idx < 0:
 				continue
 			var s_col: Color = c["col_secondary"]
-			var st_val := 0.5 if _visited.has(i) else 0.0
-			if _burner_lift_t.has(i) or bool(c.get("is_beacon", false)):
-				st_val = 1.0
+			var base_st := 0.40 if (_burner_lift_t.has(i) or bool(c.get("is_beacon", false))) else (0.20 if _visited.has(i) else 0.0)
+			var st_val := base_st + (0.60 if bool(c.get("is_super_bounce", false)) else 0.0)
 			_envelope_mm.multimesh.set_instance_custom_data(mm_idx, Color(s_col.r, s_col.g, s_col.b, st_val))
 	if _puff_mm and _puff_mm.multimesh:
 		for i: int in range(clouds.size()):
@@ -1352,13 +1405,16 @@ func _sync_beacons() -> void:
 	if _beacon_halo_mm == null or _beacon_halo_mm.multimesh == null:
 		return
 	for i: int in range(clouds.size()):
+		var h_idx := int(clouds[i].get("halo_mm_idx", -1))
+		if h_idx < 0:
+			continue
 		if _visited.has(i):
-			_beacon_halo_mm.multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+			_beacon_halo_mm.multimesh.set_instance_transform(h_idx, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
 		else:
 			var pos: Vector3 = clouds[i]["pos"]
 			var bob := sin(_anim_t * 2.4 + float(i) * 0.65) * 0.14
 			var rot := Basis(Vector3.UP, _anim_t * 1.35 + float(i) * 0.4) * Basis(Vector3.RIGHT, 0.35)
-			_beacon_halo_mm.multimesh.set_instance_transform(i, Transform3D(rot, pos + Vector3(0.0, 0.85 + bob, 0.0)))
+			_beacon_halo_mm.multimesh.set_instance_transform(h_idx, Transform3D(rot, pos + Vector3(0.0, 0.85 + bob, 0.0)))
 
 
 func _physics_process(delta: float) -> void:
@@ -1722,3 +1778,11 @@ func apply_save_state(st: Dictionary) -> void:
 			_bells_rung[int(v)] = true
 	_sync_all_saved_positions()
 	_refresh_visual_states()
+
+
+func get_super_bounce_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i: int in range(clouds.size()):
+		if clouds[i]["kind"] == "balloon" and bool(clouds[i].get("is_super_bounce", false)):
+			out.append(i)
+	return out
