@@ -843,19 +843,19 @@ func _run_checks() -> void:
 	main._menu.close_menu()
 	print("[PASS] Multi-Language (31 langs, alphabetical native names, game/lang scan, live Display UI)")
 
-	# 11. Dedicated Game Section (New/Resume/Save/Load), Controls Tab, & F5/F9 Save/Load World Teleport Sync
-	var save_path := ConfigManager.get_save_path()
-	var prev_save_bytes: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
-	if FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+	# 11. Dedicated Game Section (New/Resume/Save/Load), 100-Slot Screenshot Saves Submenu, Controls Tab, & F5/F9 World Teleport Sync
+	if not _check(ConfigManager.get_saves_dir().ends_with("/saves") and ConfigManager.get_saves_dir().begins_with(ConfigManager.get_config_path().get_base_dir()), "Saves folder must live under game directory as 'saves': %s" % ConfigManager.get_saves_dir()): return
+	ConfigManager._test_saves_dir = ProjectSettings.globalize_path("res://_tmp_test_saves")
+	for sv_old: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_old["id"]))
 
 	main._menu.set_game_started(true)
 	main._menu.open_menu()
-	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
+	if not _check(main._menu._active_tab == "game" and main._menu._btn_resume != null and main._menu._btn_save != null and main._menu._btn_load == null and main._menu._btn_saves_menu != null and main._menu._btn_play != null, "Game panel buttons mismatch before any save exists"): return
 	main._menu._btn_save.pressed.emit()
 	if not _check(ConfigManager.has_save() and main._menu._btn_load != null, "Menu Save Game (F5) button failed to save or reveal Load button"): return
-	if FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+	for sv_tmp: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_tmp["id"]))
 	main._menu._open_subtab("game")
 	main._menu._open_subtab("controls")
 	if not _check(main._menu._btn_tab_controls != null and main._menu._sub_vbox.get_child_count() >= 20, "Controls settings tab missing full control descriptions"): return
@@ -953,13 +953,40 @@ func _run_checks() -> void:
 	if not _check(world.terrain.clipmap_target == main._race_car and world.terrain.collision_target == main._race_car and world.weather.player_node == main._race_car and main._race_car._cam.current, "F9 failed to sync Terrain3D, Weather & Camera to Race Car"): return
 	main._exit_race()
 
-	if prev_save_bytes.is_empty():
-		if FileAccess.file_exists(save_path):
-			DirAccess.remove_absolute(save_path)
-	else:
-		var fw_prev := FileAccess.open(save_path, FileAccess.WRITE)
-		fw_prev.store_buffer(prev_save_bytes)
-		fw_prev.close()
+	# C) Rolling 100-slot Save Buffer + Paired Screenshots + Menu Saves Submenu selecting older vs latest saves!
+	for sv_c: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_c["id"]))
+	main._quests.apply_save_state({"chips": 111})
+	main._player.global_position = Vector3(-28.0, world.sample_height(-28.0, 22.0) + 0.5, 22.0)
+	main._input(func_make_key(KEY_F5, true))
+	var list_1 := ConfigManager.list_saves()
+	if not _check(list_1.size() == 1 and FileAccess.file_exists(str(list_1[0]["shot_path"])), "First F5 must create a save entry with a screenshot PNG"): return
+	var save_older_id := str(list_1[0]["id"])
+
+	main._quests.apply_save_state({"chips": 222})
+	main._player.global_position = Vector3(44.0, world.sample_height(44.0, -34.0) + 0.5, -34.0)
+	main._input(func_make_key(KEY_F5, true))
+	var list_2 := ConfigManager.list_saves()
+	if not _check(list_2.size() == 2 and FileAccess.file_exists(str(list_2[0]["shot_path"])), "Second F5 must append a new save slot rather than overwriting"): return
+	var save_newer_id := str(list_2[0]["id"])
+	if not _check(save_newer_id != save_older_id, "Sequential F5 saves must get distinct slot IDs"): return
+
+	main._quests.apply_save_state({"chips": 999})
+	main._input(func_make_key(KEY_F9, true))
+	if not _check(main._quests.chips == 222 and main._player.global_position.x > 30.0, "F9 Quick Load must load the latest save slot (got chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
+
+	main._menu.open_menu()
+	main._menu._open_subtab("saves")
+	if not _check(main._menu._active_tab == "saves" and main._menu._sub_vbox.get_child_count() >= 3, "Saves submenu failed to list saved game cards"): return
+	main._menu.load_slot_requested.emit(save_older_id)
+	if not _check(main._quests.chips == 111 and main._player.global_position.x < -10.0, "Loading specific older slot from Saves Submenu failed (chips=%d x=%.1f)" % [main._quests.chips, main._player.global_position.x]): return
+
+	for _roll_i: int in range(100):
+		ConfigManager.save_game_state({"meta_info": {"zone": "zone_valley", "chips": _roll_i}, "player": main._player.get_save_state()})
+	var capped_list := ConfigManager.list_saves()
+	if not _check(capped_list.size() == ConfigManager.MAX_SAVE_SLOTS and ConfigManager.MAX_SAVE_SLOTS == 100, "Rolling save buffer failed to cap at 100 saves (got %d)" % capped_list.size()): return
+	for sv_clr: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_clr["id"]))
 	print("[PASS] Game Section, Controls Tab, & F5/F9 Save/Load with Full World/Race Sync")
 
 	# 12. Option 2A Upgrades & Mesh/Occluder Optimizations
@@ -1180,14 +1207,13 @@ func _run_checks() -> void:
 	ConfigManager.apply_graphics()
 
 	# Verify Abyss Door random teleport + F5/F9 full labyrinth state save/load + Resume + New Game reset!
-	var lab_save_bak: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
 	player.set_controls_active(true)
 	player.global_position = world.labyrinth.get_entrance_pos()
 	player.velocity = Vector3.ZERO
 	world.set_world_focus(player, true)
 	world.weather.sync_visuals_now(false)
 	main._on_interact_prop_requested("lab_random_door")
-	if not _check(player.global_position.y < -10.5 and player.global_position.y > -20.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 20.0, "Abyss Door failed to warp player to random labyrinth spot (pos=%s)" % str(player.global_position)): return
+	if not _check(player.global_position.y < -6.0 and player.global_position.y > -35.0 and player.global_position.distance_to(world.labyrinth.get_entrance_pos()) > 20.0, "Abyss Door failed to warp player to random labyrinth spot (pos=%s)" % str(player.global_position)): return
 	var rand_tile: Vector2i = world.labyrinth.world_to_tile(player.global_position)
 	if not _check(world.labyrinth.is_tile_open(rand_tile.x, rand_tile.y), "Random warp landed inside solid wall at tile %s" % str(rand_tile)): return
 	var rand_pos_saved: Vector3 = player.global_position
@@ -1279,9 +1305,12 @@ func _run_checks() -> void:
 	main._on_resume_requested()
 	if not _check(not get_tree().paused and player.controls_enabled and player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved, "Pause -> Resume inside Labyrinth failed to preserve state"): return
 
-	# Verify multi-level labyrinth (stairs/descents), directional entrance door, 20 crimson Lava portals, Lava obstacles & strict zone render culling!
+	# Verify multi-floor labyrinth (stairs/descents down & up), eerie drips & phantom dread, directional entrance door, 20 crimson Lava portals, Lava obstacles & strict zone render culling!
 	var elev_b: Vector2 = world.labyrinth.get_elevation_bounds()
-	if not _check(elev_b.x <= -1.5 and elev_b.y >= 1.2, "Labyrinth must contain multi-level stairs/descents (bounds=%s)" % str(elev_b)): return
+	if not _check(elev_b.x <= -6.8 and elev_b.y >= 2.5, "Labyrinth must contain multi-floor stairs down (-6.8m+) & up (+2.5m+) (bounds=%s)" % str(elev_b)): return
+	if not _check(world.labyrinth.get_node_or_null("LabWaterDripsMM") != null and world.labyrinth.get_node_or_null("LabPhantomEyes") != null, "Labyrinth ambient water drips and phantom dread eyes missing"): return
+	AudioSfx.play_horror_drip(-0.6, 0.9)
+	AudioSfx.play_horror_dread(0.5, 2)
 	var lava_ports: Array = world.labyrinth.get_lava_portals()
 	if not _check(lava_ports.size() == 20, "Expected 20 evenly distributed crimson Lava portals, got %d" % lava_ports.size()): return
 	var lp_min_x := 1e9; var lp_max_x := -1e9; var lp_min_z := 1e9; var lp_max_z := -1e9
@@ -1328,6 +1357,8 @@ func _run_checks() -> void:
 	if not _check(lava != null and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
 	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
 	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
+	var lava_eb: Vector2 = lava.get_elevation_bounds()
+	if not _check(lava_eb.x <= -57.5 and lava_eb.y >= -44.0, "Lava realm must span multiple vertical levels down & up (bounds=%s)" % str(lava_eb)): return
 	if not _check(is_equal_approx(player.JUMP_VELOCITY, 5.4) and player.global_position.y < -6.0, "Player in Lava must keep normal jump physics"): return
 	# Simulate falling into magma sea / touching rising bubble -> resets cleanly to active Lava start pad
 	var lava_start: Vector3 = lava.get_active_entry_pos()
@@ -1340,16 +1371,54 @@ func _run_checks() -> void:
 	main._on_interact_prop_requested("lava_exit_0")
 	for _lxf in range(4):
 		await get_tree().process_frame
-	if not _check(player.global_position.y > -20.0 and player.global_position.y < -10.0 and world.labyrinth.visible and not lava.visible and not lava.is_physics_processing(), "Exiting Lava failed to return to random Dungeon spot and cull Lava dimension!"): return
+	if not _check(player.global_position.y > -35.0 and player.global_position.y < -6.0 and world.labyrinth.visible and not lava.visible and not lava.is_physics_processing(), "Exiting Lava failed to return to random Dungeon spot and cull Lava dimension!"): return
+
+	# Verify RaceTrack underside is solid (opaque downward winding + upward collision hit) & outskirt vegetation/continuous terrain control map
+	main._on_new_game_requested()
+	player.global_position = Vector3(0.0, 9.0, 38.0)
+	world.set_world_focus(player, true)
+	for _of in range(3):
+		await get_tree().physics_frame
+	var space := world.get_world_3d().direct_space_state
+	var checked_bridge := false
+	for tf_f: Dictionary in world.race_track.frames:
+		var fp: Vector3 = tf_f["pos"]
+		var gh := world.sample_height(fp.x, fp.z)
+		if fp.y - gh > 4.5 and absf((tf_f["up"] as Vector3).y) > 0.9:
+			var rq := PhysicsRayQueryParameters3D.create(fp - Vector3(0.0, 3.2, 0.0), fp + Vector3(0.0, 1.0, 0.0), 1)
+			var hit := space.intersect_ray(rq)
+			if not _check(not hit.is_empty() and (hit["normal"] as Vector3).y < -0.5, "RaceTrack underside missing solid downward collision at %s (hit=%s)" % [str(fp), str(hit)]): return
+			checked_bridge = true
+			break
+	if not _check(checked_bridge, "No elevated RaceTrack bridge segment found to test underside collision"): return
+	var outskirt_chunks := 0
+	var total_grass_insts := 0
+	for sg_c: MultiMeshInstance3D in world._simple_grass_chunks:
+		if sg_c.multimesh and sg_c.multimesh.instance_count > 0:
+			total_grass_insts += sg_c.multimesh.instance_count
+			var parts := sg_c.name.split("_")
+			if parts.size() >= 3:
+				var cgx := int(parts[1])
+				var cgz := int(parts[2])
+				if cgx <= 1 or cgx >= 10 or cgz <= 1 or cgz >= 10:
+					outskirt_chunks += 1
+	if not _check(outskirt_chunks >= 40 and total_grass_insts >= 65000, "SimpleGrass chunks must densely cover valley outskirts (outskirt_chunks=%d total_blades=%d)" % [outskirt_chunks, total_grass_insts]): return
+	var outskirt_trees := 0
+	for tm_c: MultiMeshInstance3D in world._tree_mms:
+		if tm_c.multimesh and tm_c.multimesh.instance_count > 0:
+			var tparts := tm_c.name.split("_")
+			if tparts.size() >= 3 and (int(tparts[1]) <= 1 or int(tparts[1]) >= 10 or int(tparts[2]) <= 1 or int(tparts[2]) >= 10):
+				outskirt_trees += tm_c.multimesh.instance_count
+	if not _check(outskirt_trees >= 450, "Expected abundant outskirt trees on outer hills (got %d)" % outskirt_trees): return
+	# Verify no 2m checkerboard odd/even control auto discrepancy on grassy terrain outskirts
+	var tc0 := world.terrain.data.get_control_auto(Vector3(-120.0, 0.0, -120.0))
+	var tc1 := world.terrain.data.get_control_auto(Vector3(-119.0, 0.0, -120.0))
+	var tc2 := world.terrain.data.get_control_auto(Vector3(-120.0, 0.0, -119.0))
+	if not _check(tc0 == tc1 and tc0 == tc2, "Terrain3D control auto flags must not alternate on odd/even grid texels (%s/%s/%s)" % [str(tc0), str(tc1), str(tc2)]): return
 
 	# Clean up test save & reset labyrinth cleanly
-	if lab_save_bak.is_empty():
-		if FileAccess.file_exists(save_path):
-			DirAccess.remove_absolute(save_path)
-	else:
-		var fw_lab := FileAccess.open(save_path, FileAccess.WRITE)
-		fw_lab.store_buffer(lab_save_bak)
-		fw_lab.close()
+	for sv_ldel: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_ldel["id"]))
 	main._on_new_game_requested()
 	player.set_lantern_enabled(false)
 	player.set_controls_active(false)
@@ -1415,7 +1484,6 @@ func _run_checks() -> void:
 	player._input(func_make_key(KEY_E, true))
 	if not _check(rig.get_right_hand_reach() > 0.8, "Pressing E failed to trigger hand reach-out animation"): return
 
-	var sc_save_bak: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if FileAccess.file_exists(save_path) else PackedByteArray()
 	sc_node.reset_state()
 	main._quests.apply_save_state({})
 	var chips_before_c0: int = main._quests.chips
@@ -1561,13 +1629,12 @@ func _run_checks() -> void:
 	player.ground_landed.emit()
 	world.update_zone_visibility(player.global_position)
 	if not _check(world._peak_sky_y < 40.0, "Descending from sky must reset _peak_sky_y and snap ground detail"): return
-	if sc_save_bak.is_empty():
-		if FileAccess.file_exists(save_path):
-			DirAccess.remove_absolute(save_path)
-	else:
-		var fwc := FileAccess.open(save_path, FileAccess.WRITE)
-		fwc.store_buffer(sc_save_bak)
-		fwc.close()
+	for sv_sc: Dictionary in ConfigManager.list_saves():
+		ConfigManager.delete_save(str(sv_sc["id"]))
+	var t_sdir := ConfigManager.get_saves_dir()
+	ConfigManager._test_saves_dir = ""
+	if DirAccess.dir_exists_absolute(t_sdir):
+		DirAccess.remove_absolute(t_sdir)
 	main._on_new_game_requested()
 	player.set_controls_active(false)
 	player.reset_to_casino_spawn()

@@ -58,6 +58,7 @@ var _active_roulette_bets: Dictionary = {}
 var _labyrinth_entered_once: bool = false
 var _was_deep_underground: bool = false
 var _horror_flash: ColorRect
+var _cached_pause_shot: Image
 
 
 func _ready() -> void:
@@ -178,6 +179,9 @@ func _ready() -> void:
 		_world.labyrinth.scare_pulse.connect(func():
 			_flash_horror_overlay(Color(0.75, 0.04, 0.08, 0.42))
 		)
+		_world.labyrinth.dread_pulse.connect(func():
+			_flash_horror_overlay(Color(0.32, 0.02, 0.04, 0.34))
+		)
 		_world.labyrinth.player_caught.connect(func():
 			_flash_horror_overlay(Color(0.88, 0.04, 0.06, 0.85))
 			_show_toast(ConfigManager.t("toast_lab_caught"))
@@ -264,6 +268,7 @@ func _ready() -> void:
 	_menu.resume_requested.connect(_on_resume_requested)
 	_menu.save_game_requested.connect(quick_save)
 	_menu.load_game_requested.connect(quick_load)
+	_menu.load_slot_requested.connect(func(sid: String): quick_load(sid))
 	_menu.weather_changed.connect(_on_weather_changed)
 	_menu.time_settings_changed.connect(_on_time_settings_changed)
 	ConfigManager.language_changed.connect(_on_language_changed)
@@ -907,6 +912,8 @@ func _on_menu_visibility_changed() -> void:
 
 
 func _pause_to_menu() -> void:
+	if DisplayServer.get_name() != "headless" and get_viewport() and get_viewport().get_texture():
+		_cached_pause_shot = get_viewport().get_texture().get_image()
 	_player.set_controls_active(false)
 	_prompt_panel.visible = false
 	_status_lbl.visible = false
@@ -947,6 +954,23 @@ func _abort_active_modes() -> void:
 		_games_map_panel.visible = false
 
 
+func _get_save_zone_key() -> String:
+	if _is_driving:
+		return "zone_race"
+	if _player == null:
+		return "zone_valley"
+	var p := _player.global_position
+	if p.y < -36.0:
+		return "zone_lava"
+	if p.y < -6.0:
+		return "zone_labyrinth"
+	if p.y >= 20.0:
+		return "zone_sky"
+	if _is_casino_indoors(p) or (p.y < 4.5 and absf(p.x) < 20.5 and absf(p.z) < 9.5):
+		return "zone_casino"
+	return "zone_valley"
+
+
 func quick_save() -> bool:
 	if _transitioning or _menu == null or not _menu.is_game_started:
 		return false
@@ -968,26 +992,33 @@ func quick_save() -> bool:
 	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
 	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
+		"meta_info": {"zone": _get_save_zone_key(), "chips": (_quests.chips if _quests else 0)},
 		"player": _player.get_save_state(),
 		"race": race_st,
 		"world": world_st,
 		"quests": _quests.get_save_state() if _quests else {},
 		"labyrinth": lab_st
 	}
-	if ConfigManager.save_game_state(payload) == OK:
+	var shot_img: Image = null
+	if DisplayServer.get_name() != "headless":
+		if _menu and _menu.visible and _cached_pause_shot != null:
+			shot_img = _cached_pause_shot
+		elif get_viewport() and get_viewport().get_texture():
+			shot_img = get_viewport().get_texture().get_image()
+	if ConfigManager.save_game_state(payload, shot_img) == OK:
 		AudioSfx.play_ui_click()
-		_show_toast(ConfigManager.t("toast_saved"))
-		if _menu and _menu.visible and _menu._active_tab == "game":
-			_menu._open_subtab("game")
+		_show_toast(ConfigManager.t("toast_saved_n") % [ConfigManager.list_saves().size(), ConfigManager.MAX_SAVE_SLOTS])
+		if _menu and _menu.visible and (_menu._active_tab == "game" or _menu._active_tab == "saves"):
+			_menu._open_subtab(_menu._active_tab)
 		return true
 	return false
 
 
-func quick_load() -> bool:
+func quick_load(save_id: String = "") -> bool:
 	if _transitioning or not ConfigManager.has_save():
 		_show_toast(ConfigManager.t("toast_no_save"))
 		return false
-	var st := ConfigManager.load_game_state()
+	var st := ConfigManager.load_game_state(save_id)
 	if st.is_empty():
 		_show_toast(ConfigManager.t("toast_no_save"))
 		return false
@@ -1063,7 +1094,7 @@ func quick_load() -> bool:
 	if _was_deep_underground and _world and _world.labyrinth:
 		_labyrinth_entered_once = true
 		if _status_lbl:
-			_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
+			_status_lbl.text = ConfigManager.t("hud_lava_status") if focus_pos.y < -36.0 else (ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found())
 	else:
 		_update_status_hud("")
 	_refresh_quest_ui()

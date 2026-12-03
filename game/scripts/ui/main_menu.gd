@@ -4,6 +4,7 @@ signal new_game_requested
 signal resume_requested
 signal save_game_requested
 signal load_game_requested
+signal load_slot_requested(save_id: String)
 signal weather_changed(mode: int)
 signal time_settings_changed
 
@@ -23,6 +24,7 @@ var _btn_play: Button
 var _btn_resume: Button
 var _btn_save: Button
 var _btn_load: Button
+var _btn_saves_menu: Button
 var _btn_settings: Button
 var _btn_tab_display: Button
 var _btn_tab_graphics: Button
@@ -377,7 +379,7 @@ func _toggle_game_panel() -> void:
 
 
 func _toggle_settings_panel() -> void:
-	if _sub_panel.visible and _active_tab != "game":
+	if _sub_panel.visible and _active_tab != "game" and _active_tab != "saves":
 		_pending_active = false
 		_active_tab = ""
 		_sub_panel.visible = false
@@ -386,7 +388,7 @@ func _toggle_settings_panel() -> void:
 
 
 func _clear_tab_widget_refs() -> void:
-	_btn_play = null; _btn_resume = null; _btn_save = null; _btn_load = null
+	_btn_play = null; _btn_resume = null; _btn_save = null; _btn_load = null; _btn_saves_menu = null
 	_opt_res = null; _opt_win_mode = null; _opt_vsync = null; _opt_fps = null; _opt_lang = null; _chk_show_fps = null
 	_sld_scale = null; _sld_aa = null; _sld_shadows = null; _sld_dist = null; _sld_lod_detail = null
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
@@ -397,20 +399,20 @@ func _clear_tab_widget_refs() -> void:
 
 
 func _open_subtab(tab: String) -> void:
-	var is_game_tab := (tab == "game")
-	if is_game_tab:
+	var is_game_or_saves := (tab == "game" or tab == "saves")
+	if is_game_or_saves:
 		_pending_active = false
 	elif not _pending_active:
 		_sync_pending_from_config()
 		_pending_active = true
 	_active_tab = tab
 	_sub_panel.visible = true
-	_settings_tabs.visible = not is_game_tab
+	_settings_tabs.visible = not is_game_or_saves
 	if _settings_footer:
-		_settings_footer.visible = not is_game_tab
-	_sub_title.text = ConfigManager.t("menu_section_game") if is_game_tab else ConfigManager.t("settings_title")
-	_style_button(_btn_game, is_game_tab, false)
-	_style_button(_btn_settings, not is_game_tab, false)
+		_settings_footer.visible = not is_game_or_saves
+	_sub_title.text = ConfigManager.t("menu_saves_title") if tab == "saves" else (ConfigManager.t("menu_section_game") if tab == "game" else ConfigManager.t("settings_title"))
+	_style_button(_btn_game, is_game_or_saves, false)
+	_style_button(_btn_settings, not is_game_or_saves, false)
 	_style_button(_btn_tab_display, tab == "display", false)
 	_style_button(_btn_tab_graphics, tab == "graphics", false)
 	_style_button(_btn_tab_controls, tab == "controls", false)
@@ -420,6 +422,8 @@ func _open_subtab(tab: String) -> void:
 	_clear_tab_widget_refs()
 	if tab == "game":
 		_build_game_panel()
+	elif tab == "saves":
+		_build_saves_panel()
 	elif tab == "graphics":
 		_build_graphics_panel()
 	elif tab == "display":
@@ -429,7 +433,8 @@ func _open_subtab(tab: String) -> void:
 
 
 func _build_game_panel() -> void:
-	var has_save := ConfigManager.has_save()
+	var saves := ConfigManager.list_saves()
+	var has_save := (not saves.is_empty()) or ConfigManager.has_save()
 	if is_game_started:
 		_btn_resume = Button.new()
 		_btn_resume.text = ConfigManager.t("menu_resume")
@@ -460,6 +465,15 @@ func _build_game_panel() -> void:
 			)
 			_sub_vbox.add_child(_btn_load)
 
+		_btn_saves_menu = Button.new()
+		_btn_saves_menu.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
+		_style_button(_btn_saves_menu, false, false)
+		_btn_saves_menu.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			_open_subtab("saves")
+		)
+		_sub_vbox.add_child(_btn_saves_menu)
+
 		_sub_vbox.add_child(HSeparator.new())
 
 	_btn_play = Button.new()
@@ -472,27 +486,132 @@ func _build_game_panel() -> void:
 	)
 	_sub_vbox.add_child(_btn_play)
 
-	if not is_game_started and has_save:
-		_btn_load = Button.new()
-		_btn_load.text = ConfigManager.t("menu_load_f9")
-		_style_button(_btn_load, true, false)
-		_btn_load.pressed.connect(func():
+	if not is_game_started:
+		if has_save:
+			_btn_load = Button.new()
+			_btn_load.text = ConfigManager.t("menu_load_f9")
+			_style_button(_btn_load, true, false)
+			_btn_load.pressed.connect(func():
+				AudioSfx.play_ui_click()
+				load_game_requested.emit()
+			)
+			_sub_vbox.add_child(_btn_load)
+
+		_btn_saves_menu = Button.new()
+		_btn_saves_menu.text = ConfigManager.t("menu_saves_btn") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS]
+		_style_button(_btn_saves_menu, false, false)
+		_btn_saves_menu.pressed.connect(func():
 			AudioSfx.play_ui_click()
-			load_game_requested.emit()
+			_open_subtab("saves")
 		)
-		_sub_vbox.add_child(_btn_load)
+		_sub_vbox.add_child(_btn_saves_menu)
 
 	var save_info := Label.new()
 	save_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	save_info.add_theme_font_size_override("font_size", 13)
 	if has_save:
 		var ts := ConfigManager.get_save_timestamp()
-		save_info.text = ConfigManager.t("menu_save_ready") % (ts if ts != "" else "savegame.cfg")
+		save_info.text = ConfigManager.t("menu_save_ready") % (ts if ts != "" else ConfigManager.get_saves_dir())
 		save_info.add_theme_color_override("font_color", Color(0.62, 0.90, 0.72))
 	else:
 		save_info.text = ConfigManager.t("menu_no_save")
 		save_info.add_theme_color_override("font_color", Color(0.68, 0.74, 0.70))
 	_sub_vbox.add_child(save_info)
+
+
+func _build_saves_panel() -> void:
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	_sub_vbox.add_child(top_bar)
+
+	var btn_back := Button.new()
+	btn_back.text = ConfigManager.t("menu_saves_back")
+	_style_button(btn_back, false, false)
+	btn_back.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_open_subtab("game")
+	)
+	top_bar.add_child(btn_back)
+
+	var saves := ConfigManager.list_saves()
+	var dir_lbl := Label.new()
+	dir_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dir_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dir_lbl.add_theme_font_size_override("font_size", 12)
+	dir_lbl.add_theme_color_override("font_color", Color(0.68, 0.78, 0.72))
+	dir_lbl.text = ConfigManager.t("menu_saves_folder") % [saves.size(), ConfigManager.MAX_SAVE_SLOTS, ConfigManager.get_saves_dir()]
+	top_bar.add_child(dir_lbl)
+
+	if saves.is_empty():
+		var emp := Label.new()
+		emp.text = ConfigManager.t("menu_no_save")
+		emp.add_theme_color_override("font_color", Color(0.68, 0.74, 0.70))
+		_sub_vbox.add_child(emp)
+		return
+
+	for si: int in range(saves.size()):
+		var sv: Dictionary = saves[si]
+		var sid := str(sv["id"])
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.13, 0.11, 0.96), Color(0.84, 0.68, 0.28, 0.85 if si == 0 else 0.35), 8, 1))
+		_sub_vbox.add_child(card)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+
+		var thumb := TextureRect.new()
+		thumb.custom_minimum_size = Vector2(160, 90)
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var shot_p := str(sv.get("shot_path", ""))
+		if shot_p != "" and FileAccess.file_exists(shot_p):
+			var img := Image.load_from_file(shot_p)
+			if img != null and not img.is_empty():
+				thumb.texture = ImageTexture.create_from_image(img)
+		row.add_child(thumb)
+
+		var info_col := VBoxContainer.new()
+		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.add_theme_constant_override("separation", 4)
+		row.add_child(info_col)
+
+		var title_l := Label.new()
+		var ts_txt := str(sv.get("saved_at", sid))
+		title_l.text = ("★ " if si == 0 else "#%d  " % (si + 1)) + ts_txt
+		title_l.add_theme_font_size_override("font_size", 15)
+		title_l.add_theme_color_override("font_color", Color(0.98, 0.86, 0.42) if si == 0 else Color(0.88, 0.94, 0.90))
+		info_col.add_child(title_l)
+
+		var sub_l := Label.new()
+		var z_key := str(sv.get("zone", "zone_valley"))
+		sub_l.text = "%s  •  %d %s" % [ConfigManager.t(z_key), int(sv.get("chips", 0)), ConfigManager.t("hud_chips_word")]
+		sub_l.add_theme_font_size_override("font_size", 13)
+		sub_l.add_theme_color_override("font_color", Color(0.68, 0.84, 0.76))
+		info_col.add_child(sub_l)
+
+		var btn_col := VBoxContainer.new()
+		btn_col.add_theme_constant_override("separation", 6)
+		row.add_child(btn_col)
+
+		var btn_ld := Button.new()
+		btn_ld.text = ConfigManager.t("menu_save_load_btn")
+		_style_button(btn_ld, si == 0, false)
+		btn_ld.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			load_slot_requested.emit(sid)
+		)
+		btn_col.add_child(btn_ld)
+
+		var btn_del := Button.new()
+		btn_del.text = ConfigManager.t("menu_save_del_btn")
+		_style_button(btn_del, false, true)
+		btn_del.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			ConfigManager.delete_save(sid)
+			_open_subtab("saves")
+		)
+		btn_col.add_child(btn_del)
 
 
 func _build_controls_panel() -> void:

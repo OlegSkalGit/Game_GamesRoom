@@ -19,6 +19,7 @@ var _player: Node3D
 var _entry_spots: Array[Vector3] = []
 var _active_entry_pos: Vector3 = Vector3(18.0, START_Y + 0.15, 0.0)
 var _exit_portals: Array[Dictionary] = [] # {"pos": Vector3, "ring": Node3D}
+var _elev_bounds: Vector2 = Vector2(START_Y, START_Y)
 var _bubbles: Array[Dictionary] = [] # {"x": float, "z": float, "rad": float, "spd": float, "y_max": float, "phase": float, "y": float}
 var _hazards: Array[Dictionary] = [] # {"kind": "pendulum"|"drifter", "anchor": Vector3, "axis": Vector3, "amp": float, "spd": float, "phase": float, "rad": float, "pos": Vector3}
 
@@ -64,6 +65,10 @@ func get_hazards_count() -> int:
 
 func get_bubbles_count() -> int:
 	return _bubbles.size()
+
+
+func get_elevation_bounds() -> Vector2:
+	return _elev_bounds
 
 
 func set_zone_active(active: bool) -> void:
@@ -158,7 +163,7 @@ void fragment() {
 	var cm := PlaneMesh.new(); cm.size = Vector2(280.0, 280.0); cm.orientation = PlaneMesh.FACE_Y
 	ceil_mi.mesh = cm
 	ceil_mi.material_override = rock_mat
-	ceil_mi.position = Vector3(0.0, -39.5, 0.0)
+	ceil_mi.position = Vector3(0.0, -35.8, 0.0)
 	ceil_mi.rotation.x = PI
 	ceil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ceil_mi)
@@ -172,8 +177,8 @@ void fragment() {
 		var a1 := float(si + 1) / float(SEGS) * TAU
 		var p0 := Vector3(cos(a0) * WALL_R, LAVA_SEA_Y - 1.0, sin(a0) * WALL_R)
 		var p1 := Vector3(cos(a1) * WALL_R, LAVA_SEA_Y - 1.0, sin(a1) * WALL_R)
-		var p2 := Vector3(cos(a1) * WALL_R, -39.0, sin(a1) * WALL_R)
-		var p3 := Vector3(cos(a0) * WALL_R, -39.0, sin(a0) * WALL_R)
+		var p2 := Vector3(cos(a1) * WALL_R, -35.5, sin(a1) * WALL_R)
+		var p3 := Vector3(cos(a0) * WALL_R, -35.5, sin(a0) * WALL_R)
 		rim_st.set_uv(Vector2(0, 0)); rim_st.add_vertex(p0)
 		rim_st.set_uv(Vector2(0, 1)); rim_st.add_vertex(p3)
 		rim_st.set_uv(Vector2(1, 0)); rim_st.add_vertex(p1)
@@ -273,71 +278,103 @@ func _build_courses_bridges_and_portals() -> void:
 
 	const SPOKE_COUNT := 10
 	var mid_hubs: Array[Vector3] = []
+	var upper_hubs: Array[Vector3] = []
+	var lower_hubs: Array[Vector3] = []
+	_elev_bounds = Vector2(START_Y, START_Y)
+	var track_y := func(v: Vector3) -> void:
+		_elev_bounds.x = minf(_elev_bounds.x, v.y)
+		_elev_bounds.y = maxf(_elev_bounds.y, v.y)
+
 	for k: int in range(SPOKE_COUNT):
 		var ang := float(k) * (TAU / float(SPOKE_COUNT))
 		var r_dir := Vector3(cos(ang), 0.0, sin(ang))
 		var side_dir := Vector3(-sin(ang), 0.0, cos(ang))
+		var go_high_first := (k % 2 == 1)
 
 		# 1) Entry Sanctuary Platform (4.2 x 4.2m safe obsidian pad around inner ring)
 		var entry_c := r_dir * 16.5 + Vector3(0.0, START_Y, 0.0)
 		add_box.call(st_stone, body, entry_c - Vector3(0.0, 0.24, 0.0), Vector3(4.2, 0.48, 4.2), Basis.IDENTITY, true)
 		add_box.call(st_trim, null, entry_c + Vector3(0.0, 0.03, 0.0), Vector3(4.26, 0.06, 0.14), Basis.IDENTITY, false)
 		_entry_spots.append(entry_c)
+		track_y.call(entry_c)
 		_portal_lights.append({"pos": entry_c + Vector3(0.0, 2.0, 0.0), "col": Color(1.0, 0.42, 0.14), "energy": 3.4})
 
-		# 2) Gauntlet Course outward with thin 1.05..1.30m paths, jump gaps, stairs, slopes & stepping stones:
-		# Segment A: flat narrow run + Gap 1 (2.3m)
+		# 2) Truly Multi-Level Gauntlet: diverging Abyss Trench (-58.4m) vs Sky Spire (-42.5m) with stairs & steep slopes
 		var a0 := entry_c + r_dir * 2.1
-		var a1 := a0 + r_dir * 7.2
-		add_bridge_span.call(a0, a1, 1.28, false)
+		var y_a1 := (START_Y + 5.4) if go_high_first else (START_Y - 3.4) # -49.6m HIGH vs -58.4m LOW right above lava!
+		var a1 := a0 + r_dir * 7.6 + Vector3(0.0, y_a1 - START_Y, 0.0)
+		add_bridge_span.call(a0, a1, 1.24, go_high_first)
+		track_y.call(a1)
 
-		# Segment B: Stairway climb (+2.4m) + Gap 2 (2.25m)
-		var b0 := a1 + r_dir * 2.35
-		var b1 := b0 + r_dir * 6.8 + Vector3(0.0, 2.4, 0.0)
-		add_bridge_span.call(b0, b1, 1.22, true)
+		# Gap jump onto mid-low or upper landing + steep vertical ramp/stairs
+		var b0 := a1 + r_dir * 2.15
+		var b1_dy := 6.6 if go_high_first else 5.2
+		var b1 := b0 + r_dir * 8.2 + Vector3(0.0, b1_dy, 0.0) # Even: -58.4 -> -53.2 | Odd: -49.6 -> -43.0 HIGH PEAK!
+		add_bridge_span.call(b0, b1, 1.18, true)
+		track_y.call(b1)
 
-		# Segment C: Small stepping pad after Jump Gap (1.45 x 1.45m) + lateral tightrope zig-zag
-		var pad_c := b1 + r_dir * 2.25 + side_dir * rng.randf_range(-2.2, 2.2)
-		add_box.call(st_stone, body, pad_c - Vector3(0.0, 0.20, 0.0), Vector3(1.55, 0.40, 1.55), Basis.IDENTITY, true)
+		# Mid Hub Platform sitting at strikingly different heights between odd (-43.0) & even (-53.0) spokes
+		var pad_c := b1 + r_dir * 2.10 + side_dir * rng.randf_range(-1.8, 1.8)
+		add_box.call(st_stone, body, pad_c - Vector3(0.0, 0.20, 0.0), Vector3(1.65, 0.40, 1.65), Basis.IDENTITY, true)
 		mid_hubs.append(pad_c)
+		if go_high_first:
+			upper_hubs.append(pad_c)
+		else:
+			lower_hubs.append(pad_c)
 
-		# Segment D: Razor-thin tightrope bridge (1.05m wide!) + Steep Slope Descent (-2.2m)
-		var d0 := pad_c + r_dir * 0.75
-		var d1 := d0 + r_dir * 9.5 + side_dir * rng.randf_range(-4.5, 4.5)
-		add_bridge_span.call(d0, d1, 1.05, false)
+		# Segment D: Dramatic switchback -> Odd plunges steeply DOWN (-15m total drop!); Even climbs UP toward Sky!
+		var d0 := pad_c + r_dir * 0.80
+		var d1_dy := -7.2 if go_high_first else 4.8
+		var d1 := d0 + r_dir * 9.8 + side_dir * rng.randf_range(-3.6, 3.6) + Vector3(0.0, d1_dy, 0.0)
+		add_bridge_span.call(d0, d1, 1.06, not go_high_first) # Odd smooth steep drop (-43 -> -50.2), Even climb (-53.2 -> -48.4)
+		track_y.call(d1)
 
-		var e0 := d1 + r_dir * 2.55 # Jump gap after tightrope!
-		var e1 := e0 + r_dir * 6.5 - Vector3(0.0, 2.1, 0.0)
-		add_bridge_span.call(e0, e1, 1.25, false)
+		var e0 := d1 + r_dir * 2.15 # Tight jump over chasm between tiers
+		var e1_dy := -7.8 if go_high_first else 5.8
+		var e1 := e0 + r_dir * 8.8 + Vector3(0.0, e1_dy, 0.0) # Odd plunges down to -58.0m Abyss! Even climbs to -42.6m Summit!
+		add_bridge_span.call(e0, e1, 1.14, not go_high_first)
+		track_y.call(e1)
 
-		# Segment E: Mid stepping stone -> Rising Staircase to Exit Island
-		var st_pad := e1 + r_dir * 2.35
-		add_box.call(st_stone, body, st_pad - Vector3(0.0, 0.20, 0.0), Vector3(1.50, 0.40, 1.50), Basis.IDENTITY, true)
+		# Segment E: Stepping stone over boiling bubbles -> Final stair/descent to Exit Island
+		var st_pad := e1 + r_dir * 2.10
+		add_box.call(st_stone, body, st_pad - Vector3(0.0, 0.20, 0.0), Vector3(1.55, 0.40, 1.55), Basis.IDENTITY, true)
 
-		var f0 := st_pad + r_dir * 2.25 + Vector3(0.0, 0.35, 0.0)
-		var f1 := f0 + r_dir * 7.8 + Vector3(0.0, 3.0, 0.0)
-		add_bridge_span.call(f0, f1, 1.18, true)
+		var f0 := st_pad + r_dir * 2.05 + Vector3(0.0, 0.10, 0.0)
+		var f1_dy := 1.4 if go_high_first else -0.4
+		var f1 := f0 + r_dir * 6.4 + Vector3(0.0, f1_dy, 0.0)
+		add_bridge_span.call(f0, f1, 1.16, true)
+		track_y.call(f1)
 
-		# 3) Summit Exit Sanctuary Island holding Dungeon Return Exit Portal k
-		var exit_c := f1 + r_dir * 2.35 + Vector3(0.0, 0.15, 0.0)
+		# 3) Exit Island: Alternating High Towers (~ -42.8m) and Low Caldera Basins (~ -56.5m)
+		var exit_c := f1 + r_dir * 2.05
 		add_box.call(st_stone, body, exit_c - Vector3(0.0, 0.24, 0.0), Vector3(3.8, 0.48, 3.8), Basis.IDENTITY, true)
+		track_y.call(exit_c)
 		_build_exit_portal(k, exit_c, exit_arch_mat, exit_ring_mat)
 		_portal_lights.append({"pos": exit_c + Vector3(0.0, 2.2, 0.0), "col": Color(0.24, 1.0, 0.84), "energy": 4.2})
 
-	# Connect neighboring mid-pads & inner ring with ultra-narrow cross-bridges + jump gaps for route switching!
+	# Upper & Lower Cross-Bridges (vertical separated rings + diagonal climbing connectors!)
 	for k: int in range(SPOKE_COUNT):
 		var m0: Vector3 = mid_hubs[k]
-		var m1: Vector3 = mid_hubs[(k + 1) % SPOKE_COUNT]
-		var span_v := m1 - m0
+		var m_next: Vector3 = mid_hubs[(k + 2) % SPOKE_COUNT] # Same-tier neighbors form full Upper (-43m) & Mid-Low (-53m) rings!
+		var span_v := m_next - m0
 		var d_tot := span_v.length()
 		if d_tot > 8.0:
 			var dn := span_v / d_tot
-			var c_mid0 := m0 + dn * 2.35
-			var c_mid1 := m1 - dn * 2.35
-			var bridge_a := c_mid0.lerp(c_mid1, 0.42)
-			var bridge_b := c_mid0.lerp(c_mid1, 0.58)
+			var c_mid0 := m0 + dn * 2.2
+			var c_mid1 := m_next - dn * 2.2
+			var bridge_a := c_mid0.lerp(c_mid1, 0.43)
+			var bridge_b := c_mid0.lerp(c_mid1, 0.57)
 			add_bridge_span.call(c_mid0, bridge_a, 1.08, false)
 			add_bridge_span.call(bridge_b, c_mid1, 1.08, false)
+		# Diagonal steep staircase connecting Lower (-53m) <-> Upper (-43m) adjacent hubs directly!
+		if k % 2 == 0:
+			var lo_p: Vector3 = mid_hubs[k]
+			var hi_p: Vector3 = mid_hubs[(k + 1) % SPOKE_COUNT]
+			var sv := hi_p - lo_p
+			var dl := sv.length()
+			if dl > 6.0:
+				var dn := sv / dl
+				add_bridge_span.call(lo_p + dn * 1.4, hi_p - dn * 1.4, 1.12, true)
 
 	var stone_mat := StandardMaterial3D.new()
 	stone_mat.albedo_color = Color(0.18, 0.15, 0.17)
@@ -440,8 +477,8 @@ func _build_rising_bubbles() -> void:
 			"x": p.x,
 			"z": p.y,
 			"rad": rng.randf_range(0.62, 1.52),
-			"spd": rng.randf_range(3.6, 7.2),
-			"y_max": rng.randf_range(-51.0, -44.5),
+			"spd": rng.randf_range(3.8, 7.6),
+			"y_max": rng.randf_range(-52.5, -40.5),
 			"phase": rng.randf_range(0.0, 18.0),
 			"y": LAVA_SEA_Y,
 		})
@@ -475,12 +512,14 @@ func _build_flying_hazards() -> void:
 		var ang := float(k) * (TAU / 10.0)
 		var r_dir := Vector3(cos(ang), 0.0, sin(ang))
 		var side_dir := Vector3(-sin(ang), 0.0, cos(ang))
-		# Pendulum blade sweeping across narrow bridge gap & tightrope
+		var y_tier := -45.0 if (k % 2 == 1) else -56.2
+		var y_tier2 := -55.8 if (k % 2 == 1) else -44.2
+		# Multi-level hazards sweeping across both low magma trenches & high sky walkways!
 		for seg: Dictionary in [
-			{"r": 30.5, "y": START_Y + 1.8, "kind": "pendulum", "amp": 4.2, "spd": 2.1, "rad": 0.92},
-			{"r": 43.0, "y": START_Y + 3.2, "kind": "drifter", "amp": 5.0, "spd": 2.45, "rad": 0.85},
-			{"r": 54.5, "y": START_Y + 2.2, "kind": "pendulum", "amp": 4.6, "spd": 2.3, "rad": 0.96},
-			{"r": 65.5, "y": START_Y + 3.0, "kind": "drifter", "amp": 3.8, "spd": 2.65, "rad": 0.82},
+			{"r": 27.5, "y": START_Y + (3.6 if k % 2 == 1 else -2.2), "kind": "pendulum", "amp": 4.2, "spd": 2.1, "rad": 0.92},
+			{"r": 42.5, "y": y_tier, "kind": "drifter", "amp": 5.0, "spd": 2.45, "rad": 0.85},
+			{"r": 56.5, "y": y_tier2, "kind": "pendulum", "amp": 4.6, "spd": 2.3, "rad": 0.96},
+			{"r": 67.5, "y": (-55.8 if k % 2 == 1 else -43.2), "kind": "drifter", "amp": 3.8, "spd": 2.65, "rad": 0.82},
 		]:
 			var anc := r_dir * float(seg["r"]) + Vector3(0.0, float(seg["y"]), 0.0)
 			_hazards.append({

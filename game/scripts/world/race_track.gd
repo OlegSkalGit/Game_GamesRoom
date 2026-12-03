@@ -427,7 +427,9 @@ func _build_track_geometry_and_collision() -> void:
 
 	var col_body := StaticBody3D.new()
 	col_body.name = "RaceTrackCollider"
+	col_body.collision_layer = 1
 	add_child(col_body)
+	var deck_box_tfs: Array[Dictionary] = []
 
 	_pillar_positions.clear()
 	var pillar_tfs: Array[Transform3D] = []
@@ -494,11 +496,20 @@ func _build_track_geometry_and_collision() -> void:
 		_add_quad_uv(st, pa - ra, pa - ra_in, pb - rb_in, pb - rb, ua, ub, c_curb, Vector2(0.0, v0), Vector2(0.04, v0), Vector2(0.04, v1), Vector2(0.0, v1), true)
 		_add_quad_uv(st, pa + ra_in, pa + ra, pb + rb, pb + rb_in, ua, ub, c_curb, Vector2(0.96, v0), Vector2(1.0, v0), Vector2(1.0, v1), Vector2(0.96, v1), true)
 
-		var thick_a: Vector3 = -ua * 0.52
-		var thick_b: Vector3 = -ub * 0.52
-		_add_quad_uv(st, pb - rb + thick_b, pb + rb + thick_b, pa + ra + thick_a, pa - ra + thick_a, -ub, -ua, Color(0.16, 0.17, 0.20), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN)
-		_add_quad_uv(st, pa - ra + thick_a, pa - ra, pb - rb, pb - rb + thick_b, -ra_u, -rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
-		_add_quad_uv(st, pa + ra, pa + ra + thick_a, pb + rb + thick_b, pb + rb, ra_u, rb_u, Color(0.32, 0.33, 0.37), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
+		var thick_a: Vector3 = -ua * 0.78
+		var thick_b: Vector3 = -ub * 0.78
+		_add_quad_uv(st, pb - rb + thick_b, pb + rb + thick_b, pa + ra + thick_a, pa - ra + thick_a, -ub, -ua, Color(0.38, 0.40, 0.44), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
+		_add_quad_uv(st, pa - ra + thick_a, pa - ra, pb - rb, pb - rb + thick_b, -ra_u, -rb_u, Color(0.42, 0.44, 0.48), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
+		_add_quad_uv(st, pa + ra, pa + ra + thick_a, pb + rb + thick_b, pb + rb, ra_u, rb_u, Color(0.42, 0.44, 0.48), Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, true)
+
+		if seg_d > 0.05:
+			var fwd_d := (pb - pa) / seg_d
+			var up_d := (ua + ub).normalized()
+			var right_d := fwd_d.cross(up_d).normalized() if absf(fwd_d.dot(up_d)) < 0.99 else ra_u
+			up_d = right_d.cross(fwd_d).normalized()
+			var seg_b := Basis(right_d, up_d, -fwd_d)
+			var w_max := maxf(float(a["width"]), float(b["width"])) + 0.42
+			deck_box_tfs.append({"tf": Transform3D(seg_b, (pa + pb) * 0.5 - up_d * 0.44), "sz": Vector3(w_max, 0.76, seg_d + 0.36)})
 
 		for s_dir: float in [-1.0, 1.0]:
 			var h_a := rail_h_left[i] if s_dir < 0.0 else rail_h_right[i]
@@ -510,13 +521,13 @@ func _build_track_geometry_and_collision() -> void:
 
 			var a_ib := ea - dir_out_a * 0.34
 			var a_it := ea - dir_out_a * 0.18 + ua * h_a
-			var a_ot := ea + dir_out_a * 0.06 + ua * h_a
-			var a_ob := ea + dir_out_a * 0.06 - ua * 0.50
+			var a_ot := ea + dir_out_a * 0.08 + ua * h_a
+			var a_ob := ea + dir_out_a * 0.08 - ua * 0.78
 
 			var b_ib := eb - dir_out_b * 0.34
 			var b_it := eb - dir_out_b * 0.18 + ub * h_b
-			var b_ot := eb + dir_out_b * 0.06 + ub * h_b
-			var b_ob := eb + dir_out_b * 0.06 - ub * 0.50
+			var b_ot := eb + dir_out_b * 0.08 + ub * h_b
+			var b_ob := eb + dir_out_b * 0.08 - ub * 0.78
 
 			var wall_c := Color(0.68, 0.72, 0.77) if not bool(a["is_loop"]) else Color(0.24, 0.34, 0.44)
 			var cap_c := Color(0.92, 0.30, 0.18) if (bool(a["is_crest_boost"]) or bool(a["is_boost"])) else (Color(0.20, 0.86, 1.0) if bool(a["is_loop"]) else Color(0.86, 0.88, 0.92))
@@ -559,7 +570,9 @@ func _build_track_geometry_and_collision() -> void:
 	var road_mesh := st.commit()
 	var rail_mesh := rail_st.commit()
 	var road_col := road_mesh.create_trimesh_shape()
+	road_col.backface_collision = true
 	var rail_col := rail_mesh.create_trimesh_shape()
+	rail_col.backface_collision = true
 
 	var road_cs := CollisionShape3D.new()
 	road_cs.shape = road_col
@@ -567,6 +580,15 @@ func _build_track_geometry_and_collision() -> void:
 	var rail_cs := CollisionShape3D.new()
 	rail_cs.shape = rail_col
 	col_body.add_child(rail_cs)
+
+	# Solid volumetric deck slabs ensure player/vehicles can never pass through underside or deck seams
+	for db: Dictionary in deck_box_tfs:
+		var d_cs := CollisionShape3D.new()
+		var d_box := BoxShape3D.new()
+		d_box.size = db["sz"] as Vector3
+		d_cs.shape = d_box
+		d_cs.transform = db["tf"] as Transform3D
+		col_body.add_child(d_cs)
 
 	_road_mesh_inst = MeshInstance3D.new()
 	_road_mesh_inst.name = "RaceTrackRoadMesh"
@@ -589,6 +611,14 @@ func _build_track_geometry_and_collision() -> void:
 		if p_nor:
 			p_mat.normal_enabled = true; p_mat.normal_texture = p_nor; p_mat.normal_scale = 0.7
 		_pillar_mm = _add_mm(pm, p_mat, pillar_tfs)
+		var pil_cyl := CylinderShape3D.new()
+		pil_cyl.radius = 0.78
+		pil_cyl.height = 1.0
+		for p_tf: Transform3D in pillar_tfs:
+			var p_cs := CollisionShape3D.new()
+			p_cs.shape = pil_cyl
+			p_cs.transform = p_tf
+			col_body.add_child(p_cs)
 
 	_build_loop_neon_rings(lamp_positions)
 

@@ -139,6 +139,9 @@ var _strings: Dictionary = {}
 var _fallback_strings: Dictionary = {}
 var minigame_states: Dictionary = {}
 var _test_config_path: String = ""
+var _test_saves_dir: String = ""
+const MAX_SAVE_SLOTS := 100
+var _save_seq: int = 0
 
 
 func _ready() -> void:
@@ -292,35 +295,173 @@ func get_config_path() -> String:
 	return "user://config.cfg"
 
 
-func get_save_path() -> String:
+func get_saves_dir() -> String:
+	if _test_saves_dir != "":
+		return _test_saves_dir
+	return get_config_path().get_base_dir().path_join("saves")
+
+
+func _ensure_saves_dir() -> void:
+	var sdir := get_saves_dir()
+	if not DirAccess.dir_exists_absolute(sdir):
+		DirAccess.make_dir_recursive_absolute(sdir)
+
+
+func _legacy_save_path() -> String:
 	return get_config_path().get_base_dir().path_join("savegame.cfg")
 
 
+func get_save_path() -> String:
+	var saves := list_saves()
+	if not saves.is_empty():
+		return str(saves[0]["path"])
+	if FileAccess.file_exists(_legacy_save_path()):
+		return _legacy_save_path()
+	return get_saves_dir().path_join("save_latest.cfg")
+
+
+func list_saves() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var sdir := get_saves_dir()
+	if DirAccess.dir_exists_absolute(sdir):
+		var d := DirAccess.open(sdir)
+		if d != null:
+			d.list_dir_begin()
+			var fname := d.get_next()
+			while fname != "":
+				if not d.current_is_dir() and fname.ends_with(".cfg"):
+					var sid := fname.substr(0, fname.length() - 4)
+					var fpath := sdir.path_join(fname)
+					var cfg := ConfigFile.new()
+					if cfg.load(fpath) == OK:
+						var shot_name := str(cfg.get_value("meta", "shot", sid + ".png"))
+						out.append({
+							"id": sid,
+							"path": fpath,
+							"shot_path": sdir.path_join(shot_name),
+							"saved_at": str(cfg.get_value("meta", "saved_at", "")),
+							"unix_ms": int(cfg.get_value("meta", "unix_ms", 0)),
+							"zone": str(cfg.get_value("meta", "zone", "zone_valley")),
+							"chips": int(cfg.get_value("meta", "chips", 0)),
+						})
+				fname = d.get_next()
+			d.list_dir_end()
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ua := int(a["unix_ms"])
+		var ub := int(b["unix_ms"])
+		if ua != ub:
+			return ua > ub
+		return str(a["id"]) > str(b["id"])
+	)
+	return out
+
+
 func has_save() -> bool:
-	return FileAccess.file_exists(get_save_path())
+	return (not list_saves().is_empty()) or FileAccess.file_exists(_legacy_save_path())
 
 
 func get_save_timestamp() -> String:
+	var saves := list_saves()
+	if not saves.is_empty():
+		return str(saves[0]["saved_at"])
 	var cfg := ConfigFile.new()
-	if cfg.load(get_save_path()) != OK:
+	if cfg.load(_legacy_save_path()) != OK:
 		return ""
 	return str(cfg.get_value("meta", "saved_at", ""))
 
 
-func save_game_state(data: Dictionary) -> int:
+func delete_save(save_id: String) -> bool:
+	if save_id == "":
+		return false
+	var sdir := get_saves_dir()
+	var cfg_p := sdir.path_join(save_id + ".cfg")
+	var png_p := sdir.path_join(save_id + ".png")
+	var deleted := false
+	if FileAccess.file_exists(cfg_p):
+		DirAccess.remove_absolute(cfg_p)
+		deleted = true
+	if FileAccess.file_exists(png_p):
+		DirAccess.remove_absolute(png_p)
+	return deleted
+
+
+func _prune_old_saves() -> void:
+	var saves := list_saves()
+	while saves.size() > MAX_SAVE_SLOTS:
+		var oldest: Dictionary = saves.pop_back()
+		delete_save(str(oldest["id"]))
+
+
+func _write_save_screenshot(shot_path: String, screenshot: Image, zone_key: String) -> void:
+	var img: Image = null
+	if screenshot != null and not screenshot.is_empty():
+		img = screenshot.duplicate()
+		var sw := img.get_width()
+		var sh := img.get_height()
+		if sw > 480 or sh > 270:
+			var sc := minf(480.0 / float(maxi(sw, 1)), 270.0 / float(maxi(sh, 1)))
+			img.resize(maxi(int(round(float(sw) * sc)), 64), maxi(int(round(float(sh) * sc)), 36), Image.INTERPOLATE_BILINEAR)
+	else:
+		# Crisp tinted preview thumbnail fallback when headless or viewport texture unavailable
+		var bg := Color(0.14, 0.24, 0.16)
+		if zone_key == "zone_lava":
+			bg = Color(0.42, 0.10, 0.04)
+		elif zone_key == "zone_labyrinth":
+			bg = Color(0.10, 0.12, 0.18)
+		elif zone_key == "zone_casino":
+			bg = Color(0.28, 0.20, 0.08)
+		elif zone_key == "zone_sky":
+			bg = Color(0.20, 0.38, 0.62)
+		elif zone_key == "zone_race":
+			bg = Color(0.22, 0.24, 0.28)
+		img = Image.create(320, 180, false, Image.FORMAT_RGBA8)
+		img.fill(bg)
+	img.save_png(shot_path)
+
+
+func save_game_state(data: Dictionary, screenshot: Image = null) -> int:
+	_ensure_saves_dir()
+	var sdir := get_saves_dir()
+	var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
+	_save_seq = (_save_seq + 1) % 1000
+	var save_id := "save_%013d_%03d" % [now_ms, _save_seq]
+	var cfg_path := sdir.path_join(save_id + ".cfg")
+	var shot_name := save_id + ".png"
+	var meta_in: Dictionary = data.get("meta_info", {}) as Dictionary
+	var zone_key := str(meta_in.get("zone", "zone_valley"))
+	_write_save_screenshot(sdir.path_join(shot_name), screenshot, zone_key)
+
 	var cfg := ConfigFile.new()
-	cfg.set_value("meta", "version", 1)
+	cfg.set_value("meta", "version", 2)
+	cfg.set_value("meta", "id", save_id)
 	cfg.set_value("meta", "saved_at", Time.get_datetime_string_from_system(false, true))
+	cfg.set_value("meta", "unix_ms", now_ms)
+	cfg.set_value("meta", "zone", zone_key)
+	cfg.set_value("meta", "chips", int(meta_in.get("chips", 0)))
+	cfg.set_value("meta", "shot", shot_name)
 	for sec_name in data.keys():
+		if str(sec_name) == "meta_info":
+			continue
 		var sec = data[sec_name]
 		if sec is Dictionary:
 			for k in (sec as Dictionary).keys():
 				cfg.set_value(str(sec_name), str(k), sec[k])
-	return cfg.save(get_save_path())
+	var err := cfg.save(cfg_path)
+	if err == OK:
+		_prune_old_saves()
+	return err
 
 
-func load_game_state() -> Dictionary:
-	var path := get_save_path()
+func load_game_state(save_id: String = "") -> Dictionary:
+	var path := ""
+	if save_id != "":
+		path = get_saves_dir().path_join(save_id + ".cfg")
+	else:
+		var saves := list_saves()
+		if not saves.is_empty():
+			path = str(saves[0]["path"])
+		else:
+			path = _legacy_save_path()
 	if not FileAccess.file_exists(path):
 		return {}
 	var cfg := ConfigFile.new()

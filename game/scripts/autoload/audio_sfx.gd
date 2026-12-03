@@ -446,9 +446,27 @@ func play_puzzle_snap() -> void:
 	play_tone(880.0, 0.11, "sine", 1174.6, 0.18, 0.0, 0.06)
 
 
-func play_horror_drip(pan: float = 0.0) -> void:
-	play_tone(920.0, 0.07, "sine", 1420.0, 0.14, pan)
-	play_tone(640.0, 0.09, "sine", 420.0, 0.06, pan, 0.06)
+func play_horror_drip(pan: float = 0.0, pitch_scale: float = 1.0) -> void:
+	var ps := clampf(pitch_scale, 0.72, 1.42)
+	play_tone(880.0 * ps, 0.055, "sine", 1480.0 * ps, 0.17, pan)
+	play_tone(610.0 * ps, 0.11, "sine", 380.0 * ps, 0.075, clampf(pan * 0.65, -1.0, 1.0), 0.055)
+	play_tone(920.0 * ps, 0.08, "sine", 1320.0 * ps, 0.04, clampf(-pan * 0.4, -1.0, 1.0), 0.19)
+
+
+func play_horror_dread(pan: float = 0.0, kind: int = 0) -> void:
+	if kind == 0:
+		# Distant stone scrape & sub-bass cave groan
+		play_tone(58.0, 0.95, "saw", 38.0, 0.22, pan * 0.5)
+		play_tone(310.0, 0.65, "noise", 160.0, 0.11, pan, 0.08)
+	elif kind == 1:
+		# Chilling breath rasp right behind the player
+		play_tone(960.0, 0.70, "noise", 290.0, 0.14, pan)
+		play_tone(72.0, 0.85, "triangle", 46.0, 0.16, 0.0, 0.04)
+	else:
+		# Eerie metallic knock echoing far away in lower catacombs
+		play_tone(185.0, 0.16, "triangle", 120.0, 0.20, pan)
+		play_tone(180.0, 0.14, "sine", 110.0, 0.10, -pan * 0.5, 0.24)
+		play_tone(175.0, 0.12, "sine", 98.0, 0.05, pan * 0.3, 0.48)
 
 
 func play_horror_flicker(pan: float = 0.0) -> void:
@@ -720,19 +738,20 @@ func _fill_music_buffer(delta: float) -> void:
 	_music_timer -= delta
 	if _music_timer <= 0.0:
 		if _music_mode == "labyrinth":
-			_music_timer = 1.85
+			_music_timer = 1.65
 			var horror_clusters := [
-				[73.4, 110.0, 116.5],
-				[65.4, 98.0, 103.8],
-				[61.7, 92.5, 138.6],
-				[69.3, 103.8, 155.6]
+				[55.0, 82.4, 116.5],
+				[49.0, 73.4, 103.8],
+				[46.2, 69.3, 138.6],
+				[51.9, 77.8, 155.6]
 			]
 			var hc: Array = horror_clusters[_music_step % horror_clusters.size()]
 			_music_step += 1
-			_music_notes.append({"freq": float(hc[0]), "t": 0.0, "dur": 1.80, "phase": 0.0, "wave": "triangle", "vol": 0.085})
-			_music_notes.append({"freq": float(hc[1]), "t": 0.0, "dur": 1.65, "phase": 0.0, "wave": "sine", "vol": 0.055})
+			_music_notes.append({"freq": float(hc[0]), "t": 0.0, "dur": 1.62, "phase": 0.0, "wave": "saw", "vol": 0.055})
+			_music_notes.append({"freq": float(hc[0]) * 1.5, "t": 0.0, "dur": 1.60, "phase": 0.0, "wave": "triangle", "vol": 0.070})
+			_music_notes.append({"freq": float(hc[1]), "t": 0.0, "dur": 1.50, "phase": 0.0, "wave": "sine", "vol": 0.055})
 			if _music_step % 2 == 0:
-				_music_notes.append({"freq": float(hc[2]), "t": 0.0, "dur": 0.90, "phase": 0.0, "wave": "sine", "vol": 0.032})
+				_music_notes.append({"freq": float(hc[2]), "t": 0.0, "dur": 0.95, "phase": 0.0, "wave": "sine", "vol": 0.036})
 		elif _music_mode == "casino":
 			_music_timer = 1.45
 			var chords := [

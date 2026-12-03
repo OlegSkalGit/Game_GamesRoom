@@ -9,6 +9,7 @@ signal sanctuary_claimed
 signal clue_discovered(total_found: int)
 signal random_door_entered
 signal lava_portal_entered
+signal dread_pulse
 
 const TILE := 6.0
 const GRID_N := 69 # 34x34 logical maze cells (odd indices 1..67) -> 414m x 414m under whole valley
@@ -62,12 +63,17 @@ var _tp_cooldown: float = 0.0
 var _caught_cooldown: float = 0.0
 var _door_prev_z: float = 0.0
 var _door_tracking: bool = false
-var _ambience_timer: float = 3.2
-var _whisper_cd: float = 5.5
+var _ambience_timer: float = 1.6
+var _whisper_cd: float = 4.5
+var _dread_timer: float = 5.5
 var _heartbeat_cd: float = 0.0
 var _blackout_t: float = 0.0
 var _flicker_sfx_cd: float = 0.0
 var _chase_intensity: float = 0.0
+var _drip_drops: Array[Dictionary] = []
+var _drip_mm: MultiMeshInstance3D
+var _phantom_eyes: Node3D
+var _phantom_t: float = 0.0
 
 
 func build_labyrinth(p_player: Node3D) -> void:
@@ -76,6 +82,7 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_geometry_and_colliders()
 	_build_lamps()
 	_build_horror_props()
+	_build_ambient_drips_and_phantom()
 	_build_teleports()
 	_build_lava_portals()
 	_build_entrance_teleport_door()
@@ -300,6 +307,7 @@ func _generate_maze() -> void:
 func _generate_elevations() -> void:
 	_tile_elev.resize(GRID_N * GRID_N)
 	_tile_elev.fill(0.0)
+	# 5 vertical dungeon floors: -10.2m (Deep Abyss -3F), -6.8m (-2F), -3.4m (-1F), 0.0m (Main 0F), +3.0m (Upper Vault +1F)
 	for cz: int in range(1, GRID_N - 1, 2):
 		for cx: int in range(1, GRID_N - 1, 2):
 			if not is_tile_open(cx, cz):
@@ -307,34 +315,50 @@ func _generate_elevations() -> void:
 			var t := Vector2i(cx, cz)
 			if (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 4.0 or (cx == 35 and cz >= 27):
 				continue
-			var field := sin(float(cx) * 0.24 + 0.4) * cos(float(cz) * 0.22 - 0.3) + 0.42 * cos(float(cx - cz) * 0.16)
-			if field > 0.32:
-				_tile_elev[cz * GRID_N + cx] = 1.8
-			elif field < -0.32:
-				_tile_elev[cz * GRID_N + cx] = -2.2
+			var h_field := cos(float(cx - 35) * 0.095) * sin(float(cz - 29) * 0.095) * 6.0 - 3.6 + sin(float(cx + cz) * 0.14) * 4.2 + cos(float(cx) * 0.22 - float(cz) * 0.18) * 2.8
+			if h_field < -8.2:
+				_tile_elev[cz * GRID_N + cx] = -10.2
+			elif h_field < -4.8:
+				_tile_elev[cz * GRID_N + cx] = -6.8
+			elif h_field < -1.6:
+				_tile_elev[cz * GRID_N + cx] = -3.4
+			elif h_field > 1.8:
+				_tile_elev[cz * GRID_N + cx] = 3.0
+			else:
+				_tile_elev[cz * GRID_N + cx] = 0.0
 
-	# Ensure adjacent open odd chambers differ by at most 2.2m (<= 20 deg slope on 6m stair/ramp)
-	for _pass: int in range(3):
+	# Guarantee every stair/ramp step between adjacent chambers differs by <= 3.6m (smooth multi-floor climbs/descents!)
+	var is_locked_flat := func(lx: int, lz: int) -> bool:
+		var t := Vector2i(lx, lz)
+		return (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 4.0 or (lx == 35 and lz >= 27)
+	for _pass: int in range(8):
 		for tz: int in range(1, GRID_N - 1):
 			for tx: int in range(1, GRID_N - 1):
 				if not is_tile_open(tx, tz):
 					continue
+				var ax := -1
+				var bx := -1
+				var az := -1
+				var bz := -1
 				if (tx % 2 == 0) and (tz % 2 == 1):
-					var e_l := _tile_elev[tz * GRID_N + (tx - 1)]
-					var e_r := _tile_elev[tz * GRID_N + (tx + 1)]
-					if absf(e_r - e_l) > 2.5:
-						if Vector2i(tx - 1, tz).distance_to(ENTRANCE_TILE) > Vector2i(tx + 1, tz).distance_to(ENTRANCE_TILE):
-							_tile_elev[tz * GRID_N + (tx - 1)] = 0.0
-						else:
-							_tile_elev[tz * GRID_N + (tx + 1)] = 0.0
+					ax = tx - 1; az = tz; bx = tx + 1; bz = tz
 				elif (tx % 2 == 1) and (tz % 2 == 0):
-					var e_n := _tile_elev[(tz - 1) * GRID_N + tx]
-					var e_s := _tile_elev[(tz + 1) * GRID_N + tx]
-					if absf(e_s - e_n) > 2.5:
-						if Vector2i(tx, tz - 1).distance_to(ENTRANCE_TILE) > Vector2i(tx, tz + 1).distance_to(ENTRANCE_TILE):
-							_tile_elev[(tz - 1) * GRID_N + tx] = 0.0
-						else:
-							_tile_elev[(tz + 1) * GRID_N + tx] = 0.0
+					ax = tx; az = tz - 1; bx = tx; bz = tz + 1
+				else:
+					continue
+				var ea := _tile_elev[az * GRID_N + ax]
+				var eb := _tile_elev[bz * GRID_N + bx]
+				if absf(eb - ea) > 3.6:
+					var lock_a: bool = is_locked_flat.call(ax, az)
+					var lock_b: bool = is_locked_flat.call(bx, bz)
+					if lock_a and not lock_b:
+						_tile_elev[bz * GRID_N + bx] = clampf(ea + signf(eb - ea) * 3.4, -10.2, 3.0)
+					elif lock_b and not lock_a:
+						_tile_elev[az * GRID_N + ax] = clampf(eb + signf(ea - eb) * 3.4, -10.2, 3.0)
+					elif Vector2i(ax, az).distance_to(ENTRANCE_TILE) > Vector2i(bx, bz).distance_to(ENTRANCE_TILE):
+						_tile_elev[az * GRID_N + ax] = clampf(eb + signf(ea - eb) * 3.4, -10.2, 3.0)
+					else:
+						_tile_elev[bz * GRID_N + bx] = clampf(ea + signf(eb - ea) * 3.4, -10.2, 3.0)
 
 	var min_e := 0.0
 	var max_e := 0.0
@@ -462,7 +486,7 @@ func _build_geometry_and_colliders() -> void:
 						_add_quad(st_f, Vector3(x0, y0_nw, z0), Vector3(x1, y0_ne, z0), Vector3(x1, y0_se, z1), Vector3(x0, y0_sw, z1), Vector3.UP)
 					else:
 						# Staircase on even parity tiles, smooth ramp descent on odd parity tiles
-						var steps := 10 if ((tx + tz) % 2 == 0) else 1
+						var steps := 14 if ((tx + tz) % 2 == 0) else 1
 						for si: int in range(steps):
 							var u0 := float(si) / float(steps)
 							var u1 := float(si + 1) / float(steps)
@@ -620,8 +644,9 @@ func _build_geometry_and_colliders() -> void:
 						s_cs.transform = Transform3D(rb, Vector3(cx, mid_y, cz) - (rb * Vector3(0.0, 0.18, 0.0)))
 					body.add_child(s_cs)
 
-	# Merge consecutive closed X-runs per row into minimal BoxShape3Ds (leave Casino stairwell shaft tx=35, tz=31..34 unobstructed!)
-	const COLLIDER_WALL_H := WALL_H + 4.4
+	# Merge consecutive closed X-runs per row into minimal BoxShape3Ds spanning full multi-floor vertical range!
+	var col_wall_h := (_elev_stats.y - _elev_stats.x) + WALL_H + 1.4
+	var col_wall_mid_y := FLOOR_Y + (_elev_stats.x + _elev_stats.y + WALL_H) * 0.5
 	for tz in range(GRID_N):
 		var run_start := -1
 		for tx in range(GRID_N + 1):
@@ -633,10 +658,10 @@ func _build_geometry_and_colliders() -> void:
 				var run_len := tx - run_start
 				var cs := CollisionShape3D.new()
 				var box := BoxShape3D.new()
-				var b_sz := Vector3(float(run_len) * TILE, COLLIDER_WALL_H, TILE)
+				var b_sz := Vector3(float(run_len) * TILE, col_wall_h, TILE)
 				var b_pos := Vector3(
 					ORIGIN_X + (float(run_start) + float(run_len) * 0.5) * TILE,
-					FLOOR_Y - 2.3 + COLLIDER_WALL_H * 0.5,
+					col_wall_mid_y,
 					ORIGIN_Z + (float(tz) + 0.5) * TILE
 				)
 				box.size = b_sz
@@ -650,7 +675,7 @@ func _build_geometry_and_colliders() -> void:
 	var x_max := ORIGIN_X + float(GRID_N) * TILE + 4.0
 	var z_min := ORIGIN_Z - 4.0
 	var z_max := ORIGIN_Z + float(GRID_N) * TILE + 4.0
-	var roof_y := FLOOR_Y + 1.85 + WALL_H + 0.25
+	var roof_y := FLOOR_Y + _elev_stats.y + WALL_H + 0.25
 	for slab: Array in [
 		[Vector2(x_min, z_min), Vector2(x_max, -27.2)],
 		[Vector2(x_min, -1.8), Vector2(x_max, z_max)],
@@ -1749,6 +1774,57 @@ func _build_lava_portals() -> void:
 			portal_idx += 1
 
 
+func _build_ambient_drips_and_phantom() -> void:
+	_drip_drops.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 67891
+	var drip_mat := StandardMaterial3D.new()
+	drip_mat.albedo_color = Color(0.55, 0.82, 0.96, 0.78)
+	drip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drip_mat.emission_enabled = true
+	drip_mat.emission = Color(0.28, 0.62, 0.85)
+	drip_mat.emission_energy_multiplier = 1.6
+	var dm := SphereMesh.new(); dm.radius = 0.045; dm.height = 0.14; dm.radial_segments = 6; dm.rings = 3; dm.material = drip_mat
+
+	var cands: Array[Vector2i] = []
+	for tz: int in range(3, GRID_N - 3):
+		for tx: int in range(3, GRID_N - 3):
+			if is_tile_open(tx, tz) and int(_get_stair_endpoints(tx, tz)[0]) == 0 and (Vector2i(tx, tz) - ENTRANCE_TILE).length() > 3.5:
+				cands.append(Vector2i(tx, tz))
+	_shuffle_with_rng(cands, rng)
+	var take_n := mini(88, cands.size())
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = dm
+	mm.instance_count = take_n
+	for i: int in range(take_n):
+		var t := cands[i]
+		var wp := tile_to_world(t.x, t.y)
+		var ox := rng.randf_range(-1.9, 1.9)
+		var oz := rng.randf_range(-1.9, 1.9)
+		_drip_drops.append({"x": wp.x + ox, "z": wp.z + oz, "fy": wp.y, "spd": rng.randf_range(0.65, 1.25), "ph": rng.randf()})
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(wp.x + ox, wp.y + 1.5, wp.z + oz)))
+	_drip_mm = MultiMeshInstance3D.new()
+	_drip_mm.name = "LabWaterDripsMM"
+	_drip_mm.multimesh = mm
+	_drip_mm.visibility_range_end = 42.0
+	_drip_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_drip_mm)
+
+	# Fleeting phantom silhouette eyes appearing briefly in dark corridors on dread pulses
+	_phantom_eyes = Node3D.new()
+	_phantom_eyes.name = "LabPhantomEyes"
+	_phantom_eyes.visible = false
+	var eye_m := StandardMaterial3D.new()
+	eye_m.albedo_color = Color(1.0, 0.08, 0.08)
+	eye_m.emission_enabled = true; eye_m.emission = Color(1.0, 0.05, 0.05); eye_m.emission_energy_multiplier = 7.5
+	var es := SphereMesh.new(); es.radius = 0.065; es.height = 0.10; es.material = eye_m
+	for sx: float in [-0.12, 0.12]:
+		var emi := MeshInstance3D.new(); emi.mesh = es; emi.position = Vector3(sx, 0.0, 0.0)
+		_phantom_eyes.add_child(emi)
+	add_child(_phantom_eyes)
+
+
 func _build_entrance_teleport_door() -> void:
 	# One-way Directional Portal Doorway across stairwell bottom (14.5, -14.0, -27.05):
 	# Walking IN from stairs (+Z -> -Z) warps immediately to a random deep room;
@@ -2204,6 +2280,9 @@ func _process(delta: float) -> void:
 	var in_labyrinth := p_pos.y < -2.0 and p_pos.y >= -36.0
 	if not in_labyrinth:
 		_door_tracking = false
+		_phantom_t = 0.0
+		if is_instance_valid(_phantom_eyes):
+			_phantom_eyes.visible = false
 		for l: OmniLight3D in _light_pool:
 			l.light_energy = 0.0
 		_chase_intensity = 0.0
@@ -2333,15 +2412,60 @@ func _process(delta: float) -> void:
 						teleport_shortcut.emit()
 					return
 
-	# Scary ambient stone drips & cold whispers from the shadows
+	# Ambient ceiling water drops + creepy dread (distant scrapes, hallucinations, deep whispers)
 	_ambience_timer -= delta
 	if _ambience_timer <= 0.0:
-		_ambience_timer = randf_range(2.8, 6.2)
-		AudioSfx.play_horror_drip(randf_range(-0.8, 0.8))
+		_ambience_timer = randf_range(0.85, 2.35)
+		var drip_pan := randf_range(-0.92, 0.92)
+		AudioSfx.play_horror_drip(drip_pan, randf_range(0.76, 1.36))
+		if randf() < 0.38:
+			AudioSfx.play_horror_drip(-drip_pan * 0.6, randf_range(0.82, 1.28))
+
 	_whisper_cd -= delta
 	if _whisper_cd <= 0.0:
-		_whisper_cd = randf_range(6.0, 12.0)
-		AudioSfx.play_horror_whisper(randf_range(-0.9, 0.9))
+		_whisper_cd = randf_range(4.8, 9.5)
+		AudioSfx.play_horror_whisper(randf_range(-0.95, 0.95))
+
+	_dread_timer -= delta
+	if _dread_timer <= 0.0:
+		_dread_timer = randf_range(5.2, 10.5)
+		var d_pan := randf_range(-0.9, 0.9)
+		AudioSfx.play_horror_dread(d_pan, randi() % 3)
+		if p_pos.y < FLOOR_Y - 1.5 and randf() < 0.45:
+			_blackout_t = maxf(_blackout_t, 0.55)
+		dread_pulse.emit()
+		if is_instance_valid(_phantom_eyes):
+			var pc_cam: Camera3D = _player.get_camera() if _player.has_method("get_camera") else null
+			var fwd: Vector3 = (-pc_cam.global_transform.basis.z) if pc_cam != null else Vector3.FORWARD
+			var h_dir := Vector3(fwd.x, 0.0, fwd.z).normalized()
+			if randf() < 0.45:
+				h_dir = -h_dir
+			var ep := p_pos + h_dir * randf_range(13.0, 20.0)
+			var et := world_to_tile(ep)
+			if is_tile_open(et.x, et.y):
+				_phantom_eyes.global_position = Vector3(ep.x, get_floor_y_at(ep.x, ep.z) + 1.85, ep.z)
+				_phantom_eyes.look_at(p_pos + Vector3(0.0, 1.6, 0.0), Vector3.UP)
+				_phantom_eyes.visible = true
+				_phantom_t = 1.35
+
+	if _phantom_t > 0.0:
+		_phantom_t -= delta
+		if is_instance_valid(_phantom_eyes) and (_phantom_t <= 0.0 or _phantom_eyes.global_position.distance_to(p_pos) < 6.5):
+			_phantom_eyes.visible = false
+			_phantom_t = 0.0
+
+	if _drip_mm and _drip_mm.multimesh:
+		for di: int in range(_drip_drops.size()):
+			var d_info: Dictionary = _drip_drops[di]
+			var bx := float(d_info["x"])
+			var bz := float(d_info["z"])
+			if absf(bx - p_pos.x) > 34.0 or absf(bz - p_pos.z) > 34.0:
+				continue
+			var fy := float(d_info["fy"])
+			var cy := fy + WALL_H - 0.15
+			var fall_u := fposmod(t_now * float(d_info["spd"]) + float(d_info["ph"]), 1.0)
+			var dy := lerpf(cy, fy + 0.05, fall_u * fall_u)
+			_drip_mm.multimesh.set_instance_transform(di, Transform3D(Basis.IDENTITY, Vector3(bx, dy, bz)))
 
 	# Stalker, Crawler & Wraith AI + Camera-Relative Directional Proximity Sound
 	var p_cam: Camera3D = _player.get_camera() if _player.has_method("get_camera") else null

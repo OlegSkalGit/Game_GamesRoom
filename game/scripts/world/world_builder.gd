@@ -688,8 +688,8 @@ func _build_terrain3d(player: Node3D) -> void:
 		mat.shader_override = _t3d_lightweight_shader
 		mat.shader_override_enabled = true
 	mat.set_shader_param("noise_texture", _t3d_noise_tex)
-	mat.set_shader_param("auto_slope", 1.15)
-	mat.set_shader_param("blend_sharpness", 0.88)
+	mat.set_shader_param("auto_slope", 0.72)
+	mat.set_shader_param("blend_sharpness", 0.42)
 	terrain.material = mat
 
 	var assets := Terrain3DAssets.new()
@@ -944,43 +944,56 @@ func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: 
 
 
 func _apply_terrain_track_cleanup(res: int, sand_pair: Array[Texture2D], floor_pair: Array[Texture2D]) -> void:
-	# Paint sandy shores and pine needle patches cleanly outside Casino footprint
+	# Paint EVERY control texel continuously (step = 1) so no grid-aligned circles form from skipped odd texels!
 	if sand_pair.size() == 2 or floor_pair.size() == 2:
-		for pz in range(8, res - 8, 2):
+		for pz in range(4, res - 4):
 			var wz := -TERRAIN_HALF + float(pz)
-			for px in range(8, res - 8, 2):
+			var near_cobble := (wz >= 12.0 and wz <= 66.0)
+			var near_trails_box := absf(wz) < 120.0
+			for px in range(4, res - 4):
 				var wx := -TERRAIN_HALF + float(px)
 				if absf(wx) < 23.0 and absf(wz) < 13.0:
 					continue
 				var h := sample_height(wx, wz)
+				var pos := Vector3(wx, 0.0, wz)
 				if h < WATER_LEVEL + 0.75 and sand_pair.size() == 2:
-					var pos := Vector3(wx, 0.0, wz)
 					terrain.data.set_control_auto(pos, false)
 					terrain.data.set_control_base_id(pos, 2)
 					terrain.data.set_control_overlay_id(pos, 0)
 					var blend := clampf((h - (WATER_LEVEL - 0.3)) / 1.05, 0.0, 1.0)
 					terrain.data.set_control_blend(pos, blend * 0.85)
-				elif h > WATER_LEVEL + 1.4 and (absf(wx) > 25.0 or absf(wz) > 16.0) and floor_pair.size() == 2:
-					var on_trail := (wz >= 12.0 and wz <= 66.0 and absf(wx - cobble_road_x(wz)) < 3.0)
-					if not on_trail:
-						for t_i: int in range(28):
-							var u := float(t_i) / 27.0
-							if Vector2(wx, wz).distance_to(mirror_trail_pos(u)) < 2.2 or Vector2(wx, wz).distance_to(east_trail_pos(u)) < 2.2:
-								on_trail = true; break
-					if on_trail and sand_pair.size() == 2:
-						var pos_t := Vector3(wx, 0.0, wz)
-						terrain.data.set_control_auto(pos_t, false)
-						terrain.data.set_control_base_id(pos_t, 2)
-						terrain.data.set_control_overlay_id(pos_t, 0)
-						terrain.data.set_control_blend(pos_t, 0.25)
+					continue
+
+				var on_trail := near_cobble and absf(wx - cobble_road_x(wz)) < 3.0
+				if (not on_trail) and near_trails_box and absf(wx) < 120.0:
+					for t_i: int in range(28):
+						var u := float(t_i) / 27.0
+						if Vector2(wx, wz).distance_to(mirror_trail_pos(u)) < 2.2 or Vector2(wx, wz).distance_to(east_trail_pos(u)) < 2.2:
+							on_trail = true; break
+				if on_trail and sand_pair.size() == 2:
+					terrain.data.set_control_auto(pos, false)
+					terrain.data.set_control_base_id(pos, 2)
+					terrain.data.set_control_overlay_id(pos, 0)
+					terrain.data.set_control_blend(pos, 0.25)
+				elif floor_pair.size() == 2 and h > WATER_LEVEL + 0.75:
+					var sx := absf(sample_height(wx + 1.0, wz) - sample_height(wx - 1.0, wz)) * 0.5
+					var sz := absf(sample_height(wx, wz + 1.0) - sample_height(wx, wz - 1.0)) * 0.5
+					var slope := maxf(sx, sz)
+					if slope < 0.72:
+						var warp_x := wx + sin(wz * 0.085) * 4.5
+						var warp_z := wz + cos(wx * 0.085) * 4.5
+						var n_val := _noise_detail.get_noise_2d(warp_x * 0.24, warp_z * 0.24) + _noise_hills.get_noise_2d(wx * 0.55, wz * 0.55) * 0.45
+						terrain.data.set_control_auto(pos, false)
+						terrain.data.set_control_base_id(pos, 0)
+						terrain.data.set_control_overlay_id(pos, 3)
+						terrain.data.set_control_blend(pos, clampf(0.42 + n_val * 0.85, 0.0, 0.92))
+					elif slope < 1.15:
+						terrain.data.set_control_auto(pos, false)
+						terrain.data.set_control_base_id(pos, 0)
+						terrain.data.set_control_overlay_id(pos, 1)
+						terrain.data.set_control_blend(pos, clampf((slope - 0.72) / 0.43, 0.0, 1.0))
 					else:
-						var n_val := _noise_detail.get_noise_2d(wx * 0.4, wz * 0.4)
-						if n_val > 0.14:
-							var pos2 := Vector3(wx, 0.0, wz)
-							terrain.data.set_control_auto(pos2, false)
-							terrain.data.set_control_base_id(pos2, 0)
-							terrain.data.set_control_overlay_id(pos2, 3)
-							terrain.data.set_control_blend(pos2, clampf((n_val - 0.14) * 3.2, 0.0, 0.88))
+						terrain.data.set_control_auto(pos, true)
 	# Cut Terrain3D stairwell hole cleanly underneath East Casino basement & tunnel mouth (hidden under building/North terrace)
 	for hx: int in range(13, 17):
 		for hz: int in range(-9, -2):
@@ -1797,15 +1810,21 @@ func _build_cosmo_forest() -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202612
-	for i in range(960):
-		var wx := rng.randf_range(-195.0, 195.0)
-		var wz := rng.randf_range(-195.0, 195.0)
+	for i in range(2400):
+		var outskirt_bias := (i % 5 >= 2)
+		var wx := rng.randf_range(-236.0, 236.0)
+		var wz := rng.randf_range(-236.0, 236.0)
+		if outskirt_bias and maxf(absf(wx), absf(wz)) < 105.0:
+			var ang := rng.randf() * TAU
+			var rad := rng.randf_range(115.0, 236.0)
+			wx = clampf(cos(ang) * rad, -236.0, 236.0)
+			wz = clampf(sin(ang) * rad, -236.0, 236.0)
 		if absf(wx) < 30.0 and absf(wz) < 20.5:
 			continue
 		if _is_near_road_or_track(wx, wz, 5.2):
 			continue
 		var h := sample_height(wx, wz)
-		if h < WATER_LEVEL + 0.85:
+		if h < WATER_LEVEL + 0.85 or h > 48.0:
 			continue
 		var sc := rng.randf_range(0.75, 1.44)
 		var b := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf() * TAU, rng.randf_range(-0.04, 0.04))).scaled(Vector3(sc, sc, sc))
@@ -1823,7 +1842,7 @@ func _build_cosmo_forest() -> void:
 		elif r_pick < 0.93: variant = 7
 		else: variant = 8
 		tree_buckets[variant].append(Transform3D(b, Vector3(wx, h - 0.12, wz)))
-		if Vector2(wx, wz).length() < 135.0:
+		if Vector2(wx, wz).length() < 185.0:
 			tree_collider_pts.append(Vector3(wx, h + 2.6, wz))
 
 	for bi: int in range(bush_meshes.size()):
@@ -1831,26 +1850,26 @@ func _build_cosmo_forest() -> void:
 		if bm == null:
 			continue
 		_wrap_mesh_interactive(bm, Color(0.92, 1.0, 0.88), 2.5, 0.72, 0.14, 0.45)
-		for _i in range(460):
-			var wx := rng.randf_range(-132.0, 132.0)
-			var wz := rng.randf_range(-132.0, 132.0)
+		for _i in range(1250):
+			var wx := rng.randf_range(-228.0, 228.0)
+			var wz := rng.randf_range(-228.0, 228.0)
 			if absf(wx) < 25.0 and absf(wz) < 15.0: continue
 			if _is_near_road_or_track(wx, wz, 2.8): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.55 or h > 17.5: continue
+			if h < WATER_LEVEL + 0.55 or h > 47.0: continue
 			var sc := rng.randf_range(0.80, 1.62)
 			bush_buckets[bi].append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.05, wz)))
 
 	if shrub_mesh:
 		var s_h := maxf(shrub_mesh.get_aabb().size.y, 0.30)
 		var norm_s := clampf(1.25 / s_h, 0.35, 2.2)
-		for _i in range(260):
-			var wx := rng.randf_range(-124.0, 124.0)
-			var wz := rng.randf_range(-124.0, 124.0)
+		for _i in range(720):
+			var wx := rng.randf_range(-225.0, 225.0)
+			var wz := rng.randf_range(-225.0, 225.0)
 			if absf(wx) < 25.0 and absf(wz) < 15.0: continue
 			if _is_near_road_or_track(wx, wz, 2.8): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.55 or h > 16.5: continue
+			if h < WATER_LEVEL + 0.55 or h > 47.0: continue
 			var sc := norm_s * rng.randf_range(0.82, 1.35)
 			ph_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.06, wz)))
 
@@ -1870,22 +1889,22 @@ func _build_cosmo_forest() -> void:
 			var tfs: Array[Transform3D] = []
 			for tf in list:
 				tfs.append(tf)
-			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, false, 0.0, 200.0, 10, true))
-			var sh_list := _populate_chunked_mm("TreeSh" + str(v), _make_tree_shadow_proxy(tm0.get_aabb()), null, tfs, true, 0.0, 200.0, 10, true)
+			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, false, 0.0, 240.0, 12, true))
+			var sh_list := _populate_chunked_mm("TreeSh" + str(v), _make_tree_shadow_proxy(tm0.get_aabb()), null, tfs, true, 0.0, 240.0, 12, true)
 			for sn in sh_list:
 				sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 			_tree_shadow_mms.append_array(sh_list)
 			if tm1:
-				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, false, 0.0, 200.0, 10, true)
+				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, false, 0.0, 240.0, 12, true)
 				for n in lod1_list:
 					n.visibility_range_begin = 32.0
 					n.visibility_range_end = 78.0
 				_tree_lod1_mms.append_array(lod1_list)
 			if tspr:
-				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 200.0, 10, true)
+				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 240.0, 12, true)
 				for n in spr_list:
 					n.visibility_range_begin = 76.0
-					n.visibility_range_end = 210.0
+					n.visibility_range_end = 250.0
 				_tree_sprite_mms.append_array(spr_list)
 
 	for bi: int in range(bush_meshes.size()):
@@ -1896,32 +1915,39 @@ func _build_cosmo_forest() -> void:
 		for tf in bush_buckets[bi]:
 			btfs.append(tf)
 		if btfs.size() > 0:
-			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 84.0, 135.0, 8, true))
+			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 92.0, 232.0, 10, true))
 
 	if shrub_mesh and ph_tfs.size() > 0:
-		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 84.0, 125.0, 8, true))
+		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 92.0, 230.0, 10, true))
 
 
 func _build_simple_grass_and_plants(player: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202613
 
-	# 1. Chunked SimpleGrassTextured (strictly off all roads & trails!)
+	# 1. Chunked SimpleGrassTextured across entire valley & outer foothills (-224..224, strictly off all roads & trails!)
 	var sgt_script := load("res://addons/simplegrasstextured/grass.gd") as GDScript
 	var grass_cells: Dictionary = {}
 	if sgt_script:
 		var sgt_mesh := load("res://addons/simplegrasstextured/default_mesh.tres") as Mesh
-		for _i in range(56000):
-			var wx := rng.randf_range(-108.0, 108.0)
-			var wz := rng.randf_range(-108.0, 108.0)
+		for i: int in range(148000):
+			var wx := rng.randf_range(-224.0, 224.0)
+			var wz := rng.randf_range(-224.0, 224.0)
+			if (i % 5 >= 3) and maxf(absf(wx), absf(wz)) < 98.0:
+				var ang := rng.randf() * TAU
+				var rad := rng.randf_range(102.0, 224.0)
+				wx = clampf(cos(ang) * rad, -224.0, 224.0)
+				wz = clampf(sin(ang) * rad, -224.0, 224.0)
 			if _is_near_road_or_track(wx, wz, 2.45): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.45 or h > 16.5: continue
-			var sc := rng.randf_range(0.75, 1.55)
+			if h < WATER_LEVEL + 0.45 or h > 48.0: continue
+			if absf(sample_height(wx + 1.0, wz) - h) > 1.65 or absf(sample_height(wx, wz + 1.0) - h) > 1.65:
+				continue
+			var sc := rng.randf_range(0.80, 1.68)
 			var rot := rng.randf() * TAU
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(sc, sc, sc))
-			var gx := clampi(int((wx + 108.0) / 27.0), 0, 7)
-			var gz := clampi(int((wz + 108.0) / 27.0), 0, 7)
+			var gx := clampi(int((wx + 224.0) / 37.334), 0, 11)
+			var gz := clampi(int((wz + 224.0) / 37.334), 0, 11)
 			var gk := Vector2i(gx, gz)
 			if not grass_cells.has(gk):
 				grass_cells[gk] = [] as Array[Transform3D]
@@ -1941,14 +1967,14 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			for idx in range(cell_tfs.size()):
 				sg_node.multimesh.set_instance_transform(idx, cell_tfs[idx])
 
-			sg_node.set("albedo", Color(0.24, 0.42, 0.16))
-			sg_node.set("scale_h", 0.85)
-			sg_node.set("scale_w", 1.05)
+			sg_node.set("albedo", Color(0.24, 0.44, 0.16))
+			sg_node.set("scale_h", 0.95)
+			sg_node.set("scale_w", 1.25)
 			sg_node.set("scale_var", -0.35)
 			sg_node.set("grass_strength", 0.55)
 			sg_node.set("interactive", true)
 			sg_node.set("optimization_by_distance", false)
-			sg_node.visibility_range_end = 62.0
+			sg_node.visibility_range_end = 74.0
 			sg_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sg_node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			_simple_grass_chunks.append(sg_node)
@@ -1959,7 +1985,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if player:
 				sg_singleton.call("set_player_position", player.global_position)
 
-	# 2. ALL 4 PolyHaven 3D Fern Variants
+	# 2. ALL 4 PolyHaven 3D Fern Variants across valley & outskirts
 	var fern_tints := [
 		Color(0.92, 1.02, 0.88),
 		Color(0.84, 0.98, 0.78),
@@ -1978,17 +2004,17 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		if fmesh == null:
 			continue
 		var fern_tfs: Array[Transform3D] = []
-		for _i in range(480):
-			var wx := rng.randf_range(-108.0, 108.0)
-			var wz := rng.randf_range(-108.0, 108.0)
+		for _i in range(1150):
+			var wx := rng.randf_range(-222.0, 222.0)
+			var wz := rng.randf_range(-222.0, 222.0)
 			if _is_near_road_or_track(wx, wz, 2.6): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.50 or h > 15.8: continue
+			if h < WATER_LEVEL + 0.50 or h > 47.0: continue
 			var sc := rng.randf_range(0.95, 1.95)
 			fern_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 54.0, 108.0, 7, true))
+		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 10, true))
 
-	# 3. Diverse Meadow Flora
+	# 3. Diverse Meadow Flora (valley + outskirt meadows)
 	for fl_name: String in ["flower_gazania_a_LOD0", "flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0"]:
 		var flm := _build_mesh_reg(func():
 			var m := _extract_named_mesh("res://assets/models/flower_gazania/flower_gazania.gltf", fl_name)
@@ -1998,28 +2024,28 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		if flm == null:
 			continue
 		var fl_tfs: Array[Transform3D] = []
-		for _c in range(28):
-			var cx := rng.randf_range(-92.0, 92.0)
-			var cz := rng.randf_range(-92.0, 92.0)
+		for _c in range(62):
+			var cx := rng.randf_range(-216.0, 216.0)
+			var cz := rng.randf_range(-216.0, 216.0)
 			for _k in range(4):
 				var wx := cx + rng.randf_range(-3.4, 3.4)
 				var wz := cz + rng.randf_range(-3.4, 3.4)
 				if _is_near_road_or_track(wx, wz, 2.5): continue
 				var h := sample_height(wx, wz)
-				if h < WATER_LEVEL + 0.50 or h > 14.0: continue
+				if h < WATER_LEVEL + 0.50 or h > 46.0: continue
 				var sc := rng.randf_range(0.65, 1.18)
 				fl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if fl_tfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 48.0, 95.0, 7, true))
+			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 10, true))
 
 	var wild_specs := [
-		["BlueLupine", 0, Color(0.32, 0.40, 0.95), 62, 6, Vector2(0.85, 1.45)],
-		["WhiteChamomile", 1, Color(0.97, 0.96, 0.90), 64, 7, Vector2(0.80, 1.38)],
-		["CrimsonPoppy", 2, Color(0.88, 0.20, 0.30), 52, 5, Vector2(0.82, 1.35)],
-		["WildLavender", 0, Color(0.58, 0.32, 0.86), 54, 6, Vector2(0.75, 1.28)],
-		["MeadowButtercup", 1, Color(0.98, 0.82, 0.18), 58, 6, Vector2(0.75, 1.24)],
-		["PinkFireweed", 0, Color(0.92, 0.34, 0.62), 48, 5, Vector2(0.95, 1.55)],
-		["BlueForgetMeNot", 1, Color(0.38, 0.68, 0.98), 52, 7, Vector2(0.68, 1.12)]
+		["BlueLupine", 0, Color(0.32, 0.40, 0.95), 135, 6, Vector2(0.85, 1.45)],
+		["WhiteChamomile", 1, Color(0.97, 0.96, 0.90), 140, 7, Vector2(0.80, 1.38)],
+		["CrimsonPoppy", 2, Color(0.88, 0.20, 0.30), 115, 5, Vector2(0.82, 1.35)],
+		["WildLavender", 0, Color(0.58, 0.32, 0.86), 120, 6, Vector2(0.75, 1.28)],
+		["MeadowButtercup", 1, Color(0.98, 0.82, 0.18), 125, 6, Vector2(0.75, 1.24)],
+		["PinkFireweed", 0, Color(0.92, 0.34, 0.62), 108, 5, Vector2(0.95, 1.55)],
+		["BlueForgetMeNot", 1, Color(0.38, 0.68, 0.98), 115, 7, Vector2(0.68, 1.12)]
 	]
 	for ws_def: Array in wild_specs:
 		var w_name := str(ws_def[0])
@@ -2028,21 +2054,21 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		, true)
 		var wtfs: Array[Transform3D] = []
 		for _c in range(int(ws_def[3])):
-			var cx := rng.randf_range(-98.0, 98.0)
-			var cz := rng.randf_range(-98.0, 98.0)
+			var cx := rng.randf_range(-216.0, 216.0)
+			var cz := rng.randf_range(-216.0, 216.0)
 			for _k in range(int(ws_def[4])):
 				var wx := cx + rng.randf_range(-3.8, 3.8)
 				var wz := cz + rng.randf_range(-3.8, 3.8)
 				if _is_near_road_or_track(wx, wz, 2.4): continue
 				var h := sample_height(wx, wz)
-				if h < WATER_LEVEL + 0.45 or h > 15.2: continue
+				if h < WATER_LEVEL + 0.45 or h > 46.0: continue
 				var sr: Vector2 = ws_def[5]
 				var sc := rng.randf_range(sr.x, sr.y)
 				wtfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if wtfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 52.0, 100.0, 7, true))
+			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 10, true))
 
-	# 4. 7 Varied Grass Clump Species + PolyHaven Moss Clusters
+	# 4. 7 Varied Grass Clump Species + PolyHaven Moss Clusters out to edges
 	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_large_a_LOD0", "grass_medium_01_small_a_LOD0"]:
 		var clm := _build_mesh_reg(func():
 			var m := _extract_named_mesh("res://assets/models/grass_medium_01/grass_medium_01.gltf", cl_name)
@@ -2051,32 +2077,32 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		, true)
 		if clm == null: continue
 		var cl_tfs: Array[Transform3D] = []
-		for _i in range(920):
-			var wx := rng.randf_range(-102.0, 102.0)
-			var wz := rng.randf_range(-102.0, 102.0)
+		for _i in range(2100):
+			var wx := rng.randf_range(-220.0, 220.0)
+			var wz := rng.randf_range(-220.0, 220.0)
 			if _is_near_road_or_track(wx, wz, 2.4): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.42 or h > 15.5: continue
+			if h < WATER_LEVEL + 0.42 or h > 47.0: continue
 			var sc := rng.randf_range(1.6, 3.2)
 			cl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 52.0, 102.0, 7, true))
+		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 10, true))
 
-	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 560], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 620]]:
+	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 1400], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 1500]]:
 		var eg_name := str(extra_g[0])
 		var eg_mesh := _build_mesh_reg(func():
 			return _make_grass_variety_mesh(extra_g[1] as Color, float(extra_g[2]), int(extra_g[3]))
 		, true)
 		var eg_tfs: Array[Transform3D] = []
 		for _i in range(int(extra_g[4])):
-			var wx := rng.randf_range(-96.0, 96.0)
-			var wz := rng.randf_range(-96.0, 96.0)
+			var wx := rng.randf_range(-218.0, 218.0)
+			var wz := rng.randf_range(-218.0, 218.0)
 			if _is_near_road_or_track(wx, wz, 2.4): continue
 			var h := sample_height(wx, wz)
-			if h < WATER_LEVEL + 0.42 or h > 15.8: continue
+			if h < WATER_LEVEL + 0.42 or h > 47.0: continue
 			var sc := rng.randf_range(0.85, 1.55)
 			eg_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if eg_tfs.size() > 0:
-			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 48.0, 96.0, 7, true))
+			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 10, true))
 
 	var moss_mesh := _build_mesh_reg(func():
 		var mr := _extract_merged_mesh("res://assets/models/moss_01/moss_01.gltf")
@@ -2089,19 +2115,19 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	if moss_mesh:
 		var mw := maxf(moss_mesh.get_aabb().size.x, 0.25)
 		var norm_m := clampf(0.85 / mw, 0.4, 2.5)
-		for _c in range(42):
-			var cx := rng.randf_range(-104.0, 104.0)
-			var cz := rng.randf_range(-104.0, 104.0)
+		for _c in range(135):
+			var cx := rng.randf_range(-218.0, 218.0)
+			var cz := rng.randf_range(-218.0, 218.0)
 			for _k in range(5):
 				var wx := cx + rng.randf_range(-3.2, 3.2)
 				var wz := cz + rng.randf_range(-3.2, 3.2)
 				if _is_near_road_or_track(wx, wz, 2.6): continue
 				var h := sample_height(wx, wz)
-				if h < WATER_LEVEL + 0.15 or h > 15.5: continue
+				if h < WATER_LEVEL + 0.15 or h > 46.0: continue
 				var sc := norm_m * rng.randf_range(0.75, 1.45)
 				moss_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.02, wz)))
 		if moss_tfs.size() > 0:
-			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 48.0, 104.0, 7, true))
+			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 10, true))
 
 	# 5. Floating Lake Water Lilies & Organic Marsh Reed Clusters
 	var lily_pad := CylinderMesh.new(); lily_pad.top_radius = 0.42; lily_pad.bottom_radius = 0.42; lily_pad.height = 0.03; lily_pad.radial_segments = 9
@@ -2438,12 +2464,12 @@ func _apply_graphics_settings() -> void:
 	var shadow_tier := clampi(int(ConfigManager.graphics.get("shadows", 1)), 0, 4)
 	var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
 
-	var grass_ratio := clampf(fol_density / 1.45, 0.28, 1.0)
-	var tree_ratio := clampf(tree_density / 1.45, 0.30, 1.0)
+	var grass_ratio := clampf(fol_density / 1.15, 0.35, 1.0)
+	var tree_ratio := clampf(tree_density / 1.15, 0.38, 1.0)
 	var lod_t := clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0)
-	var tree_lod0_end := lerpf(32.0, 58.0, lod_t) * dist_scale
-	var tree_lod1_end := lerpf(64.0, 118.0, lod_t) * dist_scale
-	var tree_far_end := 220.0 * dist_scale
+	var tree_lod0_end := lerpf(34.0, 62.0, lod_t) * dist_scale
+	var tree_lod1_end := lerpf(70.0, 128.0, lod_t) * dist_scale
+	var tree_far_end := 260.0 * dist_scale
 
 	for sg in _simple_grass_chunks:
 		if sg and sg.multimesh:
@@ -2453,9 +2479,9 @@ func _apply_graphics_settings() -> void:
 			)
 			sg.set("optimization_by_distance", false)
 			sg.visibility_range_begin = 0.0
-			sg.visibility_range_end = lerpf(42.0, 64.0, lod_t) * dist_scale
+			sg.visibility_range_end = lerpf(48.0, 76.0, lod_t) * dist_scale
 
-	var flora_dist := lerpf(34.0, 56.0, lod_t) * dist_scale
+	var flora_dist := lerpf(40.0, 68.0, lod_t) * dist_scale
 	for mm_list in [_fern_mms, _flower_mms, _grass_clump_mms]:
 		for mm_node in mm_list:
 			if mm_node and mm_node.multimesh:
@@ -2471,9 +2497,9 @@ func _apply_graphics_settings() -> void:
 		if mm_node and mm_node.multimesh:
 			mm_node.multimesh.visible_instance_count = mini(
 				mm_node.multimesh.instance_count,
-				int(round(float(mm_node.multimesh.instance_count) * clampf(grass_ratio + 0.14, 0.28, 1.0)))
+				int(round(float(mm_node.multimesh.instance_count) * clampf(grass_ratio + 0.14, 0.35, 1.0)))
 			)
-			mm_node.visibility_range_end = 68.0 * dist_scale
+			mm_node.visibility_range_end = 78.0 * dist_scale
 			mm_node.visibility_range_end_margin = 6.0
 			mm_node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			mm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
