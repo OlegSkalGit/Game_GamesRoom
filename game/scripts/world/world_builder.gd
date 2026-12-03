@@ -39,6 +39,7 @@ var _tree_lod1_mms: Array[MultiMeshInstance3D] = []
 var _tree_sprite_mms: Array[MultiMeshInstance3D] = []
 var _tree_shadow_mms: Array[MultiMeshInstance3D] = []
 var _weather_orb: MeshInstance3D
+var _desert_horizon: MeshInstance3D
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
 var _trail_clear_pts: PackedVector2Array = PackedVector2Array()
@@ -78,6 +79,7 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 
 	_build_lakes_and_rocks()
 	_build_cobblestone_and_trails()
+	_build_desert_horizon()
 	if yield_frames:
 		await get_tree().process_frame
 	_build_cosmo_forest()
@@ -194,8 +196,8 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
-		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.45, 0.0, 220.0)
-		var sky_far := minf(680.0, maxf(340.0, 460.0 * dist_scale) + alt_bonus)
+		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.65, 0.0, 320.0)
+		var sky_far := minf(1520.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
 		var target_far := 76.0 if (_underground_culled or _basement_ext_culled) else sky_far
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
@@ -214,6 +216,8 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 		_reed_mm.visible = ext_vis
 	if is_instance_valid(_weather_orb):
 		_weather_orb.visible = ext_vis
+	if is_instance_valid(_desert_horizon):
+		_desert_horizon.visible = ext_vis
 	if is_instance_valid(_reflection_probe):
 		_reflection_probe.visible = ext_vis
 	if is_instance_valid(race_track):
@@ -761,6 +765,114 @@ func _build_terrain3d(player: Node3D) -> void:
 	var imgs: Array[Image] = [h_img, null, c_img]
 	terrain.data.import_images(imgs, Vector3(-TERRAIN_HALF, 0.0, -TERRAIN_HALF), 0.0, 1.0)
 	_apply_terrain_track_cleanup(res, sand_pair, floor_pair)
+
+
+func _build_desert_horizon() -> void:
+	# Vast rolling desert dunes & distant sandstone mesas ringing the valley outside Terrain3D.
+	const ANG_SEGS := 128
+	const RAD_RINGS := 24
+	const INNER_HALF := 250.5
+	const EDGE_HALF := 255.2
+	const OUTER_R := 1620.0
+	var ctr := Vector2(-0.5, -0.5)
+
+	var n_basin := FastNoiseLite.new()
+	n_basin.seed = 91827
+	n_basin.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n_basin.frequency = 0.0032
+	n_basin.fractal_octaves = 3
+
+	var n_mesa := FastNoiseLite.new()
+	n_mesa.seed = 44719
+	n_mesa.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n_mesa.frequency = 0.0022
+	n_mesa.fractal_octaves = 2
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for ri in range(RAD_RINGS):
+		var u := float(ri - 1) / float(RAD_RINGS - 2) if ri >= 2 else 0.0
+		var r_frac := pow(u, 1.58)
+		for ai in range(ANG_SEGS):
+			var ang := float(ai) / float(ANG_SEGS) * TAU
+			var dir := Vector2(cos(ang), sin(ang))
+			var sq_inv := 1.0 / maxf(absf(dir.x), absf(dir.y))
+			var r0 := INNER_HALF * sq_inv
+			var r1 := EDGE_HALF * sq_inv
+			var r := r0 if ri == 0 else (r1 if ri == 1 else lerpf(r1, OUTER_R, r_frac))
+			var wp := ctr + dir * r
+			var h := 0.0
+			var col := Color(0.55, 0.52, 0.45)
+
+			if ri == 0:
+				h = sample_height(wp.x, wp.y) - 0.65
+				col = Color(0.50, 0.48, 0.43)
+			elif ri == 1:
+				h = sample_height(wp.x, wp.y) - 0.16
+			else:
+				var edge_p := ctr + dir * r1
+				var edge_h := sample_height(edge_p.x, edge_p.y) - 0.16
+				var d_past := maxf(r - r1, 0.0)
+				var foot_w := exp(-d_past / 54.0)
+				var dune_mask := smoothstep(8.0, 95.0, d_past)
+				var warp := n_basin.get_noise_2d(wp.x, wp.y)
+				var ph1 := wp.x * 0.011 + wp.y * 0.0068 + warp * 1.65
+				var ridge1 := pow(maxf(0.0, 1.0 - absf(sin(ph1))), 1.55) * 21.0 + cos(ph1) * 2.2
+				var ph2 := wp.x * -0.0055 + wp.y * 0.0135 - warp * 1.25
+				var ridge2 := pow(maxf(0.0, 1.0 - absf(sin(ph2))), 1.75) * 10.5
+				var erg := n_basin.get_noise_2d(wp.x * 0.42 + 120.0, wp.y * 0.42 - 80.0) * 14.0
+				var mesa_band := smoothstep(500.0, 720.0, r) * (1.0 - smoothstep(1260.0, 1500.0, r))
+				var mesa_t := smoothstep(0.16, 0.33, n_mesa.get_noise_2d(wp.x, wp.y)) * mesa_band
+				var h_desert := 12.0 + erg + (ridge1 + ridge2) * dune_mask + mesa_t * 48.0
+				h = lerpf(h_desert, edge_h, foot_w)
+
+				var crest_t := clampf((ridge1 + ridge2) / 28.0, 0.0, 1.0)
+				var col_sand := Color(0.84, 0.67, 0.46).lerp(Color(1.00, 0.87, 0.62), crest_t)
+				col = Color(0.55, 0.52, 0.44).lerp(col_sand, dune_mask)
+				col = col.lerp(Color(0.77, 0.53, 0.38), mesa_t * 0.85)
+
+			st.set_uv(Vector2(wp.x * 0.035, wp.y * 0.035))
+			st.set_color(col)
+			st.add_vertex(Vector3(wp.x, h, wp.y))
+
+	for ri in range(RAD_RINGS - 1):
+		var row0 := ri * ANG_SEGS
+		var row1 := (ri + 1) * ANG_SEGS
+		for ai in range(ANG_SEGS):
+			var ai_next := (ai + 1) % ANG_SEGS
+			var i00 := row0 + ai
+			var i01 := row1 + ai
+			var i10 := row0 + ai_next
+			var i11 := row1 + ai_next
+			st.add_index(i00)
+			st.add_index(i01)
+			st.add_index(i10)
+			st.add_index(i01)
+			st.add_index(i11)
+			st.add_index(i10)
+
+	st.generate_normals()
+	st.generate_tangents()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.95, 0.89, 0.78)
+	mat.albedo_texture = load("res://assets/textures/pbr/coast_sand_01/diff.jpg") as Texture2D
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://assets/textures/pbr/coast_sand_01/nor.jpg") as Texture2D
+	mat.normal_scale = 1.15
+	mat.roughness_texture = load("res://assets/textures/pbr/coast_sand_01/rough.jpg") as Texture2D
+	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat.roughness = 0.94
+	mat.vertex_color_use_as_albedo = true
+	var mesh := st.commit()
+	if mesh and mesh.get_surface_count() > 0:
+		mesh.surface_set_material(0, mat)
+
+	_desert_horizon = MeshInstance3D.new()
+	_desert_horizon.name = "DesertHorizon"
+	_desert_horizon.mesh = mesh
+	_desert_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_desert_horizon)
 
 
 func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: Image, res: int) -> void:

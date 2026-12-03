@@ -665,13 +665,27 @@ func _build_graphics_panel() -> void:
 		func(v: float): _pending_gfx["weather_mode"] = roundi(v))
 	_sld_time = _make_slider("gfx_time", 0.0, float(ConfigManager.TIME_MODE_NAMES.size() - 1), 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "t_", ConfigManager.TIME_MODE_NAMES),
-		func(v: float): _pending_gfx["day_time_mode"] = roundi(v))
+		func(v: float):
+			_pending_gfx["day_time_mode"] = roundi(v)
+			_sync_day_dur_enabled())
 	_sld_day_dur = _make_slider("gfx_day_dur", 1.0, 60.0, 1.0,
 		func(v: float) -> String: return ConfigManager.t("unit_min", "%d min") % roundi(v),
 		func(v: float): _pending_gfx["day_duration_min"] = v)
 	_sld_vol = _make_slider("gfx_volume", 0.0, 1.0, 0.05, _fmt_pct, func(v: float): _pending_audio["master_volume"] = v)
 
 	_sync_graphics_controls()
+
+
+func _sync_day_dur_enabled() -> void:
+	if not is_instance_valid(_sld_day_dur) or not is_instance_valid(_sld_time):
+		return
+	var is_cycle: bool = (roundi(_sld_time.value) == 0)
+	_sld_day_dur.editable = is_cycle
+	_sld_day_dur.focus_mode = Control.FOCUS_ALL if is_cycle else Control.FOCUS_NONE
+	_sld_day_dur.modulate = Color.WHITE if is_cycle else Color(0.58, 0.61, 0.60, 0.55)
+	var row_lbl := _sld_day_dur.get_parent().get_child(0) as Label
+	if is_instance_valid(row_lbl):
+		row_lbl.modulate = Color.WHITE if is_cycle else Color(0.62, 0.65, 0.64, 0.55)
 
 
 func _sync_graphics_controls() -> void:
@@ -701,6 +715,7 @@ func _sync_graphics_controls() -> void:
 	_sld_vol.set_value_no_signal(float(a.get("master_volume", 0.8)))
 	for cb in _gfx_slider_updaters:
 		cb.call()
+	_sync_day_dur_enabled()
 
 
 func _build_display_panel() -> void:

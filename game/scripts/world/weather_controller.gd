@@ -436,12 +436,13 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_depth_curve = 1.25
 			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 			var py := player_node.global_position.y if player_node else 6.0
-			var alt_bonus := clampf((py - 22.0) * 1.45, 0.0, 220.0)
-			var cur_far := minf(680.0, maxf(340.0, 460.0 * dist_scale) + alt_bonus)
-			var fog_scale := 0.38 if _target_weather == WeatherType.FOGGY else (0.64 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.82 if _target_weather == WeatherType.CLOUDY else 1.0))
+			var alt_bonus := clampf((py - 22.0) * 1.65, 0.0, 320.0)
+			var cur_far := minf(1520.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
+			var fog_scale := 0.30 if _target_weather == WeatherType.FOGGY else (0.56 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.78 if _target_weather == WeatherType.CLOUDY else 1.0))
 			var alt_haze := clampf((py - 90.0) / 210.0, 0.0, 0.25)
-			var f_end := clampf(minf(cur_far * 0.94, 430.0) * fog_scale, 130.0, cur_far * 0.96)
-			var f_begin := clampf(f_end * lerpf(0.32, 0.20, alt_haze), 24.0, f_end - 45.0)
+			var f_end := clampf(cur_far * 0.92 * fog_scale, 130.0, cur_far * 0.96)
+			var clear_or_cloudy := (_target_weather == WeatherType.CLEAR or _target_weather == WeatherType.CLOUDY)
+			var f_begin := clampf(f_end * lerpf(0.36 if clear_or_cloudy else 0.24, 0.22, alt_haze), 24.0, f_end - 45.0)
 			env.fog_depth_begin = f_begin
 			env.fog_depth_end = f_end
 

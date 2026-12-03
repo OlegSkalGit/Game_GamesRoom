@@ -782,6 +782,15 @@ func _run_checks() -> void:
 	main._menu._sld_scale.value = 1.15
 	main._menu._sld_weather.value = 2.0
 	if not _check(int(ConfigManager.graphics["shadows"]) == prev_sh_test and is_equal_approx(float(ConfigManager.graphics["render_scale"]), prev_sc_test) and int(ConfigManager.graphics["weather_mode"]) == prev_w_test, "Graphics sliders must NOT apply on the fly before pressing Apply!"): return
+	if not _check(not main._menu._sld_day_dur.editable, "Day Duration slider must sync disabled when opened on fixed time (%d)" % int(ConfigManager.graphics["day_time_mode"])): return
+	var prev_time_test: int = int(ConfigManager.graphics["day_time_mode"])
+	main._menu._sld_time.value = 0.0
+	if not _check(main._menu._sld_day_dur.editable, "Day Duration slider must be active when Time of Day is Cycle (0)"): return
+	for fixed_t: float in [1.0, 2.0, 3.0, 4.0]:
+		main._menu._sld_time.value = fixed_t
+		if not _check(not main._menu._sld_day_dur.editable, "Day Duration slider must be disabled for fixed time mode %.0f" % fixed_t): return
+	main._menu._sld_time.value = float(prev_time_test)
+	if not _check(main._menu._sld_day_dur.editable == (prev_time_test == 0), "Day Duration slider failed to restore disabled state matching time mode"): return
 	main._menu._open_subtab("controls")
 	if not _check(main._menu._settings_footer.visible, "Global Apply button must remain visible on Controls tab"): return
 	main._menu._open_subtab("display")
@@ -1143,7 +1152,7 @@ func _run_checks() -> void:
 	for _cf in range(4):
 		await get_tree().process_frame
 	var ug_env: Environment = world.sky3d.environment
-	if not _check(world.labyrinth.visible and not world.casino_room.visible and not world.terrain.visible and not water_root.visible and not world.sky3d.sky_enabled and not world.sky3d.lights_enabled, "Deep inside dungeon must cull exterior world, sky, AND CasinoRoom"): return
+	if not _check(world.labyrinth.visible and not world.casino_room.visible and not world.terrain.visible and not world._desert_horizon.visible and not water_root.visible and not world.sky3d.sky_enabled and not world.sky3d.lights_enabled, "Deep inside dungeon must cull exterior world, desert horizon, sky, AND CasinoRoom"): return
 	if not _check(player.is_lantern_on() and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR and ug_env.ambient_light_energy >= 0.50 and ug_env.ambient_light_color.v >= 0.25 and ug_env.fog_light_color.v >= 0.08, "Low-graphics dungeon lighting too dark (src=%d e=%.2f col=%s fog=%s)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy, str(ug_env.ambient_light_color), str(ug_env.fog_light_color)]): return
 	main._on_interact_prop_requested("labyrinth_altar")
 	for _rf in range(3):
@@ -1156,7 +1165,16 @@ func _run_checks() -> void:
 	world.weather.sync_visuals_now(false)
 	for _rf2 in range(3):
 		await get_tree().process_frame
-	if not _check(world.casino_room.visible and world.terrain.visible and water_root.visible and world.sky3d.sky_enabled and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and ug_env.ambient_light_energy >= 0.45, "Exiting dungeon up stairs failed to restore Casino/Exterior/Sky and ambient light (src=%d e=%.2f)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy]): return
+	if not _check(world.casino_room.visible and world.terrain.visible and not world._desert_horizon.visible and water_root.visible and world.sky3d.sky_enabled and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and ug_env.ambient_light_energy >= 0.45, "Exiting dungeon up stairs failed to restore Casino/Exterior/Sky and ambient light (src=%d e=%.2f)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy]): return
+	player.global_position = Vector3(0.0, 9.0, 38.0)
+	world.set_world_focus(player, true)
+	world.weather.sync_visuals_now(false)
+	for _rf3 in range(2):
+		await get_tree().process_frame
+	var desert_aabb: AABB = world._desert_horizon.get_aabb()
+	if not _check(world._desert_horizon.visible, "Desert horizon mesh must become visible outdoors"): return
+	if not _check(desert_aabb.position.x < -1500.0 and desert_aabb.end.x > 1500.0 and desert_aabb.position.z < -1500.0 and desert_aabb.end.z > 1500.0, "Desert horizon mesh must surround the entire valley beyond TERRAIN_HALF (aabb=%s)" % str(desert_aabb)): return
+	if not _check(ug_env.fog_mode == Environment.FOG_MODE_DEPTH and ug_env.fog_depth_end >= 520.0, "Outdoor clear horizon fog must keep surrounding desert dunes visible (end=%.1f)" % ug_env.fog_depth_end): return
 	for k_low: String in prev_low.keys():
 		ConfigManager.graphics[k_low] = prev_low[k_low]
 	ConfigManager.apply_graphics()
