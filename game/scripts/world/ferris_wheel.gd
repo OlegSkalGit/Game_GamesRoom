@@ -271,6 +271,16 @@ func set_save_angle(ang: float) -> void:
 			body.reset_physics_interpolation()
 
 
+func get_save_state() -> Dictionary:
+	return {"angle": _angle, "light_t": _light_t}
+
+
+func apply_save_state(st: Dictionary) -> void:
+	_light_t = float(st.get("light_t", 0.0))
+	set_save_angle(float(st.get("angle", -PI * 0.5)))
+	_sync_dark_lights()
+
+
 func _sync_cabins() -> void:
 	if _rotor:
 		_rotor.rotation.z = _angle

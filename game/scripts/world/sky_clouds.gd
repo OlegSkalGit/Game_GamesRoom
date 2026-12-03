@@ -1610,6 +1610,54 @@ func get_total_count() -> int:
 	return clouds.size()
 
 
+func _sync_all_saved_positions() -> void:
+	for i: int in range(clouds.size()):
+		var c: Dictionary = clouds[i]
+		if c["kind"] != "balloon":
+			c["pos"] = c["base_pos"]
+			continue
+		var new_pos := _compute_balloon_live_pos(i)
+		c["pos"] = new_pos
+		var dome_b := c.get("col_dome") as StaticBody3D
+		if is_instance_valid(dome_b):
+			dome_b.position = new_pos
+			dome_b.constant_linear_velocity = Vector3.ZERO
+			dome_b.reset_physics_interpolation()
+		var b_drop := float(c["basket_drop"])
+		var bask_b := c.get("col_basket") as StaticBody3D
+		if is_instance_valid(bask_b):
+			bask_b.position = new_pos - Vector3(0.0, b_drop, 0.0)
+			bask_b.constant_linear_velocity = Vector3.ZERO
+			bask_b.reset_physics_interpolation()
+		var burn_b := c.get("col_burner") as StaticBody3D
+		if is_instance_valid(burn_b):
+			burn_b.position = new_pos - Vector3(0.0, b_drop - 1.55, 0.0)
+			burn_b.reset_physics_interpolation()
+		if _beacon_nodes.has(i):
+			var bn: Node3D = _beacon_nodes[i].get("root") as Node3D
+			if is_instance_valid(bn):
+				bn.position = new_pos - Vector3(0.0, b_drop, 0.0)
+				bn.reset_physics_interpolation()
+		_apply_balloon_instance_transform(i)
+
+	for bell_i: int in range(bells.size()):
+		var b_info: Dictionary = bells[bell_i]
+		var parent_bi := int(b_info.get("balloon_idx", -1))
+		if parent_bi >= 0 and parent_bi < clouds.size() and bell_i < _bell_nodes.size():
+			var np := (clouds[parent_bi]["pos"] as Vector3) + (b_info["offset"] as Vector3)
+			b_info["pos"] = np
+			var br := _bell_nodes[bell_i]["root"] as Node3D
+			if is_instance_valid(br):
+				br.position = np
+				br.reset_physics_interpolation()
+	_sync_beacons()
+	if _mist_mm and _mist_mm.multimesh:
+		for k: int in range(0, _mist_base_tfs.size(), 2):
+			var base_tf := _mist_base_tfs[k]
+			var shift := Vector3(sin(_anim_t * 0.14 + float(k)) * 6.0, 0.0, cos(_anim_t * 0.11 + float(k)) * 6.0)
+			_mist_mm.multimesh.set_instance_transform(k, Transform3D(base_tf.basis, base_tf.origin + shift))
+
+
 func reset_state() -> void:
 	_visited.clear()
 	_bounce_t.clear()
@@ -1620,17 +1668,14 @@ func reset_state() -> void:
 	_fired_beacons.clear()
 	_bells_rung.clear()
 	_hoop_cd.clear()
+	_anim_t = 0.0
 	for bi_k in _beacon_nodes.keys():
 		var fm := _beacon_nodes[bi_k].get("flag_mat") as StandardMaterial3D
 		if fm:
 			fm.albedo_color = Color(0.95, 0.30, 0.24)
 			fm.emission = Color(0.95, 0.25, 0.18)
 			fm.emission_energy_multiplier = 1.6
-	for i: int in range(clouds.size()):
-		if clouds[i]["kind"] == "balloon":
-			clouds[i]["pos"] = _compute_balloon_live_pos(i)
-		else:
-			clouds[i]["pos"] = clouds[i]["base_pos"]
+	_sync_all_saved_positions()
 	_refresh_visual_states()
 
 
@@ -1651,17 +1696,49 @@ func get_save_state() -> Dictionary:
 	for k in _bells_rung.keys():
 		bl_arr.append(int(k))
 	bl_arr.sort()
+	var lifts_sv: Dictionary = {}
+	for k in _burner_lift_t.keys():
+		lifts_sv[str(k)] = float(_burner_lift_t[k])
+	var bounce_sv: Dictionary = {}
+	for k in _bounce_t.keys():
+		bounce_sv[str(k)] = float(_bounce_t[k])
+	var hoop_sv: Dictionary = {}
+	for k in _hoop_cd.keys():
+		hoop_sv[str(k)] = float(_hoop_cd[k])
 	return {
 		"visited": vis_arr,
 		"checkpoint_idx": _active_checkpoint_idx,
 		"checkpoints": cp_arr,
 		"fired_beacons": fw_arr,
 		"bells_rung": bl_arr,
+		"anim_t": _anim_t,
+		"combo_streak": _combo_streak,
+		"burner_lifts": lifts_sv,
+		"bounce_t": bounce_sv,
+		"hoop_cd": hoop_sv,
 	}
 
 
 func apply_save_state(st: Dictionary) -> void:
 	reset_state()
+	_anim_t = float(st.get("anim_t", 0.0))
+	_combo_streak = int(st.get("combo_streak", 0))
+	var lifts_sv: Variant = st.get("burner_lifts", {})
+	if lifts_sv is Dictionary:
+		for k in (lifts_sv as Dictionary).keys():
+			var idx := int(str(k))
+			if idx >= 0 and idx < clouds.size():
+				_burner_lift_t[idx] = float((lifts_sv as Dictionary)[k])
+	var bounce_sv: Variant = st.get("bounce_t", {})
+	if bounce_sv is Dictionary:
+		for k in (bounce_sv as Dictionary).keys():
+			var idx := int(str(k))
+			if idx >= 0 and idx < clouds.size():
+				_bounce_t[idx] = float((bounce_sv as Dictionary)[k])
+	var hoop_sv: Variant = st.get("hoop_cd", {})
+	if hoop_sv is Dictionary:
+		for k in (hoop_sv as Dictionary).keys():
+			_hoop_cd[int(str(k))] = float((hoop_sv as Dictionary)[k])
 	var arr: Variant = st.get("visited", [])
 	if arr is Array:
 		for v in (arr as Array):
@@ -1690,4 +1767,5 @@ func apply_save_state(st: Dictionary) -> void:
 	if bl_arr is Array:
 		for v in (bl_arr as Array):
 			_bells_rung[int(v)] = true
+	_sync_all_saved_positions()
 	_refresh_visual_states()

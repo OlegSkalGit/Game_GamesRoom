@@ -2041,6 +2041,37 @@ func set_disco_enabled(enabled: bool) -> void:
 				if dl: dl.light_color = Color(1.0, 0.88, 0.70)
 
 
+func get_save_state() -> Dictionary:
+	return {
+		"disco_mode": _disco_mode,
+		"wheel_yaw": _roulette_wheel.rotation.y if _roulette_wheel else 0.0,
+		"target_idx": _roulette_target_idx,
+		"target_num": _roulette_target_num,
+		"preview_time": _preview_time,
+	}
+
+
+func apply_save_state(st: Dictionary) -> void:
+	set_disco_enabled(bool(st.get("disco_mode", false)))
+	_preview_time = float(st.get("preview_time", 0.0))
+	_roulette_spinning = false
+	_roulette_boost = 0.0
+	_roulette_target_idx = clampi(int(st.get("target_idx", 0)), 0, 36)
+	_roulette_target_num = int(st.get("target_num", 0))
+	if _roulette_wheel:
+		_roulette_wheel.rotation.y = float(st.get("wheel_yaw", 0.0))
+		if _roulette_ball and _roulette_table:
+			var pa := float(_roulette_target_idx) * TAU / 37.0
+			_roulette_ball.position = _roulette_table.to_local(_roulette_wheel.to_global(Vector3(cos(pa) * 0.43, 0.042, sin(pa) * 0.43)))
+	for sl: Dictionary in _searchlights:
+		var t_node: Node3D = sl["turret"]
+		if is_instance_valid(t_node):
+			var ph := float(sl["phase"])
+			t_node.rotation.y = sin(_preview_time * float(sl["speed_y"]) + ph) * 1.35
+			t_node.rotation.x = 0.24 + cos(_preview_time * float(sl["speed_x"]) + ph) * 0.28
+			t_node.rotation.z = sin(_preview_time * float(sl["speed_x"]) * 0.8 + ph) * 0.24
+
+
 func _process(delta: float) -> void:
 	if _roulette_wheel:
 		if _roulette_spinning:

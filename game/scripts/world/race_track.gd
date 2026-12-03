@@ -1713,7 +1713,9 @@ func get_save_state() -> Dictionary:
 			"lap": int(r["lap"]),
 			"finished": bool(r["finished"]),
 			"finish_time": float(r["finish_time"]),
-			"weave_phase": float(r["weave_phase"])
+			"weave_phase": float(r["weave_phase"]),
+			"avoid_lat": float(r.get("avoid_lat", 0.0)),
+			"overtake_side": float(r.get("overtake_side", 1.0))
 		})
 	return {
 		"race_mode": _race_mode,
@@ -1740,6 +1742,34 @@ func apply_save_state(st: Dictionary) -> void:
 		r["finished"] = bool(sv.get("finished", false))
 		r["finish_time"] = float(sv.get("finish_time", 0.0))
 		r["weave_phase"] = float(sv.get("weave_phase", r["weave_phase"]))
+		r["avoid_lat"] = float(sv.get("avoid_lat", 0.0))
+		r["overtake_side"] = float(sv.get("overtake_side", 1.0))
+		_sync_rival_transform(r, 0.0)
+		var r_node: Node3D = r.get("node") as Node3D
+		if is_instance_valid(r_node):
+			r_node.reset_physics_interpolation()
+
+
+func reset_state() -> void:
+	_race_mode = "idle"
+	player_progress_dist = 0.0
+	_race_elapsed = 0.0
+	var init_s_ratios := [0.14, 0.36, 0.58, 0.80]
+	var init_lats := [-2.6, 2.6, -2.6, 2.6]
+	for i: int in range(rivals.size()):
+		var r: Dictionary = rivals[i]
+		var sr := float(init_s_ratios[i % init_s_ratios.size()])
+		r["s"] = sr * total_length
+		r["progress_dist"] = sr * total_length
+		r["lat"] = float(init_lats[i % init_lats.size()])
+		r["base_lat"] = float(init_lats[i % init_lats.size()])
+		r["cur_spd"] = float(r["top_spd"])
+		r["lap"] = 1
+		r["finished"] = false
+		r["finish_time"] = 0.0
+		r["weave_phase"] = float(i) * 1.57
+		r["avoid_lat"] = 0.0
+		r["overtake_side"] = -1.0 if (i % 2 == 0) else 1.0
 		_sync_rival_transform(r, 0.0)
 		var r_node: Node3D = r.get("node") as Node3D
 		if is_instance_valid(r_node):

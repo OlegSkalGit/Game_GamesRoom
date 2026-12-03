@@ -13,6 +13,7 @@ var _bird_sound_t: float = 2.4
 var _duck_sound_t: float = 4.5
 var _rustle_cd: float = 0.0
 var _frame_tick: int = 0
+var _initial_save_st: Dictionary = {}
 
 
 func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
@@ -28,6 +29,100 @@ func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
 	apply_graphics_lod()
 	if not ConfigManager.graphics_changed.is_connected(apply_graphics_lod):
 		ConfigManager.graphics_changed.connect(apply_graphics_lod)
+	_initial_save_st = get_save_state()
+
+
+func get_save_state() -> Dictionary:
+	var g_arr: Array = []
+	for a: Dictionary in _ground_animals:
+		var n := a["node"] as Node3D
+		g_arr.append({
+			"pos": n.position if is_instance_valid(n) else Vector3.ZERO,
+			"rot_y": n.rotation.y if is_instance_valid(n) else 0.0,
+			"dir": a["dir"],
+			"pause_t": float(a.get("pause_t", 0.0))
+		})
+	var w_arr: Array = []
+	for wb: Dictionary in _water_birds:
+		var n := wb["node"] as Node3D
+		w_arr.append({
+			"angle": float(wb["angle"]),
+			"pos": n.position if is_instance_valid(n) else Vector3.ZERO,
+			"rot_y": n.rotation.y if is_instance_valid(n) else 0.0
+		})
+	var f_arr: Array = []
+	for fk: Dictionary in _fish:
+		var n := fk["node"] as Node3D
+		f_arr.append({
+			"pos": n.position if is_instance_valid(n) else Vector3.ZERO,
+			"yaw": float(fk["yaw"]),
+			"turn_t": float(fk["turn_t"]),
+			"turn_bias": float(fk["turn_bias"])
+		})
+	var b_arr: Array = []
+	for fb: Dictionary in _flying_birds:
+		var n := fb["node"] as Node3D
+		b_arr.append({
+			"angle": float(fb["angle"]),
+			"pos": n.position if is_instance_valid(n) else Vector3.ZERO,
+			"rot_y": n.rotation.y if is_instance_valid(n) else 0.0
+		})
+	return {"ground": g_arr, "water_birds": w_arr, "fish": f_arr, "flying_birds": b_arr}
+
+
+func apply_save_state(st: Dictionary) -> void:
+	if st.is_empty():
+		if not _initial_save_st.is_empty():
+			st = _initial_save_st
+		else:
+			return
+	var g_arr: Array = st.get("ground", []) as Array
+	for i: int in range(mini(_ground_animals.size(), g_arr.size())):
+		var sv: Dictionary = g_arr[i] as Dictionary
+		var a: Dictionary = _ground_animals[i]
+		var n := a["node"] as Node3D
+		if is_instance_valid(n):
+			n.position = sv.get("pos", n.position) as Vector3
+			n.rotation.y = float(sv.get("rot_y", n.rotation.y))
+			n.reset_physics_interpolation()
+		a["dir"] = sv.get("dir", a["dir"]) as Vector3
+		a["pause_t"] = float(sv.get("pause_t", 0.0))
+	var w_arr: Array = st.get("water_birds", []) as Array
+	for i: int in range(mini(_water_birds.size(), w_arr.size())):
+		var sv: Dictionary = w_arr[i] as Dictionary
+		var wb: Dictionary = _water_birds[i]
+		wb["angle"] = float(sv.get("angle", wb["angle"]))
+		var n := wb["node"] as Node3D
+		if is_instance_valid(n):
+			n.position = sv.get("pos", n.position) as Vector3
+			n.rotation.y = float(sv.get("rot_y", n.rotation.y))
+			n.reset_physics_interpolation()
+	var f_arr: Array = st.get("fish", []) as Array
+	for i: int in range(mini(_fish.size(), f_arr.size())):
+		var sv: Dictionary = f_arr[i] as Dictionary
+		var fk: Dictionary = _fish[i]
+		fk["yaw"] = float(sv.get("yaw", fk["yaw"]))
+		fk["turn_t"] = float(sv.get("turn_t", fk["turn_t"]))
+		fk["turn_bias"] = float(sv.get("turn_bias", fk["turn_bias"]))
+		var n := fk["node"] as Node3D
+		if is_instance_valid(n):
+			n.position = sv.get("pos", n.position) as Vector3
+			n.rotation.y = float(fk["yaw"])
+			n.reset_physics_interpolation()
+	var b_arr: Array = st.get("flying_birds", []) as Array
+	for i: int in range(mini(_flying_birds.size(), b_arr.size())):
+		var sv: Dictionary = b_arr[i] as Dictionary
+		var fb: Dictionary = _flying_birds[i]
+		fb["angle"] = float(sv.get("angle", fb["angle"]))
+		var n := fb["node"] as Node3D
+		if is_instance_valid(n):
+			n.position = sv.get("pos", n.position) as Vector3
+			n.rotation.y = float(sv.get("rot_y", n.rotation.y))
+			n.reset_physics_interpolation()
+
+
+func reset_state() -> void:
+	apply_save_state(_initial_save_st)
 
 
 func apply_graphics_lod() -> void:

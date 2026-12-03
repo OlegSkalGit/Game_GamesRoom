@@ -189,7 +189,11 @@ func get_save_state() -> Dictionary:
 		"weather_mode": int(ConfigManager.graphics.get("weather_mode", 0)),
 		"current_weather": _current_weather,
 		"target_weather": _target_weather,
-		"cycle_timer": _cycle_timer
+		"cycle_timer": _cycle_timer,
+		"rain_amount": _rain_amount,
+		"wind_strength": _wind_strength,
+		"cloud_cov": _cloud_cov,
+		"fog_dens": _fog_dens
 	}
 
 
@@ -204,6 +208,10 @@ func apply_save_state(st: Dictionary) -> void:
 	if st.has("target_weather"):
 		_target_weather = clampi(int(st["target_weather"]), 0, 4)
 	_cycle_timer = float(st.get("cycle_timer", 0.0))
+	if st.has("rain_amount"): _rain_amount = float(st["rain_amount"])
+	if st.has("wind_strength"): _wind_strength = float(st["wind_strength"])
+	if st.has("cloud_cov"): _cloud_cov = float(st["cloud_cov"])
+	if st.has("fog_dens"): _fog_dens = float(st["fog_dens"])
 	_blend = 0.99
 	sync_visuals_now(true)
 	weather_state_changed.emit(get_weather_label())

@@ -1386,6 +1386,7 @@ func _run_checks() -> void:
 	var b2_p0: Vector3 = sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"]
 	for _df in range(18):
 		await get_tree().physics_frame
+	sc_node._physics_process(0.85)
 	var b1_delta := (sc_node.clouds[1]["pos"] as Vector3) - b1_p0
 	var b2_delta := (sc_node.clouds[mini(15, sc_node.clouds.size() - 1)]["pos"] as Vector3) - b2_p0
 	if not _check(drifting_ok and b1_delta.length() > 0.05 and b2_delta.length() > 0.05, "Every balloon must gently drift along its own axis/speed (ok=%s d1=%.3f d2=%.3f)" % [str(drifting_ok), b1_delta.length(), b2_delta.length()]): return
@@ -1396,13 +1397,31 @@ func _run_checks() -> void:
 	for _ct in range(10):
 		await get_tree().physics_frame
 	if not _check(sc_node.get_visited_count() == 2, "Landing on Crown Beacon top dome failed to record visit (vis=%d)" % sc_node.get_visited_count()): return
+	var saved_b1_pos: Vector3 = sc_node.clouds[1]["pos"]
+	var saved_beacon_pos: Vector3 = sc_node.clouds[beacon_i]["pos"]
+	var saved_anim_t: float = sc_node._anim_t
+	var saved_fox_pos: Vector3 = (world.wildlife._ground_animals[0]["node"] as Node3D).position
+	var saved_bird_ang: float = float(world.wildlife._flying_birds[0]["angle"])
+	var saved_fw_ang: float = world.ferris_wheel.get_save_angle()
+	var saved_r0_s: float = float(world.race_track.rivals[0]["s"])
 	main._input(func_make_key(KEY_F5, true))
 	sc_node.visit_cloud(1)
 	if not _check(sc_node.get_visited_count() == 3, "Expected 3 visited platforms pre-reset"): return
+	for _df_adv in range(25):
+		await get_tree().physics_frame
+		await get_tree().process_frame
+	if not _check((sc_node.clouds[1]["pos"] as Vector3).distance_to(saved_b1_pos) > 0.05, "Expected balloons to keep drifting before reset/load check"): return
 	main._on_new_game_requested()
 	if not _check(sc_node.get_visited_count() == 0 and not sc_node.has_active_checkpoint(), "New Game must reset visited balloons and checkpoints"): return
 	main._input(func_make_key(KEY_F9, true))
+	var b1_restored: Vector3 = sc_node.clouds[1]["pos"]
+	var beacon_restored: Vector3 = sc_node.clouds[beacon_i]["pos"]
+	var beacon_col_restored: Vector3 = (sc_node.clouds[beacon_i]["col_dome"] as Node3D).position
+	var fox_restored: Vector3 = (world.wildlife._ground_animals[0]["node"] as Node3D).position
+	var bird_restored_ang: float = float(world.wildlife._flying_birds[0]["angle"])
 	if not _check(sc_node.get_visited_count() == 2 and sc_node.has_active_checkpoint(), "F9 Quick Load must restore saved visited balloons & sky checkpoint"): return
+	if not _check(absf(sc_node._anim_t - saved_anim_t) < 0.001 and b1_restored.distance_to(saved_b1_pos) < 0.01 and beacon_restored.distance_to(saved_beacon_pos) < 0.01 and beacon_col_restored.distance_to(saved_beacon_pos) < 0.01, "F9 failed to restore exact balloon & burner positions (d1=%.4f db=%.4f)" % [b1_restored.distance_to(saved_b1_pos), beacon_restored.distance_to(saved_beacon_pos)]): return
+	if not _check(fox_restored.distance_to(saved_fox_pos) < 0.01 and absf(bird_restored_ang - saved_bird_ang) < 0.001 and absf(world.ferris_wheel.get_save_angle() - saved_fw_ang) < 0.001 and absf(float(world.race_track.rivals[0]["s"]) - saved_r0_s) < 0.01, "F9 failed to restore moving wildlife, ferris wheel, or AI rival positions"): return
 	if sc_save_bak.is_empty():
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)

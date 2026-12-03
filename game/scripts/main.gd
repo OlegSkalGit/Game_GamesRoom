@@ -896,10 +896,14 @@ func quick_save() -> bool:
 	var world_st: Dictionary = _world.weather.get_save_state() if (_world and _world.weather) else {}
 	if _world and _world.ferris_wheel:
 		world_st["ferris_angle"] = _world.ferris_wheel.get_save_angle()
+		world_st["ferris"] = _world.ferris_wheel.get_save_state()
 	if _world and _world.casino_room:
 		world_st["disco_mode"] = _world.casino_room.is_disco_enabled()
+		world_st["casino"] = _world.casino_room.get_save_state()
 	if _world and _world.sky_clouds:
 		world_st["sky_clouds"] = _world.sky_clouds.get_save_state()
+	if _world and _world.wildlife:
+		world_st["wildlife"] = _world.wildlife.get_save_state()
 	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
 	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
@@ -936,12 +940,20 @@ func quick_load() -> bool:
 
 	var world_st: Dictionary = st.get("world", {}) as Dictionary
 	if _world:
-		if _world.ferris_wheel and world_st.has("ferris_angle"):
-			_world.ferris_wheel.set_save_angle(float(world_st["ferris_angle"]))
-		if _world.casino_room and world_st.has("disco_mode"):
-			_world.casino_room.set_disco_enabled(bool(world_st["disco_mode"]))
+		if _world.ferris_wheel:
+			if world_st.has("ferris"):
+				_world.ferris_wheel.apply_save_state(world_st["ferris"] as Dictionary)
+			elif world_st.has("ferris_angle"):
+				_world.ferris_wheel.set_save_angle(float(world_st["ferris_angle"]))
+		if _world.casino_room:
+			if world_st.has("casino"):
+				_world.casino_room.apply_save_state(world_st["casino"] as Dictionary)
+			elif world_st.has("disco_mode"):
+				_world.casino_room.set_disco_enabled(bool(world_st["disco_mode"]))
 		if _world.sky_clouds:
 			_world.sky_clouds.apply_save_state(world_st.get("sky_clouds", {}) as Dictionary)
+		if _world.wildlife and world_st.has("wildlife"):
+			_world.wildlife.apply_save_state(world_st["wildlife"] as Dictionary)
 		if _world.weather:
 			_world.weather.apply_save_state(world_st)
 	var lab_st: Dictionary = st.get("labyrinth", {}) as Dictionary
@@ -1015,7 +1027,13 @@ func _on_new_game_requested() -> void:
 	_labyrinth_entered_once = false
 	_was_deep_underground = false
 	if _world and _world.casino_room:
-		_world.casino_room.set_disco_enabled(false)
+		_world.casino_room.apply_save_state({})
+	if _world and _world.ferris_wheel:
+		_world.ferris_wheel.apply_save_state({})
+	if _world and _world.race_track and _world.race_track.has_method("reset_state"):
+		_world.race_track.reset_state()
+	if _world and _world.wildlife:
+		_world.wildlife.reset_state()
 	if _world and _world.labyrinth and _world.labyrinth.has_method("reset_state"):
 		_world.labyrinth.reset_state()
 	if _world and _world.sky_clouds:

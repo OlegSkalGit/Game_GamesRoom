@@ -1795,6 +1795,7 @@ func apply_save_state(st: Dictionary) -> void:
 			m["target_pos"] = ms.get("target_pos", nd.global_position) as Vector3
 			m["chasing"] = bool(ms.get("chasing", false))
 			m["stagger_t"] = float(ms.get("stagger_t", 0.0))
+			nd.reset_physics_interpolation()
 		else:
 			var sp_t: Vector2i = m.get("spawn_tile", m["tile"])
 			var sp_pos := tile_to_world(sp_t.x, sp_t.y)
@@ -1804,6 +1805,7 @@ func apply_save_state(st: Dictionary) -> void:
 			m["target_pos"] = sp_pos
 			m["chasing"] = false
 			m["stagger_t"] = 0.0
+			nd.reset_physics_interpolation()
 
 
 func reset_state() -> void:
