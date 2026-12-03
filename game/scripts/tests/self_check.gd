@@ -1671,7 +1671,7 @@ func _run_checks() -> void:
 	# Verify 1000 Comets: faster angular drift & normal balloon jump velocity, plus ground-drop LOD snap reset!
 	var first_comet_i := int(sc_node._comet_indices[0])
 	var c_info: Dictionary = sc_node.clouds[first_comet_i]
-	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y) and float(c_info.get("drift_spd", 0.0)) >= 0.90, "Comet belt must start above balloons with faster sharp-turn speed (cy=%.1f by=%.1f)" % [float(c_info.get("base_pos", Vector3.ZERO).y), float(sc_node.clouds[beacon_i]["base_pos"].y)]): return
+	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y) and float(c_info.get("drift_spd", 0.0)) >= 0.65, "Comet belt must start above balloons with faster sharp-turn speed (cy=%.1f by=%.1f spd=%.2f)" % [float(c_info.get("base_pos", Vector3.ZERO).y), float(sc_node.clouds[beacon_i]["base_pos"].y), float(c_info.get("drift_spd", 0.0))]): return
 	var cp_land: Vector3 = sc_node.clouds[first_comet_i]["pos"]
 	player.velocity = Vector3.ZERO
 	player.global_position = cp_land + Vector3(0.0, 0.12, 0.0)

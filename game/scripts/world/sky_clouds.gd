@@ -536,7 +536,7 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 			"drift_axis": d_ax1,
 			"drift_axis_b": d_ax2,
 			"drift_dist": rng.randf_range(2.8, 5.4),
-			"drift_spd": rng.randf_range(0.95, 1.75),
+			"drift_spd": rng.randf_range(0.68, 1.18),
 			"drift_phase": rng.randf() * TAU,
 			"puff_start": 0,
 			"puff_count": 0,
@@ -1601,7 +1601,7 @@ func _compute_balloon_live_pos(i: int) -> Vector3:
 	var c: Dictionary = clouds[i]
 	var p: Vector3 = c["base_pos"]
 	if c.get("kind", "") == "comet":
-		var spd := float(c.get("drift_spd", 1.25))
+		var spd := float(c.get("drift_spd", 0.92))
 		var ph := float(c.get("drift_phase", 0.0))
 		var d_dist := float(c.get("drift_dist", 3.8))
 		var d_axis: Vector3 = c.get("drift_axis", Vector3.RIGHT)
