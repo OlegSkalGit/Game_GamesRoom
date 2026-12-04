@@ -74,9 +74,30 @@ var _drip_drops: Array[Dictionary] = []
 var _drip_mm: MultiMeshInstance3D
 var _phantom_eyes: Node3D
 var _phantom_t: float = 0.0
+var _built: bool = false
+
+
+func is_built() -> bool:
+	return _built
+
+
+func prepare_lazy(p_player: Node3D) -> void:
+	_player = p_player
+	visible = false
+	set_process(false)
+
+
+func ensure_built() -> void:
+	if not _built:
+		build_labyrinth(_player)
 
 
 func build_labyrinth(p_player: Node3D) -> void:
+	if _built:
+		if p_player != null:
+			_player = p_player
+		return
+	_built = true
 	_player = p_player
 	_generate_maze()
 	_build_geometry_and_colliders()
@@ -93,15 +114,23 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_fun_attractions()
 	_precompute_lamp_guidance()
 	_spawn_monsters()
-	ConfigManager.graphics_changed.connect(_sync_chunk_shadows)
-	set_process(true)
+	if not ConfigManager.graphics_changed.is_connected(_sync_chunk_shadows):
+		ConfigManager.graphics_changed.connect(_sync_chunk_shadows)
+	set_process(visible)
+
+
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(_sync_chunk_shadows):
+		ConfigManager.graphics_changed.disconnect(_sync_chunk_shadows)
 
 
 func get_fun_props_count() -> int:
+	ensure_built()
 	return _fun_props.size()
 
 
 func get_clues_total() -> int:
+	ensure_built()
 	return _clues.size()
 
 
@@ -112,10 +141,12 @@ func get_tile_elevation(tx: int, tz: int) -> float:
 
 
 func get_elevation_bounds() -> Vector2:
+	ensure_built()
 	return _elev_stats
 
 
 func get_lava_portals() -> Array[Dictionary]:
+	ensure_built()
 	return _lava_portals
 
 
@@ -167,16 +198,19 @@ func world_to_tile(pos: Vector3) -> Vector2i:
 
 
 func is_tile_open(tx: int, tz: int) -> bool:
+	ensure_built()
 	if tx < 0 or tz < 0 or tx >= GRID_N or tz >= GRID_N:
 		return false
 	return _grid[tz * GRID_N + tx] == 0
 
 
 func get_entrance_pos() -> Vector3:
+	ensure_built()
 	return tile_to_world(ENTRANCE_TILE.x, ENTRANCE_TILE.y) + Vector3(0.0, 0.06, 0.0)
 
 
 func get_exit_pos() -> Vector3:
+	ensure_built()
 	return _sanctuary_pos
 
 
@@ -185,10 +219,12 @@ func get_clues_found() -> int:
 
 
 func get_monsters_count() -> int:
+	ensure_built()
 	return _monsters.size()
 
 
 func get_teleports() -> Array[Dictionary]:
+	ensure_built()
 	return _teleports
 
 
@@ -197,6 +233,7 @@ func get_chase_intensity() -> float:
 
 
 func verify_bfs_solvable() -> int:
+	ensure_built()
 	return _bfs_path.size()
 
 
@@ -1355,6 +1392,7 @@ func _set_curio_visual(c: Dictionary, used: bool) -> void:
 
 
 func activate_curio(cid: String, p_player: Node3D) -> Dictionary:
+	ensure_built()
 	if not _curios.has(cid):
 		return {}
 	var c: Dictionary = _curios[cid]
@@ -1526,6 +1564,7 @@ func _set_fun_visual(f: Dictionary, used: bool) -> void:
 
 
 func activate_fun_prop(fid: String, p_player: Node3D) -> Dictionary:
+	ensure_built()
 	if not _fun_props.has(fid):
 		return {}
 	var f: Dictionary = _fun_props[fid]
@@ -1681,6 +1720,7 @@ func _spawn_monsters() -> void:
 
 
 func claim_sanctuary() -> bool:
+	ensure_built()
 	if _sanctuary_claimed:
 		return false
 	_sanctuary_claimed = true
@@ -1929,6 +1969,7 @@ func _build_entrance_teleport_door() -> void:
 
 
 func teleport_player_outside_doors(p_player: Node3D) -> Vector3:
+	ensure_built()
 	if p_player == null:
 		return Vector3.ZERO
 	var dest := get_outside_door_pos()
@@ -1946,6 +1987,7 @@ func teleport_player_outside_doors(p_player: Node3D) -> Vector3:
 
 
 func teleport_player_to_entrance_doors(p_player: Node3D) -> Vector3:
+	ensure_built()
 	if p_player == null:
 		return Vector3.ZERO
 	var dest := get_entrance_pos()
@@ -1961,6 +2003,7 @@ func teleport_player_to_entrance_doors(p_player: Node3D) -> Vector3:
 
 
 func teleport_player_random(p_player: Node3D) -> Vector3:
+	ensure_built()
 	if p_player == null:
 		return Vector3.ZERO
 	var p_tile := world_to_tile(p_player.global_position)
@@ -2099,9 +2142,10 @@ func _apply_wall_mark_slot(slot: int, tf: Transform3D, col_idx: int) -> void:
 
 
 func place_wall_mark_from_camera(cam: Camera3D) -> bool:
-	if cam == null or _wall_mark_mesh == null or _player == null:
+	if cam == null or _player == null or _player.global_position.y > -6.0:
 		return false
-	if _player.global_position.y > -6.0:
+	ensure_built()
+	if _wall_mark_mesh == null:
 		return false
 	var space := get_world_3d().direct_space_state
 	if space == null:
@@ -2147,6 +2191,8 @@ func clear_wall_marks() -> void:
 
 
 func get_save_state() -> Dictionary:
+	if not _built:
+		return {}
 	var vis_n := mini(_wall_marks_total, _wall_mark_tfs.size())
 	var wall_tfs: Array = _wall_mark_tfs.slice(0, vis_n)
 	var wall_cols: Array = _wall_mark_col_idxs.slice(0, vis_n)
@@ -2190,6 +2236,19 @@ func get_save_state() -> Dictionary:
 
 
 func apply_save_state(st: Dictionary) -> void:
+	if not _built:
+		var has_progress := (
+			not (st.get("wall_tfs", []) as Array).is_empty()
+			or not (st.get("clues_found_idxs", []) as Array).is_empty()
+			or not (st.get("curios_used", []) as Array).is_empty()
+			or not (st.get("fun_used", []) as Array).is_empty()
+			or bool(st.get("sanctuary_claimed", false))
+			or float(st.get("beacon_t", 0.0)) > 0.0
+			or not (st.get("monsters", []) as Array).is_empty()
+		)
+		if not has_progress:
+			return
+		ensure_built()
 	for mi in _wall_mark_nodes:
 		if is_instance_valid(mi):
 			mi.visible = false
@@ -2262,6 +2321,8 @@ func apply_save_state(st: Dictionary) -> void:
 
 
 func reset_state() -> void:
+	if not _built:
+		return
 	apply_save_state({})
 
 

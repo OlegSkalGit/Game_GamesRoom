@@ -199,13 +199,14 @@ func step_game(delta: float) -> void:
 			_flames.remove_at(i)
 
 	for e in _enemies:
-		var step_dt := 0.28 if int(e["kind"]) == 1 else (0.34 if int(e["kind"]) == 2 else 0.40)
-		e["timer"] = float(e["timer"]) + delta
+		var ek := int(e.get("kind", 0))
+		var step_dt := 0.28 if ek == 1 else (0.34 if ek == 2 else 0.40)
+		e["timer"] = float(e.get("timer", 0.0)) + delta
 		if float(e["timer"]) >= step_dt:
 			e["timer"] = 0.0
 			var ep: Vector2i = e["pos"]
 			var d: Vector2i = e["dir"]
-			if int(e["kind"]) == 2:
+			if ek == 2:
 				var dirs := [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]
 				dirs.sort_custom(func(a, b): return Vector2(ep + a).distance_to(Vector2(_p_pos)) < Vector2(ep + b).distance_to(Vector2(_p_pos)))
 				for nd in dirs:
@@ -276,7 +277,7 @@ func _draw() -> void:
 
 	for e in _enemies:
 		var ep := _cell_pt(e["vis"])
-		var k := int(e["kind"])
+		var k := int(e.get("kind", 0))
 		var ecol := Color(0.92, 0.25, 0.28) if k == 0 else (Color(0.96, 0.60, 0.14) if k == 1 else Color(0.68, 0.24, 0.88))
 		draw_circle(ep, 11.5, ecol)
 		draw_circle(ep + Vector2(-4, -3), 2.8, Color.WHITE)

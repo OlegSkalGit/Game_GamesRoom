@@ -98,10 +98,17 @@ func _ready() -> void:
 	_lantern.shadow_blur = 1.4
 	_lantern.visible = false
 	_camera.add_child(_lantern)
-	ConfigManager.graphics_changed.connect(func():
-		if is_instance_valid(_lantern):
-			_lantern.shadow_enabled = int(ConfigManager.graphics.get("shadows", 3)) >= 2
-	)
+	ConfigManager.graphics_changed.connect(_on_graphics_changed)
+
+
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(_on_graphics_changed):
+		ConfigManager.graphics_changed.disconnect(_on_graphics_changed)
+
+
+func _on_graphics_changed() -> void:
+	if is_instance_valid(_lantern):
+		_lantern.shadow_enabled = int(ConfigManager.graphics.get("shadows", 3)) >= 2
 
 
 func set_casino_room(room: CasinoRoom) -> void:

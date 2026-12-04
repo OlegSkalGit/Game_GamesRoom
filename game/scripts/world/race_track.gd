@@ -52,6 +52,12 @@ func _ready() -> void:
 	_apply_shadow_settings()
 
 
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(_apply_shadow_settings):
+		ConfigManager.graphics_changed.disconnect(_apply_shadow_settings)
+	_f1_tex_cache.clear()
+
+
 func _build_track_frames() -> void:
 	frames.clear()
 

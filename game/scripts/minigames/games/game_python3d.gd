@@ -96,6 +96,7 @@ func _exit_tree() -> void:
 		_clear_all_dynamic()
 		_world3d.free()
 		_world3d = null
+	Arenas.clear_cache()
 
 
 static func _fwd2(yaw: float) -> Vector2:

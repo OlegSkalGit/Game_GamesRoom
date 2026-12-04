@@ -76,7 +76,7 @@ func _refresh_language() -> void:
 		var g_name := ConfigManager.t("g_" + _active_game_id, _active_game.get_game_title())
 		_title_lbl.text = ConfigManager.t("mh_title") % g_name
 		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
-		_hint_lbl.text = _active_game.get_controls_hint()
+		_hint_lbl.text = ConfigManager.t("mg_hint_" + _active_game_id, _active_game.get_controls_hint())
 
 
 func _build_ui() -> void:
@@ -216,7 +216,7 @@ func open_game(game_id: String) -> bool:
 	_title_lbl.text = ConfigManager.t("mh_title") % g_name
 	if not restored_status:
 		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
-	_hint_lbl.text = _active_game.get_controls_hint()
+	_hint_lbl.text = ConfigManager.t("mg_hint_" + game_id, _active_game.get_controls_hint())
 
 	visible = true
 	_root_panel.modulate.a = 1.0
@@ -248,6 +248,8 @@ func _save_active_game() -> void:
 
 
 func _exit_tree() -> void:
+	if ConfigManager.language_changed.is_connected(_refresh_language):
+		ConfigManager.language_changed.disconnect(_refresh_language)
 	_save_active_game()
 	_active_game_id = ""
 

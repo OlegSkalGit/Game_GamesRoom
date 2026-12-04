@@ -188,4 +188,4 @@ func _draw() -> void:
 	draw_string(f, Vector2(446, 98), "Ходів: %d" % _turns_count, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.86, 0.94, 0.86))
 	draw_string(f, Vector2(446, 138), "Ваша ціль:", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
 	draw_string(f, Vector2(446, 155), "верхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
-	draw_game_over_banner(_banner + " — [R] Знову")
+	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

@@ -368,4 +368,4 @@ func _draw() -> void:
 		draw_string(f, Vector2(84, 186), "ПЕРЕМОГА: 2048!", HORIZONTAL_ALIGNMENT_CENTER, 288, 22, Color(1.0, 0.92, 0.36))
 		draw_string(f, Vector2(84, 224), "Клік або [Пробіл] — далі!", HORIZONTAL_ALIGNMENT_CENTER, 288, 15, Color(0.90, 0.96, 0.90))
 
-	draw_game_over_banner("ГРУ ЗАВЕРШЕНО — [R] Ще раз")
+	draw_game_over_banner()

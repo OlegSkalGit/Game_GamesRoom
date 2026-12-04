@@ -11,9 +11,28 @@ const RouletteOverlayScript := preload("res://scripts/ui/roulette_overlay.gd")
 
 var _orig_cfg_path: String = ""
 var _orig_cfg_bytes: PackedByteArray = PackedByteArray()
+var _orig_mg_path: String = ""
+var _orig_mg_bytes: PackedByteArray = PackedByteArray()
+var _only_groups: Dictionary = {}
+var _failed: bool = false
+
+
+func _parse_only_groups() -> void:
+	_only_groups.clear()
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			for g: String in arg.substr(7).split(",", false):
+				var gs := g.strip_edges().to_lower()
+				if gs != "":
+					_only_groups[gs] = true
+
+
+func _want_group(group_name: String) -> bool:
+	return _only_groups.is_empty() or _only_groups.has(group_name)
 
 
 func _ready() -> void:
+	_parse_only_groups()
 	await get_tree().process_frame
 	_run_checks()
 
@@ -28,6 +47,14 @@ func _restore_orig_cfg() -> void:
 		if cw:
 			cw.store_buffer(_orig_cfg_bytes)
 			cw.close()
+	if _orig_mg_path != "":
+		if not _orig_mg_bytes.is_empty():
+			var mw := FileAccess.open(_orig_mg_path, FileAccess.WRITE)
+			if mw:
+				mw.store_buffer(_orig_mg_bytes)
+				mw.close()
+		elif FileAccess.file_exists(_orig_mg_path):
+			DirAccess.remove_absolute(_orig_mg_path)
 
 
 func func_make_key(phys: int, is_pressed: bool) -> InputEventKey:
@@ -39,6 +66,7 @@ func func_make_key(phys: int, is_pressed: bool) -> InputEventKey:
 
 func _check(cond: bool, msg: String) -> bool:
 	if not cond:
+		_failed = true
 		_restore_orig_cfg()
 		push_error("[FAIL] " + msg)
 		print("[FAIL] " + msg)
@@ -52,9 +80,13 @@ func _run_checks() -> void:
 
 	# 1. ConfigManager (sliders only, NO presets) & game/config.cfg root check
 	var cfg_path := ConfigManager.get_config_path()
+	var mg_path := ConfigManager.get_minigame_states_path()
 	var prev_cfg_bytes: PackedByteArray = FileAccess.get_file_as_bytes(cfg_path) if FileAccess.file_exists(cfg_path) else PackedByteArray()
+	var prev_mg_bytes: PackedByteArray = FileAccess.get_file_as_bytes(mg_path) if FileAccess.file_exists(mg_path) else PackedByteArray()
 	_orig_cfg_path = cfg_path
 	_orig_cfg_bytes = prev_cfg_bytes
+	_orig_mg_path = mg_path
+	_orig_mg_bytes = prev_mg_bytes
 	var prev_cfg_gfx: Dictionary = ConfigManager.graphics.duplicate()
 	var prev_cfg_display: Dictionary = ConfigManager.display.duplicate()
 	var prev_lang: String = ConfigManager.get_current_language()
@@ -91,6 +123,7 @@ func _run_checks() -> void:
 	var post_cfg := ConfigFile.new()
 	if not _check(post_cfg.load(cfg_path) == OK and int(post_cfg.get_value("launcher", "renderer_mode", -1)) == 2, "save_config overwrote [launcher] section!"): return
 	if not _check(not post_cfg.has_section_key("graphics", "preset"), "Legacy preset key leaked into config.cfg!"): return
+	if not _check(not post_cfg.has_section("minigame_states"), "minigame_states must live in minigame_states.cfg, not config.cfg!"): return
 	if prev_launcher_mode != null:
 		post_cfg.set_value("launcher", "renderer_mode", prev_launcher_mode)
 	else:
@@ -100,8 +133,11 @@ func _run_checks() -> void:
 	ConfigManager._test_config_path = "user://self_check_tmp_config.cfg"
 	if FileAccess.file_exists("user://self_check_tmp_config.cfg"):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://self_check_tmp_config.cfg"))
+	if FileAccess.file_exists(ConfigManager.get_minigame_states_path()):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ConfigManager.get_minigame_states_path()))
+	ConfigManager.clear_all_minigame_states()
 	ConfigManager.save_config()
-	print("[PASS] ConfigManager slider-only schema & game/config.cfg")
+	print("[PASS] ConfigManager slider-only schema, minigame_states.cfg split & game/config.cfg")
 
 	# 2. Load Main scene cleanly
 	var main_scene := load("res://scenes/main.tscn") as PackedScene
@@ -124,6 +160,10 @@ func _run_checks() -> void:
 	if not _check(world.weather != null, "WeatherController missing"): return
 	if not _check(world.wildlife != null, "WildlifeController missing"): return
 	if not _check(world.race_track != null and world.race_track.rivals.size() == 4, "MountainRaceTrack or 4 AI rivals missing"): return
+	if not _check(world.labyrinth != null and not world.labyrinth.is_built(), "BasementLabyrinth must stay lazy-unbuilt at startup until approached"): return
+	if not _check(world.lava_realm != null and not world.lava_realm.is_built(), "LavaRealm must stay lazy-unbuilt at startup until entered"): return
+	if not _check(world.sky_clouds != null and world.sky_clouds._comet_col_pool.size() == world.sky_clouds.COMET_COL_POOL_COUNT, "SkyClouds must use pooled comet colliders instead of 1000 StaticBody3Ds"): return
+	if not _check(world.sky_clouds._envelope_mm.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Balloon shadows must be OFF when shadows setting is 0"): return
 	if not _check(menu.visible == true, "Menu must be open on first start"): return
 	var intro = main.get_node_or_null("IntroSplash")
 	if not _check(intro != null and intro.is_playing(), "IntroSplash missing on startup"): return
@@ -190,6 +230,54 @@ func _run_checks() -> void:
 	for i_sl in range(3):
 		if not _check(world.casino_room.get_node_or_null("RoofSearchlight_" + str(i_sl)) != null, "Searchlight missing"): return
 
+	if _want_group("minigames"):
+		_check_minigames_smoke(world, host)
+		if _failed: return
+	if _want_group("world") or _want_group("saves"):
+		await _check_world_and_saves(main, world, player, menu, host)
+		if _failed: return
+	else:
+		menu.new_game_requested.emit()
+		await get_tree().process_frame
+	if _want_group("labyrinth") or _want_group("lava"):
+		await _check_labyrinth_and_lava(main, world, player)
+		if _failed: return
+	if _want_group("sky"):
+		await _check_sky_and_comets(main, world, player)
+		if _failed: return
+	if _want_group("minigames"):
+		await _check_minigames_roundtrip(main, world, host)
+		if _failed: return
+
+	main.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var tmp_mg_path := ConfigManager.get_minigame_states_path()
+	ConfigManager._test_config_path = ""
+	if FileAccess.file_exists("user://self_check_tmp_config.cfg"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://self_check_tmp_config.cfg"))
+	if FileAccess.file_exists(tmp_mg_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_mg_path))
+	if FileAccess.file_exists("user://savegame.cfg"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://savegame.cfg"))
+	if prev_cfg_bytes.is_empty():
+		ConfigManager.graphics = prev_cfg_gfx
+		ConfigManager.display = prev_cfg_display
+		ConfigManager.set_language(prev_lang, false)
+		ConfigManager.apply_graphics()
+		ConfigManager.apply_display()
+		ConfigManager.save_config()
+	else:
+		_restore_orig_cfg()
+		ConfigManager.load_config()
+	print("=== ALL SELF CHECKS PASSED ===")
+	get_tree().quit(0)
+
+
+func _check_minigames_smoke(world: WorldBuilder, host: MinigameHost) -> void:
+	# Verify legacy unversioned bomberman/tanks states (missing _state_ver & enemy "kind") are safely ignored!
+	ConfigManager.save_minigame_state("bomberman", {"_enemies": [{"pos": Vector2i(13, 1), "vis": Vector2(13, 1), "timer": 0.0, "dir": Vector2i(-1, 0)}]})
+	ConfigManager.save_minigame_state("tanks", {"_enemies": [{"pos": Vector2(112, 56), "dir": Vector2(0, 1), "fire_t": 0.5, "turn_t": 0.5}]})
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
 		var ok := host.open_game(gid_key)
 		if not _check(ok, "Failed to open minigame: " + gid_key): return
@@ -208,10 +296,12 @@ func _run_checks() -> void:
 		g.handle_input_event(mev)
 		g.step_game(0.05)
 		host.close_game()
-	ConfigManager.minigame_states.clear()
-	ConfigManager.save_config()
+	ConfigManager.clear_all_minigame_states()
+	if not _check(ConfigManager.t("mg_hint_mario", "").contains("jump") and ConfigManager.t("mg_hint_bomberman", "").contains("bomb"), "Localized minigame control hints missing in EN"): return
 	print("[PASS] All %d unique games + %d wall/tripod stations verified" % [MinigameHost.GAME_SCRIPTS.size(), world.casino_room.paintings.size()])
 
+
+func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerController, menu: CanvasLayer, host: MinigameHost) -> void:
 	# 4. Verify Menu starts game in Casino Room & physical KEY_E + Shift check
 	menu.new_game_requested.emit()
 	await get_tree().process_frame
@@ -1020,6 +1110,8 @@ func _run_checks() -> void:
 		ConfigManager.delete_save(str(sv_clr["id"]))
 	print("[PASS] Game Section, Controls Tab, & F5/F9 Save/Load with Full World/Race Sync")
 
+
+func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerController) -> void:
 	# 12. Option 2A Upgrades & Mesh/Occluder Optimizations
 	if not _check(str(ProjectSettings.get_setting("physics/3d/physics_engine", "")) == "Jolt Physics", "Jolt Physics engine not enabled in ProjectSettings"): return
 	if not _check(world._god_rays_effect is GodRaysEffect and world.sky3d.compositor != null and world.sky3d.compositor.compositor_effects.has(world._god_rays_effect), "GodRaysEffect missing from Sky3D Compositor"): return
@@ -1386,11 +1478,13 @@ func _run_checks() -> void:
 	if not _check(player.global_position.z > -26.0, "Approaching entrance door from inside maze must allow normal exit (z=%.2f)" % player.global_position.z): return
 
 	# Enter Lava dimension from crimson portal -> normal jump, hazards, rising bubble reset, strict render culling, and 10 exits back to dungeon!
+	main._labyrinth_entered_once = false
 	main._on_interact_prop_requested("lab_lava_portal_0")
 	for _lvf in range(4):
 		await get_tree().process_frame
 	var lava = world.lava_realm
-	if not _check(lava != null and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
+	if not _check(lava != null and lava.is_built() and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
+	if not _check(not main._labyrinth_entered_once, "Entering Lava directly must NOT trigger Labyrinth first-entry toast/flashlight"): return
 	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
 	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
 	if not _check(lava.get_node_or_null("LavaRockPillarsMultiMesh") != null and lava.get_node_or_null("LavaStalactitesMultiMesh") != null and lava.get_node_or_null("LavaBraziersMultiMesh") != null and lava.get_node_or_null("LavaEmbersParticles") != null, "Mountain cavern formations (pillars/stalactites/braziers/embers) missing in LavaRealm"): return
@@ -1463,7 +1557,10 @@ func _run_checks() -> void:
 	world.update_zone_visibility(player.global_position)
 	if not _check(not world.labyrinth.visible, "Returning to 1F Casino must hide BasementLabyrinth again"): return
 
+
+func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerController) -> void:
 	# 14. Hot-Air Balloon Luna-Park (~260+ balloons + ~30% bridge clouds, patterns, night glow, attractions, body rig & horizon fog)
+	var fw = world.ferris_wheel
 	var sc_node = world.sky_clouds
 	var bal_cnt: int = sc_node.get_balloon_count() if sc_node else 0
 	var cld_cnt: int = sc_node.get_cloud_bridge_count() if sc_node else 0
@@ -1740,6 +1837,8 @@ func _run_checks() -> void:
 	world.update_zone_visibility(player.global_position)
 	print("[PASS] Hot-Air Balloon Luna-Park (%d balloons + %d bridge clouds, max %.0fm, body rig, horizon fog, attractions, save/reset)" % [bal_cnt, cld_cnt, sc_max_y])
 
+
+func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameHost) -> void:
 	# Verify main._process preserves Python 3D biome track & check minigame fixes
 	host.open_game("python3d")
 	var p3_act = host.get_active_game()
@@ -2030,8 +2129,7 @@ func _run_checks() -> void:
 	host.close_game()
 
 	# Round-trip save -> close -> load_config -> open -> resume -> step across ALL 42 games!
-	ConfigManager.minigame_states.clear()
-	ConfigManager.save_config()
+	ConfigManager.clear_all_minigame_states()
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
 		if not _check(host.open_game(gid_key), "Resume roundtrip failed open #1: " + gid_key): return
 		var g1 := host.get_active_game()
@@ -2050,28 +2148,5 @@ func _run_checks() -> void:
 		var clean_reset: bool = (not g3.game_over) and (g3.score == 0 or (gid_key == "blackjack" and g3.score == 150))
 		if not _check(clean_reset, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
 		host.close_game()
-	ConfigManager.minigame_states.clear()
-	ConfigManager.save_config()
+	ConfigManager.clear_all_minigame_states()
 	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle & All 42 Minigame Save/Resume")
-
-	main.queue_free()
-	await get_tree().process_frame
-	ConfigManager._test_config_path = ""
-	if FileAccess.file_exists("user://self_check_tmp_config.cfg"):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://self_check_tmp_config.cfg"))
-	if FileAccess.file_exists("user://savegame.cfg"):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://savegame.cfg"))
-	if prev_cfg_bytes.is_empty():
-		ConfigManager.graphics = prev_cfg_gfx
-		ConfigManager.display = prev_cfg_display
-		ConfigManager.set_language(prev_lang, false)
-		ConfigManager.apply_graphics()
-		ConfigManager.apply_display()
-		ConfigManager.save_config()
-	else:
-		var cw := FileAccess.open(cfg_path, FileAccess.WRITE)
-		cw.store_buffer(prev_cfg_bytes)
-		cw.close()
-		ConfigManager.load_config()
-	print("=== ALL SELF CHECKS PASSED ===")
-	get_tree().quit(0)

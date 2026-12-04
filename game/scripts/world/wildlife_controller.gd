@@ -32,6 +32,11 @@ func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
 	_initial_save_st = get_save_state()
 
 
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(apply_graphics_lod):
+		ConfigManager.graphics_changed.disconnect(apply_graphics_lod)
+
+
 func get_save_state() -> Dictionary:
 	var g_arr: Array = []
 	for a: Dictionary in _ground_animals:

@@ -263,6 +263,6 @@ func _draw() -> void:
 	draw_rect(cur_r, Color(0.98, 0.84, 0.28, 0.72), false, 2.0)
 
 	if _won:
-		draw_game_over_banner("ПЕРЕМОГА! [R] Зіграти ще")
+		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))
 	elif game_over:
-		draw_game_over_banner("МІНА! [R] Спробувати знову")
+		draw_game_over_banner()

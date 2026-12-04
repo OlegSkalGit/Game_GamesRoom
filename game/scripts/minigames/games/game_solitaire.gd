@@ -315,4 +315,4 @@ func _draw() -> void:
 			draw_playing_card(self, _tab_card_pos(col, row), CARD_SZ, RANKS[int(c["rank"])], int(c["suit"]), bool(c["up"]), hi)
 
 	if _won:
-		draw_game_over_banner("ПЕРЕМОГА! ПАСЬЯНС ЗІБРАНО — [R] Ще раз")
+		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))

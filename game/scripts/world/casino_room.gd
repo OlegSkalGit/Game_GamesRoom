@@ -128,6 +128,13 @@ func _ready() -> void:
 	_apply_lighting_quality()
 
 
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(_apply_lighting_quality):
+		ConfigManager.graphics_changed.disconnect(_apply_lighting_quality)
+	if ConfigManager.language_changed.is_connected(_refresh_language):
+		ConfigManager.language_changed.disconnect(_refresh_language)
+
+
 func _reg_sign(lbl: Label3D, key: String) -> void:
 	lbl.font = ConfigManager.get_ui_font()
 	lbl.text = ConfigManager.t(key)

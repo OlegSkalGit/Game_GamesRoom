@@ -194,4 +194,4 @@ func _draw() -> void:
 	draw_circle(_ball_pos, 8.0, Color(0.98, 0.98, 0.98))
 	draw_circle(_ball_pos, 3.0, Color(0.12, 0.12, 0.15))
 	draw_arc(_ball_pos, 8.0, 0, TAU, 16, Color(0.1, 0.1, 0.12), 1.5)
-	draw_game_over_banner("МАТЧ ЗАВЕРШЕНО (%d : %d) — [R] Реванш" % [_p_goals, _ai_goals])
+	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ("%d : %d" % [_p_goals, _ai_goals]))

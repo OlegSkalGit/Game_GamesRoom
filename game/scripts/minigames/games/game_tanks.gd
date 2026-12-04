@@ -170,9 +170,10 @@ func step_game(delta: float) -> void:
 	for e in _enemies:
 		var ep: Vector2 = e["pos"]
 		var ed: Vector2 = e["dir"]
-		var spd := 112.0 if int(e["kind"]) == 1 else (66.0 if int(e["kind"]) == 2 else 82.0)
+		var ek := int(e.get("kind", 0))
+		var spd := 112.0 if ek == 1 else (66.0 if ek == 2 else 82.0)
 		var next_ep := ep + ed * spd * delta
-		e["turn_t"] = float(e["turn_t"]) - delta
+		e["turn_t"] = float(e.get("turn_t", 1.0)) - delta
 		if _collides_world(next_ep, 12.5) or float(e["turn_t"]) <= 0.0:
 			e["turn_t"] = randf_range(0.7, 2.0)
 			var dirs := [Vector2(0, 1), Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1)]
@@ -180,10 +181,10 @@ func step_game(delta: float) -> void:
 		else:
 			e["pos"] = next_ep
 
-		e["fire_t"] = float(e["fire_t"]) - delta
+		e["fire_t"] = float(e.get("fire_t", 1.0)) - delta
 		if float(e["fire_t"]) <= 0.0:
-			e["fire_t"] = 0.85 if int(e["kind"]) == 3 else randf_range(1.0, 2.1)
-			_bullets.append({"pos": (e["pos"] as Vector2) + ed * 13.0, "vel": ed * (310.0 if int(e["kind"]) == 3 else 255.0), "from_player": false, "pierce": false})
+			e["fire_t"] = 0.85 if ek == 3 else randf_range(1.0, 2.1)
+			_bullets.append({"pos": (e["pos"] as Vector2) + ed * 13.0, "vel": ed * (310.0 if ek == 3 else 255.0), "from_player": false, "pierce": false})
 
 	# Bullet vs Bullet mutual cancellation!
 	var cancelled := {}
@@ -237,7 +238,7 @@ func step_game(delta: float) -> void:
 			var hit_e := false
 			for ei in range(_enemies.size() - 1, -1, -1):
 				if bp.distance_to(_enemies[ei]["pos"]) < 15.0:
-					_enemies[ei]["hp"] = int(_enemies[ei]["hp"]) - 1
+					_enemies[ei]["hp"] = int(_enemies[ei].get("hp", 1)) - 1
 					if int(_enemies[ei]["hp"]) <= 0:
 						_booms.append({"pos": _enemies[ei]["pos"], "t": 0.35})
 						if randf() < 0.28:
@@ -320,10 +321,10 @@ func _draw() -> void:
 
 	_draw_tank(_p_pos, _p_dir, Color(0.84, 0.70, 0.22))
 	for e in _enemies:
-		var k := int(e["kind"])
+		var k := int(e.get("kind", 0))
 		var ecol := Color(0.66, 0.72, 0.78)
 		if k == 1: ecol = Color(0.24, 0.80, 0.52)
-		elif k == 2: ecol = Color(0.82, 0.28, 0.26) if int(e["hp"]) == 1 else Color(0.96, 0.58, 0.18)
+		elif k == 2: ecol = Color(0.82, 0.28, 0.26) if int(e.get("hp", 1)) == 1 else Color(0.96, 0.58, 0.18)
 		elif k == 3: ecol = Color(0.76, 0.28, 0.88)
 		_draw_tank(e["pos"], e["dir"], ecol)
 

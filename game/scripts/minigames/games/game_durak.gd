@@ -297,4 +297,4 @@ func _draw() -> void:
 			draw_ui_btn(self, BTN_ACTION, lbl, true)
 
 	draw_string(f, Vector2(120, 114), _msg, HORIZONTAL_ALIGNMENT_CENTER, 380, 14, Color(1.0, 0.94, 0.72))
-	draw_game_over_banner(_banner + " — [R] Знову")
+	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

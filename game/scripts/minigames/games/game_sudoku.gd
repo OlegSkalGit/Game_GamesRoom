@@ -308,10 +308,10 @@ func _draw() -> void:
 		var r := (d - 1) / 3
 		var c := (d - 1) % 3
 		draw_ui_btn(self, Rect2(BTN_NUMS_OX + float(c) * 62.0, BTN_NUMS_OY + float(r) * 44.0, 56.0, 38.0), str(d), true)
-	draw_ui_btn(self, Rect2(424.0, 282.0, 88.0, 32.0), "Стерти", true)
-	draw_ui_btn(self, Rect2(518.0, 282.0, 88.0, 32.0), "Підказка", true)
-	draw_ui_btn(self, Rect2(424.0, 320.0, 88.0, 32.0), "Нотатки", _note_mode, Color(0.32, 0.78, 0.98))
-	draw_ui_btn(self, Rect2(518.0, 320.0, 88.0, 32.0), "Далі ▶", true, Color(0.28, 0.86, 0.50))
+	draw_ui_btn(self, Rect2(424.0, 282.0, 88.0, 32.0), ConfigManager.t("mg_clear", "Clear"), true)
+	draw_ui_btn(self, Rect2(518.0, 282.0, 88.0, 32.0), ConfigManager.t("mg_hint", "Hint"), true)
+	draw_ui_btn(self, Rect2(424.0, 320.0, 88.0, 32.0), "N", _note_mode, Color(0.32, 0.78, 0.98))
+	draw_ui_btn(self, Rect2(518.0, 320.0, 88.0, 32.0), ConfigManager.t("mg_next", "Next ▶"), true, Color(0.28, 0.86, 0.50))
 
 	if _won:
-		draw_game_over_banner("СУДОКУ РОЗГАДАНО! [R] Нове")
+		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))

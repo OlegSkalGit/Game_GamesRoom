@@ -991,6 +991,6 @@ func _draw() -> void:
 		draw_string(f, pp_txt, str(pop["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, pop["col"])
 
 	if _campaign_won:
-		draw_game_over_banner("ПЕРЕМОГА! Усі %d рівнів пройдено! — [R] Спочатку" % TOTAL_LEVELS)
+		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))
 	else:
-		draw_game_over_banner("МАРІО ВТРАТИВ ЖИТТЯ — [R] Спробувати знову")
+		draw_game_over_banner()

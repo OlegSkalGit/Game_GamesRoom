@@ -89,6 +89,11 @@ func _ready() -> void:
 	open_menu()
 
 
+func _exit_tree() -> void:
+	if ConfigManager.language_changed.is_connected(_refresh_language_texts):
+		ConfigManager.language_changed.disconnect(_refresh_language_texts)
+
+
 func open_menu() -> void:
 	visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

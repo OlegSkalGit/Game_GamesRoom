@@ -69,6 +69,14 @@ func setup(p_track) -> void:
 	_track = p_track
 
 
+func is_airborne() -> bool:
+	return _airborne
+
+
+func get_track_s() -> float:
+	return _track_s
+
+
 func start_race() -> void:
 	if _track == null:
 		return

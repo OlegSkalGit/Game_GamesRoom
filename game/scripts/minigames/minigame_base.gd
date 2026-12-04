@@ -5,6 +5,7 @@ signal score_changed(new_score: int)
 signal status_changed(text: String)
 
 const CANVAS_SIZE := Vector2(640.0, 400.0)
+const STATE_VERSION := 2
 const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
 const _PROGRESS_KEYS: Array[String] = ["_best", "_best_score", "_wins_p", "_wins_ai", "_draws", "_solved_lvls"]
 
@@ -63,6 +64,7 @@ func export_state() -> Dictionary:
 		if prog.is_empty():
 			return {}
 		prog["_progress_only"] = true
+		prog["_state_ver"] = STATE_VERSION
 		return prog
 	var out := {}
 	for pname in valid.keys():
@@ -72,6 +74,7 @@ func export_state() -> Dictionary:
 		out[pname] = _sanitize_state_val(val)
 	out["score"] = score
 	out["game_over"] = game_over
+	out["_state_ver"] = STATE_VERSION
 	return out
 
 
@@ -81,7 +84,7 @@ func _apply_saved_props(data: Dictionary) -> void:
 	valid["game_over"] = true
 	for k in data.keys():
 		var ks := str(k)
-		if ks == "_progress_only" or not valid.has(ks):
+		if ks == "_progress_only" or ks == "_state_ver" or not valid.has(ks):
 			continue
 		var cur: Variant = get(ks)
 		var v: Variant = data[k]
@@ -95,6 +98,8 @@ func _apply_saved_props(data: Dictionary) -> void:
 
 func import_state(data: Dictionary) -> void:
 	if data.is_empty():
+		return
+	if int(data.get("_state_ver", 0)) != STATE_VERSION:
 		return
 	_apply_saved_props(data)
 	_keys_held.clear()

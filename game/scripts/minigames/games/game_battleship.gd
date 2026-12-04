@@ -219,4 +219,4 @@ func _draw() -> void:
 
 	if not _started and not game_over:
 		draw_ui_btn(self, BTN_SHUFFLE, "Перемішати флот", true)
-	draw_game_over_banner(_banner + " — [R] Знову")
+	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

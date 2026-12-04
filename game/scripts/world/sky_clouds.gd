@@ -95,6 +95,11 @@ var _puff_tfs: Array[Transform3D] = []
 var _balloon_indices: Array[int] = []
 var _comet_indices: Array[int] = []
 var _comet_sync_parity: int = 0
+const COMET_COL_POOL_COUNT := 48
+var _comet_col_pool: Array[Dictionary] = []
+var _comet_col_by_ci: Dictionary = {}
+var _shadow_tier: int = 0
+var _balloon_shadows_on: bool = false
 var _mist_pool: Array[Dictionary] = []
 var _mist_cursor: int = 0
 var _mist_spawn_accum: float = 0.0
@@ -144,8 +149,26 @@ func setup(ferris_pos: Vector3, ferris_rot_y: float, terrain_height_fn: Callable
 		ConfigManager.language_changed.connect(_refresh_language_texts)
 
 
+func _exit_tree() -> void:
+	if ConfigManager.language_changed.is_connected(_refresh_language_texts):
+		ConfigManager.language_changed.disconnect(_refresh_language_texts)
+
+
 func set_player(p_player: Node3D) -> void:
 	_player = p_player
+
+
+func set_shadow_quality(shadow_tier: int) -> void:
+	_shadow_tier = shadow_tier
+	var ref_y := _player.global_position.y if is_instance_valid(_player) else 6.0
+	_update_balloon_shadow_mode(ref_y)
+
+
+func _update_balloon_shadow_mode(ref_y: float) -> void:
+	var want_sh := _shadow_tier >= 2 and ref_y < 140.0
+	if is_instance_valid(_envelope_mm) and (want_sh != _balloon_shadows_on or (_envelope_mm.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON) != want_sh):
+		_balloon_shadows_on = want_sh
+		_envelope_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func set_darkness(is_dark: bool, dark_k: float) -> void:
@@ -1078,24 +1101,41 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 
 			if bool(c.get("is_beacon", false)) or bool(c.get("is_firework_balloon", false)):
 				_build_beacon_deck_props(i, c)
-		else:
+		elif c["kind"] != "comet":
 			var sb := StaticBody3D.new()
-			sb.name = ("CometCol_%d" if c["kind"] == "comet" else "SkyBridgeCloudCol_%d") % i
+			sb.name = "SkyBridgeCloudCol_%d" % i
 			sb.position = pos
 			sb.collision_layer = 1
 			sb.collision_mask = 0
 			var cs2 := CollisionShape3D.new()
 			var cyl2 := CylinderShape3D.new()
-			cyl2.radius = rad * (0.96 if c["kind"] == "comet" else 0.95)
+			cyl2.radius = rad * 0.95
 			cyl2.height = 0.64
 			cs2.shape = cyl2
 			cs2.position = Vector3(0.0, -0.32, 0.0)
 			sb.add_child(cs2)
 			sb.set_meta("sky_cloud_idx", i)
-			if c["kind"] == "comet" and c.has("jump_vy"):
-				sb.set_meta("sky_jump_velocity", float(c["jump_vy"]))
 			add_child(sb)
 			c["col_dome"] = sb
+
+	# Pooled colliders for 1000 high-altitude comets (only nearest comets within 72m get active bodies)
+	_comet_col_pool.clear()
+	_comet_col_by_ci.clear()
+	for cpi: int in range(COMET_COL_POOL_COUNT):
+		var sb_c := StaticBody3D.new()
+		sb_c.name = "CometColPool_%d" % cpi
+		sb_c.collision_layer = 0
+		sb_c.collision_mask = 0
+		var cs_c := CollisionShape3D.new()
+		var cyl_c := CylinderShape3D.new()
+		cyl_c.radius = 2.8
+		cyl_c.height = 0.64
+		cs_c.shape = cyl_c
+		cs_c.position = Vector3(0.0, -0.32, 0.0)
+		cs_c.disabled = true
+		sb_c.add_child(cs_c)
+		add_child(sb_c)
+		_comet_col_pool.append({"body": sb_c, "cs": cs_c, "cyl": cyl_c, "ci": -1})
 
 	# 2. MultiMesh: Hot-Air Balloon Envelopes (Custom Shader with Solid/Checkered/Striped + Night Self-Glow)
 	_envelope_mat = ShaderMaterial.new()
@@ -1115,7 +1155,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_envelope_mm = MultiMeshInstance3D.new()
 	_envelope_mm.name = "HotAirBalloonsMultiMesh"
 	_envelope_mm.multimesh = env_mm
-	_envelope_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_envelope_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_envelope_mm)
 
 	# 3. MultiMesh: Baskets + Burner Flames
@@ -1885,6 +1925,7 @@ func _sync_dynamic_balloons(delta: float) -> void:
 
 	var ref_y := _player.global_position.y if is_instance_valid(_player) else 6.0
 	var ref_pos := _player.global_position if is_instance_valid(_player) else Vector3(0.0, ref_y, 0.0)
+	_update_balloon_shadow_mode(ref_y)
 	var near_comets: Array[int] = []
 	_comet_sync_parity = 1 - _comet_sync_parity
 	for ci: int in _comet_indices:
@@ -1906,13 +1947,9 @@ func _sync_dynamic_balloons(delta: float) -> void:
 		c["pos"] = new_p
 		c["vel"] = vel_c
 		c["accel"] = orb["accel"]
-		if near:
-			var dome_c := c.get("col_dome") as StaticBody3D
-			if is_instance_valid(dome_c):
-				dome_c.position = new_p
-				dome_c.constant_linear_velocity = vel_c
 		_apply_comet_instance_transform(ci)
 
+	_sync_comet_collider_pool(ref_pos, near_comets, false)
 	_update_comet_mist_trail(delta, ref_pos, near_comets)
 
 	# Keep bells anchored to drifting balloons synced
@@ -1925,6 +1962,73 @@ func _sync_dynamic_balloons(delta: float) -> void:
 			var br := _bell_nodes[bell_i]["root"] as Node3D
 			if is_instance_valid(br):
 				br.position = np
+
+
+func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: bool) -> void:
+	if _comet_col_pool.is_empty():
+		return
+	if ref_pos.y < 245.0 or near_comets.is_empty():
+		if not _comet_col_by_ci.is_empty():
+			for slot: Dictionary in _comet_col_pool:
+				if int(slot["ci"]) >= 0:
+					(slot["body"] as StaticBody3D).collision_layer = 0
+					(slot["cs"] as CollisionShape3D).disabled = true
+					slot["ci"] = -1
+			_comet_col_by_ci.clear()
+		return
+
+	var cands: Array[Dictionary] = []
+	var max_d2 := 72.0 * 72.0
+	for ci: int in near_comets:
+		var d2 := (clouds[ci]["pos"] as Vector3).distance_squared_to(ref_pos)
+		if d2 <= max_d2:
+			cands.append({"ci": ci, "d2": d2})
+	if cands.size() > COMET_COL_POOL_COUNT:
+		cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d2"]) < float(b["d2"]))
+		cands.resize(COMET_COL_POOL_COUNT)
+
+	var wanted: Dictionary = {}
+	for item: Dictionary in cands:
+		wanted[int(item["ci"])] = true
+
+	for slot: Dictionary in _comet_col_pool:
+		var old_ci := int(slot["ci"])
+		if old_ci >= 0 and not wanted.has(old_ci):
+			(slot["body"] as StaticBody3D).collision_layer = 0
+			(slot["cs"] as CollisionShape3D).disabled = true
+			slot["ci"] = -1
+			_comet_col_by_ci.erase(old_ci)
+
+	for item: Dictionary in cands:
+		var ci := int(item["ci"])
+		var c: Dictionary = clouds[ci]
+		var slot_idx := int(_comet_col_by_ci.get(ci, -1))
+		var freshly_bound := false
+		if slot_idx < 0:
+			for si: int in range(_comet_col_pool.size()):
+				if int(_comet_col_pool[si]["ci"]) < 0:
+					slot_idx = si
+					break
+			if slot_idx < 0:
+				continue
+			freshly_bound = true
+			var sl_new: Dictionary = _comet_col_pool[slot_idx]
+			sl_new["ci"] = ci
+			_comet_col_by_ci[ci] = slot_idx
+			var sb_n := sl_new["body"] as StaticBody3D
+			var cs_n := sl_new["cs"] as CollisionShape3D
+			var cyl_n := sl_new["cyl"] as CylinderShape3D
+			cyl_n.radius = float(c["radius"]) * 0.96
+			sb_n.set_meta("sky_cloud_idx", ci)
+			if c.has("jump_vy"):
+				sb_n.set_meta("sky_jump_velocity", float(c["jump_vy"]))
+			sb_n.collision_layer = 1
+			cs_n.disabled = false
+		var sb_a := _comet_col_pool[slot_idx]["body"] as StaticBody3D
+		sb_a.position = c["pos"] as Vector3
+		sb_a.constant_linear_velocity = Vector3.ZERO if snap else (c.get("vel", Vector3.ZERO) as Vector3)
+		if snap or freshly_bound:
+			sb_a.reset_physics_interpolation()
 
 
 func _update_comet_mist_trail(delta: float, ref_pos: Vector3, near_comets: Array[int]) -> void:
@@ -2277,16 +2381,17 @@ func get_total_count() -> int:
 
 
 func _sync_all_saved_positions() -> void:
+	var ref_pos := _player.global_position if is_instance_valid(_player) else Vector3(0.0, 6.0, 0.0)
+	var near_comets: Array[int] = []
 	for i: int in range(clouds.size()):
 		var c: Dictionary = clouds[i]
 		if c["kind"] == "comet":
-			var new_cp := _compute_balloon_live_pos(i)
-			c["pos"] = new_cp
-			var dome_c := c.get("col_dome") as StaticBody3D
-			if is_instance_valid(dome_c):
-				dome_c.position = new_cp
-				dome_c.constant_linear_velocity = Vector3.ZERO
-				dome_c.reset_physics_interpolation()
+			var orb := _eval_comet_orbit(c, _anim_t)
+			c["pos"] = orb["pos"]
+			c["vel"] = orb["vel"]
+			c["accel"] = orb["accel"]
+			if absf(float(c["base_pos"].y) - ref_pos.y) <= 82.0:
+				near_comets.append(i)
 			_apply_comet_instance_transform(i)
 			continue
 		if c["kind"] != "balloon":
@@ -2320,6 +2425,8 @@ func _sync_all_saved_positions() -> void:
 				tbn.position = new_pos
 				tbn.reset_physics_interpolation()
 		_apply_balloon_instance_transform(i)
+
+	_sync_comet_collider_pool(ref_pos, near_comets, true)
 
 	for bell_i: int in range(bells.size()):
 		var b_info: Dictionary = bells[bell_i]

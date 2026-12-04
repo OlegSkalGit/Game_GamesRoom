@@ -530,6 +530,13 @@ func _build_hud() -> void:
 	_sync_fps_overlay()
 
 
+func _exit_tree() -> void:
+	if ConfigManager.language_changed.is_connected(_on_language_changed):
+		ConfigManager.language_changed.disconnect(_on_language_changed)
+	if ConfigManager.display_changed.is_connected(_sync_fps_overlay):
+		ConfigManager.display_changed.disconnect(_sync_fps_overlay)
+
+
 func _build_binoculars() -> void:
 	_bino_cam = Camera3D.new()
 	_bino_cam.name = "BinocularsCamera"
@@ -738,16 +745,17 @@ func _process(delta: float) -> void:
 				elif p.x < -6.8 and p.z >= 0.0:
 					_quests.record_step("explorer_basement", "vault")
 			elif _is_driving and _race_car and _world.race_track:
-				if bool(_race_car._airborne):
+				if _race_car.is_airborne():
 					_quests.record_step("stunt_driver", "jump")
-				var r_sp: Dictionary = _world.race_track.sample_at_s(_race_car._track_s)
+				var r_sp: Dictionary = _world.race_track.sample_at_s(_race_car.get_track_s())
 				if not r_sp.is_empty() and bool(r_sp.get("is_loop", false)):
 					_quests.record_step("stunt_driver", "loop")
 
 		var deep_underground := p.y < -6.0
+		var in_labyrinth := deep_underground and p.y >= -36.0
 		if deep_underground:
 			_was_deep_underground = true
-			if not _labyrinth_entered_once:
+			if in_labyrinth and not _labyrinth_entered_once:
 				_labyrinth_entered_once = true
 				if _player and not _player.is_lantern_on():
 					_player.set_lantern_enabled(true)

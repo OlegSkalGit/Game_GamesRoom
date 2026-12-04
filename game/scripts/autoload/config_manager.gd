@@ -153,6 +153,16 @@ func _ready() -> void:
 	apply_all()
 
 
+func _exit_tree() -> void:
+	var def_theme := ThemeDB.get_default_theme()
+	if def_theme and def_theme.default_font == _ui_font:
+		def_theme.default_font = null
+	if _ui_font:
+		_ui_font.fallbacks.clear()
+		_ui_font.base_font = null
+	_ui_font = null
+
+
 func _init_ui_font() -> void:
 	var fallbacks: Array[Font] = []
 	for fname: String in [
@@ -293,6 +303,12 @@ func get_config_path() -> String:
 	if FileAccess.file_exists(exe_cfg):
 		return exe_cfg
 	return "user://config.cfg"
+
+
+func get_minigame_states_path() -> String:
+	if _test_config_path != "":
+		return _test_config_path.get_basename() + "_minigames.cfg"
+	return get_config_path().get_base_dir().path_join("minigame_states.cfg")
 
 
 func get_saves_dir() -> String:
@@ -483,6 +499,7 @@ func load_config() -> void:
 	if cfg.load(path) != OK:
 		_clamp_graphics()
 		save_config()
+		_load_minigame_states_file()
 		return
 	for key in graphics.keys():
 		if cfg.has_section_key("graphics", key):
@@ -495,15 +512,49 @@ func load_config() -> void:
 	for key in audio.keys():
 		if cfg.has_section_key("audio", key):
 			audio[key] = cfg.get_value("audio", key, audio[key])
+	var has_dedicated := _load_minigame_states_file()
 	if cfg.has_section("minigame_states"):
-		for gid in cfg.get_section_keys("minigame_states"):
-			var raw: Variant = cfg.get_value("minigame_states", gid, "")
-			if raw is Dictionary:
-				minigame_states[str(gid)] = (raw as Dictionary).duplicate(true)
-			elif raw is String and raw != "":
-				var decoded: Variant = str_to_var(raw as String)
-				if decoded is Dictionary:
-					minigame_states[str(gid)] = (decoded as Dictionary).duplicate(true)
+		if not has_dedicated:
+			_read_minigame_states_section(cfg)
+			save_minigame_states()
+		# Strip legacy [minigame_states] out of config.cfg so settings stay clean & small
+		save_config()
+
+
+func _read_minigame_states_section(cfg: ConfigFile) -> void:
+	if not cfg.has_section("minigame_states"):
+		return
+	for gid in cfg.get_section_keys("minigame_states"):
+		var raw: Variant = cfg.get_value("minigame_states", gid, "")
+		if raw is Dictionary:
+			minigame_states[str(gid)] = (raw as Dictionary).duplicate(true)
+		elif raw is String and raw != "":
+			var decoded: Variant = str_to_var(raw as String)
+			if decoded is Dictionary:
+				minigame_states[str(gid)] = (decoded as Dictionary).duplicate(true)
+
+
+func _load_minigame_states_file() -> bool:
+	var mpath := get_minigame_states_path()
+	if not FileAccess.file_exists(mpath):
+		return false
+	var mcfg := ConfigFile.new()
+	if mcfg.load(mpath) != OK:
+		return false
+	_read_minigame_states_section(mcfg)
+	return true
+
+
+func save_minigame_states() -> void:
+	var mpath := get_minigame_states_path()
+	var mcfg := ConfigFile.new()
+	for gid in minigame_states.keys():
+		var st: Variant = minigame_states[gid]
+		if st is Dictionary and not (st as Dictionary).is_empty():
+			mcfg.set_value("minigame_states", str(gid), var_to_str(st))
+	var err := mcfg.save(mpath)
+	if err != OK and mpath != "user://minigame_states.cfg":
+		mcfg.save("user://minigame_states.cfg")
 
 
 func _migrate_legacy_graphics(cfg: ConfigFile) -> void:
@@ -574,10 +625,6 @@ func save_config() -> void:
 		cfg.set_value("audio", key, audio[key])
 	if cfg.has_section("minigame_states"):
 		cfg.erase_section("minigame_states")
-	for gid in minigame_states.keys():
-		var st: Variant = minigame_states[gid]
-		if st is Dictionary and not (st as Dictionary).is_empty():
-			cfg.set_value("minigame_states", str(gid), var_to_str(st))
 	var err := cfg.save(path)
 	if err != OK and path != "user://config.cfg":
 		cfg.save("user://config.cfg")
@@ -590,7 +637,7 @@ func save_minigame_state(game_id: String, state: Dictionary) -> void:
 		minigame_states.erase(game_id)
 	else:
 		minigame_states[game_id] = state.duplicate(true)
-	save_config()
+	save_minigame_states()
 
 
 func load_minigame_state(game_id: String) -> Dictionary:
@@ -604,13 +651,13 @@ func clear_minigame_state(game_id: String) -> void:
 	if game_id == "":
 		return
 	if minigame_states.erase(game_id):
-		save_config()
+		save_minigame_states()
 
 
 func clear_all_minigame_states() -> void:
 	if not minigame_states.is_empty():
 		minigame_states.clear()
-		save_config()
+		save_minigame_states()
 
 
 func is_compatibility_renderer() -> bool:

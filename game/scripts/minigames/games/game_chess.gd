@@ -484,4 +484,4 @@ func _draw() -> void:
 	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _turn == 1 and not game_over, Color(0.32, 0.68, 0.92))
 
 	if game_over:
-		draw_game_over_banner(_banner + " — [R] Знову")
+		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

@@ -35,9 +35,31 @@ var _protected_spans: Array[Dictionary] = [] # {"a": Vector3, "b": Vector3, "r":
 var _anim_t: float = 0.0
 var _hit_cooldown: float = 0.0
 var _exit_cooldown: float = 0.0
+var _built: bool = false
+
+
+func is_built() -> bool:
+	return _built
+
+
+func prepare_lazy(p_player: Node3D) -> void:
+	_player = p_player
+	visible = false
+	set_process(false)
+	set_physics_process(false)
+
+
+func ensure_built() -> void:
+	if not _built:
+		build_lava_realm(_player)
 
 
 func build_lava_realm(p_player: Node3D) -> void:
+	if _built:
+		if p_player != null:
+			_player = p_player
+		return
+	_built = true
 	_player = p_player
 	_rock_mat = _make_basalt_rock_material()
 	_build_cavern_shell_and_sea()
@@ -53,30 +75,43 @@ func build_lava_realm(p_player: Node3D) -> void:
 
 
 func get_entry_spots() -> Array[Vector3]:
+	ensure_built()
 	return _entry_spots
 
 
 func get_exit_portals() -> Array[Dictionary]:
+	ensure_built()
 	return _exit_portals
 
 
 func get_active_entry_pos() -> Vector3:
+	ensure_built()
 	return _active_entry_pos
 
 
 func get_hazards_count() -> int:
+	ensure_built()
 	return _hazards.size()
 
 
 func get_bubbles_count() -> int:
+	ensure_built()
 	return _bubbles.size()
 
 
 func get_elevation_bounds() -> Vector2:
+	ensure_built()
 	return _elev_bounds
 
 
 func set_zone_active(active: bool) -> void:
+	if active:
+		ensure_built()
+	elif not _built:
+		visible = false
+		set_process(false)
+		set_physics_process(false)
+		return
 	if visible == active and is_processing() == active and is_physics_processing() == active:
 		return
 	visible = active
@@ -92,6 +127,7 @@ func set_zone_active(active: bool) -> void:
 
 
 func pick_random_entry_pos(rng_seed_offset: int = -1) -> Vector3:
+	ensure_built()
 	if _entry_spots.is_empty():
 		return _active_entry_pos
 	var idx := (rng_seed_offset % _entry_spots.size()) if rng_seed_offset >= 0 else (randi() % _entry_spots.size())
@@ -100,6 +136,9 @@ func pick_random_entry_pos(rng_seed_offset: int = -1) -> Vector3:
 
 
 func enter_from_portal(p_player: Node3D) -> Vector3:
+	if is_instance_valid(p_player):
+		_player = p_player
+	ensure_built()
 	var dest := pick_random_entry_pos()
 	_hit_cooldown = 1.2
 	_exit_cooldown = 1.4

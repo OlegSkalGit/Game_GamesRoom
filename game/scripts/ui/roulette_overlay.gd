@@ -83,6 +83,11 @@ func _ready() -> void:
 	ConfigManager.language_changed.connect(_refresh_language)
 
 
+func _exit_tree() -> void:
+	if ConfigManager.language_changed.is_connected(_refresh_language):
+		ConfigManager.language_changed.disconnect(_refresh_language)
+
+
 func _build_ui() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)

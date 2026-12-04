@@ -114,14 +114,12 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	labyrinth = BasementLabyrinthScript.new()
 	labyrinth.name = "BasementLabyrinth"
 	add_child(labyrinth)
-	labyrinth.build_labyrinth(player)
-	if yield_frames:
-		await get_tree().process_frame
+	labyrinth.prepare_lazy(player)
 
 	lava_realm = LavaRealmScript.new()
 	lava_realm.name = "LavaRealm"
 	add_child(lava_realm)
-	lava_realm.build_lava_realm(player)
+	lava_realm.prepare_lazy(player)
 
 	weather = WeatherController.new()
 	weather.name = "WeatherController"
@@ -138,6 +136,14 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	ConfigManager.graphics_changed.connect(_apply_graphics_settings)
 	_apply_graphics_settings()
 	update_zone_visibility(player.global_position if player else Vector3(0.0, 6.12, 4.4))
+
+
+func _exit_tree() -> void:
+	if ConfigManager.graphics_changed.is_connected(_apply_graphics_settings):
+		ConfigManager.graphics_changed.disconnect(_apply_graphics_settings)
+	_t3d_tex_mem.clear()
+	_foliage_mats.clear()
+	_t3d_noise_tex = null
 
 
 func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
@@ -179,6 +185,8 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	var near_lab_stairs := (not in_lava) and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
 	var want_lab := in_lab_or_shaft or near_lab_stairs
 	if is_instance_valid(labyrinth) and (want_lab != _labyrinth_visible or labyrinth.visible != want_lab):
+		if want_lab and labyrinth.has_method("ensure_built"):
+			labyrinth.ensure_built()
 		_labyrinth_visible = want_lab
 		labyrinth.visible = want_lab
 		labyrinth.set_process(want_lab)
@@ -2579,5 +2587,7 @@ func _apply_graphics_settings() -> void:
 			ConfigManager.apply_to_environment(sky3d.environment)
 	if is_instance_valid(_reflection_probe):
 		_reflection_probe.enable_shadows = shadow_tier >= 3
+	if is_instance_valid(sky_clouds) and sky_clouds.has_method("set_shadow_quality"):
+		sky_clouds.set_shadow_quality(shadow_tier)
 	if weather:
 		weather.sync_visuals_now(false)

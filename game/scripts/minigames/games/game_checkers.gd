@@ -287,4 +287,4 @@ func _draw() -> void:
 	draw_string(f, Vector2(446, 142), "Ваші шашки: %d" % w_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.94, 0.90, 0.80))
 	draw_string(f, Vector2(446, 168), "ШІ шашки: %d" % b_cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.88, 0.36, 0.36))
 	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _turn == 1 and not game_over, Color(0.32, 0.68, 0.92))
-	draw_game_over_banner(_banner + " — [R] Знову")
+	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)
