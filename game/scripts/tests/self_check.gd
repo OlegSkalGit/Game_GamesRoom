@@ -1393,6 +1393,7 @@ func _run_checks() -> void:
 	if not _check(lava != null and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
 	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
 	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
+	if not _check(lava.get_node_or_null("LavaRockPillarsMultiMesh") != null and lava.get_node_or_null("LavaStalactitesMultiMesh") != null and lava.get_node_or_null("LavaBraziersMultiMesh") != null and lava.get_node_or_null("LavaEmbersParticles") != null, "Mountain cavern formations (pillars/stalactites/braziers/embers) missing in LavaRealm"): return
 	var lava_eb: Vector2 = lava.get_elevation_bounds()
 	if not _check(lava_eb.x <= -57.5 and lava_eb.y >= -44.0, "Lava realm must span multiple vertical levels down & up (bounds=%s)" % str(lava_eb)): return
 	if not _check(is_equal_approx(player.JUMP_VELOCITY, 5.4) and player.global_position.y < -6.0, "Player in Lava must keep normal jump physics"): return
@@ -1668,22 +1669,60 @@ func _run_checks() -> void:
 	var super_gain: float = peak_super_y - sb_pos.y
 	if not _check(super_gain >= reg_gain * 1.80, "Red-top balloon bounce height must be ~2x regular (super=%.2f vs reg=%.2f)" % [super_gain, reg_gain]): return
 
-	# Verify 1000 Comets: faster angular drift & normal balloon jump velocity, plus ground-drop LOD snap reset!
+	# Verify 1000 Comets: elliptical orbits (walk..sprint speed), color-scaled jump (casino 5.4 .. red-balloon ~22.34), long shader tails & mist!
 	var first_comet_i := int(sc_node._comet_indices[0])
 	var c_info: Dictionary = sc_node.clouds[first_comet_i]
-	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y) and float(c_info.get("drift_spd", 0.0)) >= 0.65, "Comet belt must start above balloons with faster sharp-turn speed (cy=%.1f by=%.1f spd=%.2f)" % [float(c_info.get("base_pos", Vector3.ZERO).y), float(sc_node.clouds[beacon_i]["base_pos"].y), float(c_info.get("drift_spd", 0.0))]): return
-	var cp_land: Vector3 = sc_node.clouds[first_comet_i]["pos"]
-	player.velocity = Vector3.ZERO
-	player.global_position = cp_land + Vector3(0.0, 0.12, 0.0)
-	player._standing_cloud_idx = -1
-	for _cbf in range(8):
+	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y), "Comet belt must start above balloons"): return
+	var rx_seen_min := 1e9
+	var rx_seen_max := 0.0
+	var blue_comet_i := -1
+	var red_comet_i := -1
+	for ci_chk: int in sc_node._comet_indices:
+		var cd: Dictionary = sc_node.clouds[ci_chk]
+		var rx_c := float(cd.get("orbit_rx", 0.0))
+		var rz_c := float(cd.get("orbit_rz", 0.0))
+		var ls_c := float(cd.get("orbit_lin_spd", 0.0))
+		rx_seen_min = minf(rx_seen_min, rx_c)
+		rx_seen_max = maxf(rx_seen_max, rx_c)
+		if not _check(rx_c >= 6.0 and rz_c > 2.5 and rz_c < rx_c and ls_c >= player.WALK_SPEED - 0.05 and ls_c <= player.SPRINT_SPEED + 0.05, "Comet %d invalid elliptical orbit rx=%.2f rz=%.2f spd=%.2f" % [ci_chk, rx_c, rz_c, ls_c]): return
+		if int(cd.get("pal_idx", -1)) == 0 and blue_comet_i < 0:
+			blue_comet_i = ci_chk
+		elif int(cd.get("pal_idx", -1)) == sc_node.COMET_PALETTES.size() - 1 and red_comet_i < 0:
+			red_comet_i = ci_chk
+	if not _check(rx_seen_max - rx_seen_min >= 4.0 and blue_comet_i >= 0 and red_comet_i >= 0, "Comets must vary orbit sizes and cover min-to-max color jump tiers"): return
+	if not _check(sc_node._comet_tail_mm != null and sc_node._comet_tail_mat is ShaderMaterial and sc_node._comet_mist_mm != null, "Comet shader tails or mist trail MultiMesh missing"): return
+	# Smooth motion check (no sharp velocity reversals along elliptical orbit)
+	var orb_prev: Vector3 = sc_node._eval_comet_orbit(sc_node.clouds[first_comet_i], sc_node._anim_t)["vel"]
+	var orb_next: Vector3 = sc_node._eval_comet_orbit(sc_node.clouds[first_comet_i], sc_node._anim_t + 0.016)["vel"]
+	if not _check(orb_prev.normalized().dot(orb_next.normalized()) > 0.995 and absf(orb_prev.length() - orb_next.length()) < 0.25, "Comet elliptical velocity must change smoothly without jerks"): return
+
+	var measured_blue_vy := 0.0
+	var measured_red_vy := 0.0
+	for test_comet_pair: Array in [[blue_comet_i, player.JUMP_VELOCITY, 1.4], [red_comet_i, player.CLOUD_JUMP_VELOCITY * sqrt(2.0), 1.8]]:
+		var cti := int(test_comet_pair[0])
+		var exp_vy := float(test_comet_pair[1])
+		var tol_vy := float(test_comet_pair[2])
+		player.global_position = sc_node.clouds[cti]["pos"] + Vector3(0.0, 0.16, 0.0)
+		sc_node._sync_dynamic_balloons(0.001)
+		var c_land: Vector3 = sc_node.clouds[cti]["pos"]
+		player.velocity = Vector3.ZERO
+		player.global_position = c_land + Vector3(0.0, 0.06, 0.0)
+		player._standing_cloud_idx = -1
+		for _cbf in range(8):
+			await get_tree().physics_frame
+		Input.parse_input_event(func_make_key(KEY_SPACE, true))
+		Input.flush_buffered_events()
 		await get_tree().physics_frame
-	Input.parse_input_event(func_make_key(KEY_SPACE, true))
-	Input.flush_buffered_events()
-	await get_tree().physics_frame
-	Input.parse_input_event(func_make_key(KEY_SPACE, false))
-	Input.flush_buffered_events()
-	if not _check(player.velocity.y >= player.CLOUD_JUMP_VELOCITY - 1.8 and player.velocity.y <= player.CLOUD_JUMP_VELOCITY + 3.5, "Comet jump must use normal balloon jump velocity (got %.2f)" % player.velocity.y): return
+		Input.parse_input_event(func_make_key(KEY_SPACE, false))
+		Input.flush_buffered_events()
+		var plat_vy: float = (sc_node.clouds[cti]["vel"] as Vector3).y
+		var rel_vy: float = player.velocity.y - plat_vy
+		if cti == blue_comet_i:
+			measured_blue_vy = rel_vy
+		else:
+			measured_red_vy = rel_vy
+		if not _check(absf(rel_vy - exp_vy) <= tol_vy, "Comet jump vy mismatch for ci=%d (vy=%.2f plat_vy=%.2f rel=%.2f expected=%.2f)" % [cti, player.velocity.y, plat_vy, rel_vy, exp_vy]): return
+	if not _check(measured_red_vy >= measured_blue_vy * 3.0, "Red comet jump must vastly exceed blue comet jump (red=%.2f blue=%.2f)" % [measured_red_vy, measured_blue_vy]): return
 	# Landing back down from high altitude must reset _peak_sky_y & snap Terrain3D detail cleanly
 	player.global_position = Vector3(-56.0, world.sample_height(-56.0, 32.0) + 0.05, 32.0)
 	player.ground_landed.emit()

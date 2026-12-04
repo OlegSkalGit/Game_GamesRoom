@@ -323,24 +323,28 @@ func _physics_process(delta: float) -> void:
 	var on_floor := is_on_floor() and not teleported
 	var cloud_idx := -1
 	var cloud_jump_h_mult := 1.0
+	var cloud_jump_vel := -1.0
 	if on_floor:
+		var floor_obj: Object = null
 		for ci: int in range(get_slide_collision_count()):
 			var sc := get_slide_collision(ci)
 			if sc.get_normal().y > 0.5:
 				var col := sc.get_collider()
 				if col is Object and (col as Object).has_meta("sky_cloud_idx"):
-					cloud_idx = int((col as Object).get_meta("sky_cloud_idx"))
-					if (col as Object).has_meta("sky_jump_height_mult"):
-						cloud_jump_h_mult = float((col as Object).get_meta("sky_jump_height_mult"))
+					floor_obj = col as Object
 					break
-		if cloud_idx < 0:
+		if floor_obj == null:
 			var floor_hit := move_and_collide(Vector3(0.0, -0.14, 0.0), true)
 			if floor_hit != null and floor_hit.get_normal().y > 0.5:
 				var fcol := floor_hit.get_collider()
 				if fcol is Object and (fcol as Object).has_meta("sky_cloud_idx"):
-					cloud_idx = int((fcol as Object).get_meta("sky_cloud_idx"))
-					if (fcol as Object).has_meta("sky_jump_height_mult"):
-						cloud_jump_h_mult = float((fcol as Object).get_meta("sky_jump_height_mult"))
+					floor_obj = fcol as Object
+		if floor_obj != null:
+			cloud_idx = int(floor_obj.get_meta("sky_cloud_idx"))
+			if floor_obj.has_meta("sky_jump_height_mult"):
+				cloud_jump_h_mult = float(floor_obj.get_meta("sky_jump_height_mult"))
+			if floor_obj.has_meta("sky_jump_velocity"):
+				cloud_jump_vel = float(floor_obj.get_meta("sky_jump_velocity"))
 	if cloud_idx != _standing_cloud_idx:
 		_standing_cloud_idx = cloud_idx
 		if cloud_idx >= 0:
@@ -394,7 +398,7 @@ func _physics_process(delta: float) -> void:
 					AudioSfx.play_boost_whoosh()
 		elif Input.is_physical_key_pressed(KEY_SPACE):
 			if cloud_idx >= 0:
-				velocity.y = CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0))
+				velocity.y = cloud_jump_vel if cloud_jump_vel > 0.0 else (CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0)))
 				_sky_airborne = true
 				AudioSfx.play_cloud_jump()
 				cloud_jumped.emit(cloud_idx)

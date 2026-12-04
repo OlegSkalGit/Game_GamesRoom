@@ -3,7 +3,8 @@ extends Node3D
 
 # Hot-Air Balloon Luna-Park, Bridge Clouds & 1000 High-Altitude Comets:
 # - ~324 balloons + ~111 bridge clouds (y = 35m .. 335m) topped by the Royal Golden Balloon
-# - 1000 Comets ascending after the balloons (y = 337m .. 1580m) with faster, sharper trajectories & standard balloon jumps
+# - 1000 Comets ascending after the balloons (y = 337m .. 1580m) moving along smooth elliptical orbits,
+#   variable jump heights by color (from standard Casino jump to 2x Red-Balloon boost) & long misty fading tails
 # - Lighthouse Beacons (~108m, ~208m, ~322m Crown), Edge Firework Balloons, ~15% Patrolling Shuttle Cruisers,
 #   every 20th Red-Top 2x bounce balloon, neon accelerator hoops, bells, kiosk teleport & sky combo multiplier.
 
@@ -28,14 +29,16 @@ const BASE_COMET_BONUS := 30
 const TIER_BONUS := 12
 
 const COMET_PALETTES: Array[Color] = [
-	Color(0.32, 0.92, 1.00), # Ice Cyan
-	Color(0.76, 0.44, 1.00), # Electric Violet
-	Color(1.00, 0.84, 0.34), # Starlight Gold
-	Color(0.34, 0.98, 0.72), # Aurora Mint
-	Color(1.00, 0.56, 0.36), # Solar Peach
-	Color(0.42, 0.68, 1.00), # Sapphire Blue
-	Color(1.00, 0.40, 0.76), # Nova Rose
+	Color(0.32, 0.76, 1.00), # 0: Ice Blue (standard casino jump)
+	Color(0.28, 0.96, 0.80), # 1: Turquoise
+	Color(0.42, 0.96, 0.44), # 2: Emerald Green
+	Color(1.00, 0.90, 0.28), # 3: Starlight Gold
+	Color(0.78, 0.44, 1.00), # 4: Electric Violet
+	Color(1.00, 0.50, 0.16), # 5: Solar Orange
+	Color(1.00, 0.16, 0.18), # 6: Crimson Red (2x red-balloon jump)
 ]
+const COMET_TAIL_SHADER_PATH := "res://shaders/comet_tail.gdshader"
+const COMET_MIST_POOL_COUNT := 240
 
 # Primary & secondary vibrant luna-park balloon palette pairs [primary, secondary]
 const BALLOON_PALETTES: Array[Array] = [
@@ -79,17 +82,23 @@ var _beacon_halo_mm: MultiMeshInstance3D
 var _super_cap_mm: MultiMeshInstance3D
 var _comet_mm: MultiMeshInstance3D
 var _comet_tail_mm: MultiMeshInstance3D
+var _comet_mist_mm: MultiMeshInstance3D
 
 var _envelope_mat: ShaderMaterial
 var _flame_mat: StandardMaterial3D
 var _cloud_mat: StandardMaterial3D
 var _super_cap_mat: StandardMaterial3D
-var _comet_mat: StandardMaterial3D
-var _comet_tail_mat: StandardMaterial3D
+var _comet_mat: ShaderMaterial
+var _comet_tail_mat: ShaderMaterial
+var _comet_mist_mat: ShaderMaterial
 var _puff_tfs: Array[Transform3D] = []
 var _balloon_indices: Array[int] = []
 var _comet_indices: Array[int] = []
 var _comet_sync_parity: int = 0
+var _mist_pool: Array[Dictionary] = []
+var _mist_cursor: int = 0
+var _mist_spawn_accum: float = 0.0
+var _mist_spawn_rr: int = 0
 var _crown_claimed: bool = false
 
 var _bounce_t: Dictionary = {} # cloud_idx -> remaining bounce anim time
@@ -151,9 +160,7 @@ func set_darkness(is_dark: bool, dark_k: float) -> void:
 	if _super_cap_mat:
 		_super_cap_mat.emission_energy_multiplier = lerpf(0.45, 1.35, _darkness if _is_dark else 0.0)
 	if _comet_mat:
-		_comet_mat.emission_energy_multiplier = lerpf(1.25, 2.35, _darkness if _is_dark else 0.0)
-	if _comet_tail_mat:
-		_comet_tail_mat.emission_energy_multiplier = lerpf(1.85, 3.10, _darkness if _is_dark else 0.0)
+		_comet_mat.set_shader_parameter("dark_glow", _darkness if _is_dark else 0.0)
 
 
 func _build_layout(ferris_pos: Vector3, ferris_rot_y: float) -> void:
@@ -517,30 +524,59 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 			chosen = Vector3(clampf(fp.x + back_dir.x * 10.5, -182.0, 182.0), fp.y + 1.45, clampf(fp.z + back_dir.y * 10.5, -182.0, 182.0))
 			anchor_i = prev_anchor
 
-		var a1 := rng.randf() * TAU
-		var a2 := a1 + rng.randf_range(1.15, 2.0)
-		var d_ax1 := Vector3(cos(a1), rng.randf_range(-0.34, 0.34), sin(a1)).normalized()
-		var d_ax2 := Vector3(cos(a2), rng.randf_range(-0.28, 0.28), sin(a2)).normalized()
+		var ang_o := rng.randf() * TAU
+		var d_ax1 := Vector3(cos(ang_o), rng.randf_range(-0.11, 0.11), sin(ang_o)).normalized()
+		var d_ax2 := d_ax1.cross(Vector3.UP).normalized()
+		if d_ax2.length_squared() < 0.01:
+			d_ax2 = Vector3.FORWARD
+		d_ax2 = (d_ax2 + Vector3(0.0, rng.randf_range(-0.11, 0.11), 0.0)).normalized()
+		d_ax2 = (d_ax2 - d_ax1 * d_ax2.dot(d_ax1)).normalized()
+
+		# Each comet gets a unique elliptical orbit size & linear speed from player walk to sprint speed
+		var orbit_rx := rng.randf_range(6.8, 16.5)
+		var orbit_rz := orbit_rx * rng.randf_range(0.54, 0.86)
+		var orbit_lin_spd := rng.randf_range(PlayerController.WALK_SPEED, PlayerController.SPRINT_SPEED)
+		var eff_r := sqrt((orbit_rx * orbit_rx + orbit_rz * orbit_rz) * 0.5)
+		var ang_spd := orbit_lin_spd / maxf(eff_r, 0.5)
+		var orbit_dir := -1.0 if rng.randf() < 0.5 else 1.0
+		var phase0 := rng.randf() * TAU
+
+		var pal_idx := 4 if ci == 0 else ((ci * 5 + 4) % COMET_PALETTES.size())
+		var jump_t := float(pal_idx) / float(maxi(1, COMET_PALETTES.size() - 1))
+		var jump_vy := lerpf(PlayerController.JUMP_VELOCITY, PlayerController.CLOUD_JUMP_VELOCITY * sqrt(2.0), jump_t)
+
 		var comet_idx := clouds.size()
-		clouds.append({
+		var c_dict := {
 			"kind": "comet",
 			"pos": chosen,
 			"base_pos": chosen,
-			"vel": Vector3(0.0, 0.0, 1.0),
+			"vel": Vector3(0.0, 0.0, orbit_lin_spd),
+			"accel": Vector3.ZERO,
 			"radius": rng.randf_range(2.65, 3.35),
 			"tier": 3 + clampi(int((chosen.y - 335.0) / 280.0), 0, 5),
 			"parent": anchor_i,
 			"mm_idx": ci,
 			"halo_mm_idx": -1,
-			"col_primary": COMET_PALETTES[ci % COMET_PALETTES.size()],
+			"pal_idx": pal_idx,
+			"jump_vy": jump_vy,
+			"col_primary": COMET_PALETTES[pal_idx],
 			"drift_axis": d_ax1,
 			"drift_axis_b": d_ax2,
-			"drift_dist": rng.randf_range(2.8, 5.4),
-			"drift_spd": rng.randf_range(0.68, 1.18),
-			"drift_phase": rng.randf() * TAU,
+			"orbit_rx": orbit_rx,
+			"orbit_rz": orbit_rz,
+			"orbit_lin_spd": orbit_lin_spd,
+			"drift_dist": orbit_rx,
+			"drift_spd": ang_spd,
+			"orbit_dir": orbit_dir,
+			"drift_phase": phase0,
 			"puff_start": 0,
 			"puff_count": 0,
-		})
+		}
+		var init_st := _eval_comet_orbit(c_dict, 0.0)
+		c_dict["pos"] = init_st["pos"]
+		c_dict["vel"] = init_st["vel"]
+		c_dict["accel"] = init_st["accel"]
+		clouds.append(c_dict)
 		spine_idxs.append(comet_idx)
 		prev_anchor = comet_idx
 
@@ -1056,6 +1092,8 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 			cs2.position = Vector3(0.0, -0.32, 0.0)
 			sb.add_child(cs2)
 			sb.set_meta("sky_cloud_idx", i)
+			if c["kind"] == "comet" and c.has("jump_vy"):
+				sb.set_meta("sky_jump_velocity", float(c["jump_vy"]))
 			add_child(sb)
 			c["col_dome"] = sb
 
@@ -1215,15 +1253,29 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_beacon_halo_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beacon_halo_mm)
 
-	# 5b. MultiMesh: 1000 High-Altitude Comets (Crystalline Cores + Trailing Directional Tails)
-	_comet_mat = StandardMaterial3D.new()
-	_comet_mat.vertex_color_use_as_albedo = true
-	_comet_mat.albedo_color = Color.WHITE
-	_comet_mat.roughness = 0.28
-	_comet_mat.metallic = 0.18
-	_comet_mat.emission_enabled = true
-	_comet_mat.emission = Color(0.75, 0.88, 1.0)
-	_comet_mat.emission_energy_multiplier = 1.25
+	# 5b. MultiMesh: 1000 High-Altitude Comets (Vivid Color-Coded Cores + Trailing Directional Tails)
+	var comet_sh := Shader.new()
+	comet_sh.code = """
+shader_type spatial;
+render_mode unshaded;
+uniform float dark_glow = 0.0;
+varying vec4 v_col;
+varying vec3 v_nrm;
+void vertex() {
+	v_col = COLOR;
+	v_nrm = NORMAL;
+}
+void fragment() {
+	float ndv = clamp(dot(normalize(v_nrm), normalize(VIEW)), 0.0, 1.0);
+	float top_shade = mix(0.66, 1.08, clamp(v_nrm.y * 0.5 + 0.5, 0.0, 1.0));
+	float rim = pow(1.0 - ndv, 2.2);
+	vec3 hi = mix(v_col.rgb, vec3(1.0), 0.34);
+	ALBEDO = v_col.rgb * (top_shade + dark_glow * 0.42) + hi * ((0.26 + dark_glow * 0.25) * rim);
+}
+"""
+	_comet_mat = ShaderMaterial.new()
+	_comet_mat.shader = comet_sh
+	_comet_mat.set_shader_parameter("dark_glow", 0.0)
 	var comet_core_m := SphereMesh.new()
 	comet_core_m.radius = 1.0; comet_core_m.height = 1.1; comet_core_m.radial_segments = 10; comet_core_m.rings = 5
 	comet_core_m.material = _comet_mat
@@ -1238,20 +1290,14 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_comet_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_comet_mm)
 
-	_comet_tail_mat = StandardMaterial3D.new()
-	_comet_tail_mat.vertex_color_use_as_albedo = true
-	_comet_tail_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
-	_comet_tail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_comet_tail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_comet_tail_mat.emission_enabled = true
-	_comet_tail_mat.emission = Color(0.85, 0.94, 1.0)
-	_comet_tail_mat.emission_energy_multiplier = 1.85
-	var comet_tail_m := CylinderMesh.new()
-	comet_tail_m.top_radius = 0.03; comet_tail_m.bottom_radius = 0.56; comet_tail_m.height = 1.0; comet_tail_m.radial_segments = 8
-	comet_tail_m.material = _comet_tail_mat
+	_comet_tail_mat = ShaderMaterial.new()
+	_comet_tail_mat.shader = load(COMET_TAIL_SHADER_PATH)
+	var comet_tail_m := _build_comet_tail_mesh()
+	comet_tail_m.surface_set_material(0, _comet_tail_mat)
 	var ct_mm := MultiMesh.new()
 	ct_mm.transform_format = MultiMesh.TRANSFORM_3D
 	ct_mm.use_colors = true
+	ct_mm.use_custom_data = true
 	ct_mm.mesh = comet_tail_m
 	ct_mm.instance_count = _comet_indices.size()
 	_comet_tail_mm = MultiMeshInstance3D.new()
@@ -1259,6 +1305,47 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_comet_tail_mm.multimesh = ct_mm
 	_comet_tail_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_comet_tail_mm)
+
+	# 5c. Pooled disappearing mist clouds left behind nearby comets in high altitude
+	var mist_sh := Shader.new()
+	mist_sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, unshaded;
+varying vec4 v_col;
+varying vec3 v_nrm;
+void vertex() {
+	v_col = COLOR;
+	v_nrm = NORMAL;
+}
+void fragment() {
+	float fres = pow(clamp(dot(normalize(v_nrm), normalize(VIEW)), 0.0, 1.0), 1.45);
+	float wisp = mix(0.68, 1.0, 0.5 + 0.5 * sin(v_nrm.x * 5.2 + TIME * 2.1) * cos(v_nrm.z * 4.8 - TIME * 1.6));
+	ALBEDO = mix(v_col.rgb * 1.05 + vec3(0.12), vec3(0.95, 0.98, 1.0), 0.25) * 1.15;
+	ALPHA = v_col.a * fres * wisp;
+}
+"""
+	_comet_mist_mat = ShaderMaterial.new()
+	_comet_mist_mat.shader = mist_sh
+	var mist_sp := SphereMesh.new()
+	mist_sp.radius = 1.0; mist_sp.height = 1.8; mist_sp.radial_segments = 10; mist_sp.rings = 5
+	mist_sp.material = _comet_mist_mat
+	var mist_mm := MultiMesh.new()
+	mist_mm.transform_format = MultiMesh.TRANSFORM_3D
+	mist_mm.use_colors = true
+	mist_mm.mesh = mist_sp
+	mist_mm.instance_count = COMET_MIST_POOL_COUNT
+	for mi_k: int in range(COMET_MIST_POOL_COUNT):
+		mist_mm.set_instance_transform(mi_k, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+		mist_mm.set_instance_color(mi_k, Color(1.0, 1.0, 1.0, 0.0))
+	_comet_mist_mm = MultiMeshInstance3D.new()
+	_comet_mist_mm.name = "CometMistTrailMultiMesh"
+	_comet_mist_mm.multimesh = mist_mm
+	_comet_mist_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_comet_mist_mm.visible = false
+	add_child(_comet_mist_mm)
+	_mist_pool.clear()
+	for _mk: int in range(COMET_MIST_POOL_COUNT):
+		_mist_pool.append({"active": false, "pos": Vector3.ZERO, "vel": Vector3.ZERO, "age": 0.0, "max_age": 2.6, "r0": 1.0, "r1": 3.5, "col": Color.WHITE})
 
 	for c_idx: int in _comet_indices:
 		_apply_comet_instance_transform(c_idx)
@@ -1593,23 +1680,64 @@ func _emit_burst_at(pos: Vector3, is_firework: bool = false) -> void:
 	gp.emitting = true
 
 
-static func _tri_wave(p: float) -> float:
-	return 2.0 * absf(fposmod(p, 2.0) - 1.0) - 1.0
+func _build_comet_tail_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const RINGS := 8
+	const SEGS := 5
+	for layer_idx: int in range(2):
+		var layer_f := float(layer_idx)
+		var ring_verts: Array[Array] = []
+		for ri: int in range(RINGS + 1):
+			var y := float(ri) / float(RINGS)
+			var rad: float = lerpf(0.68, 0.06, pow(y, 0.62)) if layer_idx == 0 else lerpf(0.92, 0.34, pow(y, 0.76))
+			var row: Array[Vector3] = []
+			for si: int in range(SEGS + 1):
+				var a := float(si) / float(SEGS) * TAU
+				row.append(Vector3(cos(a) * rad, y, sin(a) * rad))
+			ring_verts.append(row)
+		for ri: int in range(RINGS):
+			var y0 := float(ri) / float(RINGS)
+			var y1 := float(ri + 1) / float(RINGS)
+			for si: int in range(SEGS):
+				var u0 := float(si) / float(SEGS)
+				var u1 := float(si + 1) / float(SEGS)
+				var p00: Vector3 = ring_verts[ri][si]
+				var p10: Vector3 = ring_verts[ri][si + 1]
+				var p01: Vector3 = ring_verts[ri + 1][si]
+				var p11: Vector3 = ring_verts[ri + 1][si + 1]
+				st.set_uv(Vector2(u0, y0)); st.set_uv2(Vector2(layer_f, y0)); st.add_vertex(p00)
+				st.set_uv(Vector2(u1, y0)); st.set_uv2(Vector2(layer_f, y0)); st.add_vertex(p10)
+				st.set_uv(Vector2(u0, y1)); st.set_uv2(Vector2(layer_f, y1)); st.add_vertex(p01)
+				st.set_uv(Vector2(u1, y0)); st.set_uv2(Vector2(layer_f, y0)); st.add_vertex(p10)
+				st.set_uv(Vector2(u1, y1)); st.set_uv2(Vector2(layer_f, y1)); st.add_vertex(p11)
+				st.set_uv(Vector2(u0, y1)); st.set_uv2(Vector2(layer_f, y1)); st.add_vertex(p01)
+	st.generate_normals()
+	return st.commit()
+
+
+func _eval_comet_orbit(c: Dictionary, t: float) -> Dictionary:
+	var base_p: Vector3 = c["base_pos"]
+	var rx := float(c.get("orbit_rx", 10.0))
+	var rz := float(c.get("orbit_rz", 7.0))
+	var spd := float(c.get("drift_spd", 0.72)) * float(c.get("orbit_dir", 1.0))
+	var ph := float(c.get("drift_phase", 0.0))
+	var ax_u: Vector3 = c.get("drift_axis", Vector3.RIGHT)
+	var ax_v: Vector3 = c.get("drift_axis_b", Vector3.FORWARD)
+	var th := t * spd + ph
+	var cs_t := cos(th)
+	var sn_t := sin(th)
+	var pos := base_p + ax_u * (cs_t * rx) + ax_v * (sn_t * rz)
+	var vel := (-ax_u * (sn_t * rx) + ax_v * (cs_t * rz)) * spd
+	var accel := (-ax_u * (cs_t * rx) - ax_v * (sn_t * rz)) * (spd * spd)
+	return {"pos": pos, "vel": vel, "accel": accel}
 
 
 func _compute_balloon_live_pos(i: int) -> Vector3:
 	var c: Dictionary = clouds[i]
-	var p: Vector3 = c["base_pos"]
 	if c.get("kind", "") == "comet":
-		var spd := float(c.get("drift_spd", 0.92))
-		var ph := float(c.get("drift_phase", 0.0))
-		var d_dist := float(c.get("drift_dist", 3.8))
-		var d_axis: Vector3 = c.get("drift_axis", Vector3.RIGHT)
-		var d_axis_b: Vector3 = c.get("drift_axis_b", Vector3.FORWARD)
-		var t1 := _tri_wave(_anim_t * spd * 0.48 + ph)
-		var t2 := _tri_wave(_anim_t * spd * 0.72 + ph + 0.5)
-		p += d_axis * (t1 * d_dist) + d_axis_b * (t2 * d_dist * 0.65)
-		return p
+		return _eval_comet_orbit(c, _anim_t)["pos"] as Vector3
+	var p: Vector3 = c["base_pos"]
 	if bool(c.get("is_cruiser", false)):
 		var rx := float(c.get("orbit_rx", 20.0))
 		var rz := float(c.get("orbit_rz", 16.0))
@@ -1649,16 +1777,33 @@ func _apply_comet_instance_transform(i: int) -> void:
 		var cb := Basis(Vector3.UP, float(i) * 0.7 + _anim_t * 0.45).scaled(Vector3(rad * 0.98 * stretch, squash_y, rad * 0.98 * stretch))
 		_comet_mm.multimesh.set_instance_transform(mm_idx, Transform3D(cb, pos - Vector3(0.0, 0.18, 0.0)))
 	if _comet_tail_mm and _comet_tail_mm.multimesh:
+		var near_tail := true
+		if is_instance_valid(_player):
+			var dp := pos - _player.global_position
+			near_tail = absf(dp.y) <= 145.0 and dp.length_squared() <= 240.0 * 240.0
+		if not near_tail:
+			_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), pos))
+			return
 		var vel: Vector3 = c.get("vel", Vector3.RIGHT)
 		if vel.length_squared() < 0.01:
 			vel = c.get("drift_axis", Vector3.RIGHT)
-		var tail_dir := -vel.normalized()
+		var spd_len := maxf(vel.length(), 1.0)
+		var tail_dir := -vel / spd_len
 		var ref := Vector3.UP if absf(tail_dir.y) < 0.9 else Vector3.RIGHT
 		var ax_x := tail_dir.cross(ref).normalized()
 		var ax_z := ax_x.cross(tail_dir).normalized()
-		var tail_len := clampf(rad * 2.0 + vel.length() * 0.36, 4.2, 8.8)
-		var tb := Basis(ax_x * (rad * 0.46), tail_dir * tail_len, ax_z * (rad * 0.46))
-		_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(tb, pos + tail_dir * (tail_len * 0.44) - Vector3(0.0, 0.18, 0.0)))
+		var tail_len := clampf(rad * 4.0 + spd_len * 1.45, 16.0, 27.0)
+		var width_s := rad * 0.44
+		var tb := Basis(ax_x * width_s, tail_dir * tail_len, ax_z * width_s)
+		_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(tb, pos - Vector3(0.0, 0.18, 0.0)))
+		var accel: Vector3 = c.get("accel", Vector3.ZERO)
+		var dt_curve := minf(tail_len / spd_len, 1.65)
+		var bend_world := accel * (0.42 * dt_curve * dt_curve)
+		var bx := clampf((bend_world.dot(ax_x) / maxf(width_s, 0.25)) / 6.5, -1.0, 1.0) * 0.5 + 0.5
+		var bz := clampf((bend_world.dot(ax_z) / maxf(width_s, 0.25)) / 6.5, -1.0, 1.0) * 0.5 + 0.5
+		var glow_k := _darkness if _is_dark else 0.0
+		var ph_norm := fposmod(float(c.get("drift_phase", 0.0)) / TAU, 1.0)
+		_comet_tail_mm.multimesh.set_instance_custom_data(mm_idx, Color(bx, bz, glow_k, ph_norm))
 
 
 func _apply_balloon_instance_transform(i: int) -> void:
@@ -1739,10 +1884,14 @@ func _sync_dynamic_balloons(delta: float) -> void:
 		_apply_balloon_instance_transform(i)
 
 	var ref_y := _player.global_position.y if is_instance_valid(_player) else 6.0
+	var ref_pos := _player.global_position if is_instance_valid(_player) else Vector3(0.0, ref_y, 0.0)
+	var near_comets: Array[int] = []
 	_comet_sync_parity = 1 - _comet_sync_parity
 	for ci: int in _comet_indices:
 		var c: Dictionary = clouds[ci]
-		var near := absf(float(c["base_pos"].y) - ref_y) <= 78.0
+		var near := absf(float(c["base_pos"].y) - ref_y) <= 82.0
+		if near:
+			near_comets.append(ci)
 		if _bounce_t.has(ci):
 			var rem_c := float(_bounce_t[ci]) - delta
 			if rem_c <= 0.0:
@@ -1751,18 +1900,20 @@ func _sync_dynamic_balloons(delta: float) -> void:
 				_bounce_t[ci] = rem_c
 		if not near and (ci % 2 != _comet_sync_parity) and not _bounce_t.has(ci):
 			continue
-		var old_p: Vector3 = c["pos"]
-		var new_p := _compute_balloon_live_pos(ci)
+		var orb := _eval_comet_orbit(c, _anim_t)
+		var new_p: Vector3 = orb["pos"]
+		var vel_c: Vector3 = orb["vel"]
 		c["pos"] = new_p
-		var dt_eff := delta if near else maxf(delta * 2.0, 0.002)
-		var vel_c := (new_p - old_p) / maxf(dt_eff, 0.001)
 		c["vel"] = vel_c
+		c["accel"] = orb["accel"]
 		if near:
 			var dome_c := c.get("col_dome") as StaticBody3D
 			if is_instance_valid(dome_c):
 				dome_c.position = new_p
 				dome_c.constant_linear_velocity = vel_c
 		_apply_comet_instance_transform(ci)
+
+	_update_comet_mist_trail(delta, ref_pos, near_comets)
 
 	# Keep bells anchored to drifting balloons synced
 	for bell_i: int in range(bells.size()):
@@ -1774,6 +1925,70 @@ func _sync_dynamic_balloons(delta: float) -> void:
 			var br := _bell_nodes[bell_i]["root"] as Node3D
 			if is_instance_valid(br):
 				br.position = np
+
+
+func _update_comet_mist_trail(delta: float, ref_pos: Vector3, near_comets: Array[int]) -> void:
+	if _comet_mist_mm == null or _comet_mist_mm.multimesh == null or _mist_pool.is_empty():
+		return
+	var active_sky := ref_pos.y > 240.0 and not near_comets.is_empty()
+	_comet_mist_mm.visible = active_sky
+	if not active_sky:
+		return
+
+	_mist_spawn_accum += delta
+	if _mist_spawn_accum >= 0.06:
+		_mist_spawn_accum = 0.0
+		var spawned := 0
+		var n_near := near_comets.size()
+		for _try_i: int in range(mini(n_near, 16)):
+			var ci := near_comets[_mist_spawn_rr % n_near]
+			_mist_spawn_rr += 1
+			var cc := clouds[ci]
+			var cp: Vector3 = cc["pos"]
+			if cp.distance_squared_to(ref_pos) > 155.0 * 155.0:
+				continue
+			var vel: Vector3 = cc.get("vel", Vector3.RIGHT)
+			if vel.length_squared() < 0.01:
+				continue
+			var tail_dir := -vel.normalized()
+			var spread := Vector3(randf_range(-0.75, 0.75), randf_range(-0.45, 0.45), randf_range(-0.75, 0.75))
+			var slot: Dictionary = _mist_pool[_mist_cursor]
+			_mist_cursor = (_mist_cursor + 1) % _mist_pool.size()
+			var rad := float(cc["radius"])
+			slot["active"] = true
+			slot["pos"] = cp + tail_dir * randf_range(2.2, 12.5) + spread
+			slot["vel"] = tail_dir * randf_range(1.1, 2.5) + Vector3(randf_range(-0.45, 0.45), randf_range(0.08, 0.38), randf_range(-0.45, 0.45))
+			slot["age"] = 0.0
+			slot["max_age"] = randf_range(2.0, 3.0)
+			slot["r0"] = rad * 0.34
+			slot["r1"] = rad * 1.08
+			slot["col"] = cc["col_primary"]
+			spawned += 1
+			if spawned >= 6:
+				break
+
+	var mm := _comet_mist_mm.multimesh
+	var zero_tf := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO)
+	for mi: int in range(_mist_pool.size()):
+		var pt: Dictionary = _mist_pool[mi]
+		if not bool(pt["active"]):
+			continue
+		var age := float(pt["age"]) + delta
+		var max_age := float(pt["max_age"])
+		if age >= max_age:
+			pt["active"] = false
+			mm.set_instance_transform(mi, zero_tf)
+			mm.set_instance_color(mi, Color(1.0, 1.0, 1.0, 0.0))
+			continue
+		pt["age"] = age
+		var np: Vector3 = (pt["pos"] as Vector3) + (pt["vel"] as Vector3) * delta
+		pt["pos"] = np
+		var u := age / max_age
+		var sc := lerpf(float(pt["r0"]), float(pt["r1"]), sqrt(u))
+		var fade_a := 0.44 * smoothstep(0.0, 0.14, u) * pow(1.0 - u, 1.45)
+		var col: Color = pt["col"]
+		mm.set_instance_transform(mi, Transform3D(Basis.IDENTITY.scaled(Vector3(sc, sc * 0.72, sc)), np))
+		mm.set_instance_color(mi, Color(col.r, col.g, col.b, fade_a))
 
 
 func _refresh_visual_states() -> void:
@@ -1807,9 +2022,9 @@ func _refresh_visual_states() -> void:
 			if c_mm_i < 0:
 				continue
 			var base_cc: Color = cc["col_primary"]
-			var draw_cc := base_cc.lerp(Color(0.75, 0.90, 1.0), 0.35) if _visited.has(ci) else base_cc
+			var draw_cc := base_cc.lerp(Color(0.84, 0.94, 1.0), 0.28) if _visited.has(ci) else base_cc
 			_comet_mm.multimesh.set_instance_color(c_mm_i, draw_cc)
-			_comet_tail_mm.multimesh.set_instance_color(c_mm_i, Color(draw_cc.r, draw_cc.g, draw_cc.b, 0.35 if _visited.has(ci) else 0.55))
+			_comet_tail_mm.multimesh.set_instance_color(c_mm_i, Color(draw_cc.r, draw_cc.g, draw_cc.b, 0.62 if _visited.has(ci) else 0.78))
 
 
 func _sync_beacons() -> void:
@@ -2139,6 +2354,16 @@ func reset_state() -> void:
 				fm.emission = Color(0.95, 0.25, 0.18)
 				fm.emission_energy_multiplier = 1.6
 	_sync_all_saved_positions()
+	for ci: int in _comet_indices:
+		var orb := _eval_comet_orbit(clouds[ci], _anim_t)
+		clouds[ci]["pos"] = orb["pos"]
+		clouds[ci]["vel"] = orb["vel"]
+		clouds[ci]["accel"] = orb["accel"]
+		_apply_comet_instance_transform(ci)
+	if _comet_mist_mm and _comet_mist_mm.multimesh:
+		for mi: int in range(_mist_pool.size()):
+			_mist_pool[mi]["active"] = false
+			_comet_mist_mm.multimesh.set_instance_transform(mi, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
 	_refresh_visual_states()
 
 
@@ -2234,6 +2459,16 @@ func apply_save_state(st: Dictionary) -> void:
 		for v in (bl_arr as Array):
 			_bells_rung[int(v)] = true
 	_sync_all_saved_positions()
+	for ci: int in _comet_indices:
+		var orb := _eval_comet_orbit(clouds[ci], _anim_t)
+		clouds[ci]["pos"] = orb["pos"]
+		clouds[ci]["vel"] = orb["vel"]
+		clouds[ci]["accel"] = orb["accel"]
+		_apply_comet_instance_transform(ci)
+	if _comet_mist_mm and _comet_mist_mm.multimesh:
+		for mi: int in range(_mist_pool.size()):
+			_mist_pool[mi]["active"] = false
+			_comet_mist_mm.multimesh.set_instance_transform(mi, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
 	_refresh_visual_states()
 
 
