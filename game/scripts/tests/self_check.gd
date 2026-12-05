@@ -1963,6 +1963,15 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	var hi_p1: Vector3 = sc_node.get_highest_comet_pos()
 	var off_end := Vector2(player.global_position.x - hi_p1.x, player.global_position.z - hi_p1.z).length()
 	if not _check(hi_p1.distance_to(hi_p0) > 10.0 and player.is_on_floor() and off_end < 1.2 and absf(off_end - off_land) < 0.5, "Player must ride moving Highest Comet cleanly without sliding off (moved=%.2f on_floor=%s land_off=%.2f end_off=%.2f)" % [hi_p1.distance_to(hi_p0), str(player.is_on_floor()), off_land, off_end]): return
+	# Also verify Flying Saucer hull atop the highest comet is solid and rides cleanly without falling through
+	player.velocity = Vector3.ZERO
+	player.global_position = sc_node.get_highest_comet_pos() + Vector3(1.9, 3.05, 0.0)
+	player.reset_physics_interpolation()
+	sc_node._sync_all_saved_positions()
+	for _hsf in range(60):
+		await get_tree().physics_frame
+	var hi_s_end: Vector3 = sc_node.get_highest_comet_pos()
+	if not _check(player.is_on_floor() and player.global_position.y >= hi_s_end.y + 2.75 and Vector2(player.global_position.x - hi_s_end.x, player.global_position.z - hi_s_end.z).length() < 3.05, "Player fell through Highest Comet Flying Saucer hull (py=%.2f saucer_top=%.2f on_floor=%s)" % [player.global_position.y, hi_s_end.y + 2.99, str(player.is_on_floor())]): return
 	player.set_controls_active(false)
 
 	main._enter_asteroid_from_ufo()
@@ -1982,6 +1991,18 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		if player.is_on_floor():
 			break
 	if not _check(player.is_on_floor(), "Player did not stand solidly on Asteroid arrival plaza collider"): return
+	# Verify parked Return Flying Saucer on Asteroid is solid too
+	player.velocity = Vector3.ZERO
+	player.global_position = ast.ASTEROID_ORIGIN + Vector3(1.8, 1.92, 0.0)
+	player.reset_physics_interpolation()
+	for _ausf in range(12):
+		await get_tree().physics_frame
+	if not _check(player.is_on_floor() and player.global_position.y >= ast.ASTEROID_ORIGIN.y + 1.65, "Player fell through Asteroid Return Flying Saucer hull (py=%.2f)" % player.global_position.y): return
+	player.velocity = Vector3.ZERO
+	player.global_position = ast.ASTEROID_ORIGIN + Vector3(0.0, 0.25, 11.5)
+	player.reset_physics_interpolation()
+	for _aubf in range(8):
+		await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_SPACE, true)); Input.flush_buffered_events()
 	await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_SPACE, false)); Input.flush_buffered_events()

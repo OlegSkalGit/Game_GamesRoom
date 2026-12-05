@@ -798,6 +798,18 @@ func _build_landing_pad_and_return_ufo() -> void:
 	_ufo_root = _create_flying_saucer_mesh(Vector3(0.0, 1.45, 0.0))
 	pad.add_child(_ufo_root)
 
+	var ufo_hull_col := StaticBody3D.new()
+	ufo_hull_col.name = "AsteroidSaucerHullCol"
+	ufo_hull_col.position = _ufo_root.position
+	ufo_hull_col.collision_layer = 1; ufo_hull_col.collision_mask = 0
+	var ah_cs := CollisionShape3D.new(); var ah_cyl := CylinderShape3D.new()
+	ah_cyl.radius = 3.1; ah_cyl.height = 0.72; ah_cs.shape = ah_cyl
+	ufo_hull_col.add_child(ah_cs)
+	var ad_cs := CollisionShape3D.new(); var ad_cyl := CylinderShape3D.new()
+	ad_cyl.radius = 1.35; ad_cyl.height = 0.62; ad_cs.shape = ad_cyl; ad_cs.position = Vector3(0.0, 0.52, 0.0)
+	ufo_hull_col.add_child(ad_cs)
+	pad.add_child(ufo_hull_col)
+
 	var lbl := Label3D.new()
 	lbl.font = ConfigManager.get_ui_font()
 	lbl.text = ConfigManager.t("ufo_asteroid_sign")

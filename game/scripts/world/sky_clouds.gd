@@ -124,6 +124,8 @@ var _top_beacon_nodes: Dictionary = {} # balloon_idx -> top observation deck pro
 var _lang_entries: Array[Dictionary] = [] # {"node": Node, "key": String, "is_label": bool}
 var _highest_comet_idx: int = -1
 var _comet_ufo_root: Node3D
+var _ufo_deck_body: StaticBody3D
+var _ufo_saucer_body: StaticBody3D
 var _artifacts: Array[Dictionary] = []
 var _collected_artifacts: Dictionary = {}
 var _last_artifact_game_id: String = ""
@@ -1805,11 +1807,43 @@ func _build_highest_comet_ufo() -> void:
 	_comet_ufo_root.position = cpos
 	add_child(_comet_ufo_root)
 
-	# Hovering Flying Saucer overhead (comet collision & carry velocity come solely from pooled collider)
+	# Dedicated solid UFO comet landing deck (never evicted from collider pool) + hovering solid Flying Saucer overhead
+	var h_com: Dictionary = clouds[_highest_comet_idx]
+	_ufo_deck_body = StaticBody3D.new()
+	_ufo_deck_body.name = "HighestCometDeckCol"
+	_ufo_deck_body.collision_layer = 1; _ufo_deck_body.collision_mask = 0
+	var d_cs := CollisionShape3D.new(); var d_cyl := CylinderShape3D.new()
+	d_cyl.radius = 4.65; d_cyl.height = 0.64
+	d_cs.shape = d_cyl; d_cs.position = Vector3(0.0, -0.32, 0.0)
+	_ufo_deck_body.add_child(d_cs)
+	_ufo_deck_body.set_meta("sky_cloud_idx", _highest_comet_idx)
+	_ufo_deck_body.set_meta("sky_is_comet", true)
+	if h_com.has("jump_vy"):
+		_ufo_deck_body.set_meta("sky_jump_velocity", float(h_com["jump_vy"]))
+	_comet_ufo_root.add_child(_ufo_deck_body)
+
 	var saucer := Node3D.new()
 	saucer.name = "SaucerMeshRoot"
-	saucer.position = Vector3(0.0, 2.35, 0.0)
+	saucer.position = Vector3(0.0, 2.65, 0.0)
 	_comet_ufo_root.add_child(saucer)
+
+	_ufo_saucer_body = StaticBody3D.new()
+	_ufo_saucer_body.name = "HighestSaucerHullCol"
+	_ufo_saucer_body.position = saucer.position
+	_ufo_saucer_body.collision_layer = 1; _ufo_saucer_body.collision_mask = 0
+	var s_hull_cs := CollisionShape3D.new(); var s_hull_cyl := CylinderShape3D.new()
+	s_hull_cyl.radius = 3.1; s_hull_cyl.height = 0.68
+	s_hull_cs.shape = s_hull_cyl
+	_ufo_saucer_body.add_child(s_hull_cs)
+	var s_dome_cs := CollisionShape3D.new(); var s_dome_cyl := CylinderShape3D.new()
+	s_dome_cyl.radius = 1.32; s_dome_cyl.height = 0.62
+	s_dome_cs.shape = s_dome_cyl; s_dome_cs.position = Vector3(0.0, 0.56, 0.0)
+	_ufo_saucer_body.add_child(s_dome_cs)
+	_ufo_saucer_body.set_meta("sky_cloud_idx", _highest_comet_idx)
+	_ufo_saucer_body.set_meta("sky_is_comet", true)
+	if h_com.has("jump_vy"):
+		_ufo_saucer_body.set_meta("sky_jump_velocity", float(h_com["jump_vy"]))
+	_comet_ufo_root.add_child(_ufo_saucer_body)
 
 	var hull_mat := StandardMaterial3D.new()
 	hull_mat.albedo_color = Color(0.72, 0.78, 0.88)
@@ -1841,19 +1875,19 @@ func _build_highest_comet_ufo() -> void:
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var beam := MeshInstance3D.new()
-	var bm := CylinderMesh.new(); bm.top_radius = 1.1; bm.bottom_radius = 2.4; bm.height = 3.2; bm.material = beam_mat
-	beam.mesh = bm; beam.position = Vector3(0.0, 1.35, 0.0)
+	var bm := CylinderMesh.new(); bm.top_radius = 1.1; bm.bottom_radius = 2.4; bm.height = 3.4; bm.material = beam_mat
+	beam.mesh = bm; beam.position = Vector3(0.0, 1.45, 0.0)
 	_comet_ufo_root.add_child(beam)
 
 	var sky_beam := MeshInstance3D.new()
 	var sbm := CylinderMesh.new(); sbm.top_radius = 0.14; sbm.bottom_radius = 0.65; sbm.height = 48.0; sbm.material = beam_mat
-	sky_beam.mesh = sbm; sky_beam.position = Vector3(0.0, 25.0, 0.0)
+	sky_beam.mesh = sbm; sky_beam.position = Vector3(0.0, 25.3, 0.0)
 	_comet_ufo_root.add_child(sky_beam)
 
 	var u_lbl := Label3D.new()
 	u_lbl.font = ConfigManager.get_ui_font()
 	u_lbl.text = ConfigManager.t("ufo_comet_sign")
-	u_lbl.position = Vector3(0.0, 4.4, 0.0)
+	u_lbl.position = Vector3(0.0, 4.75, 0.0)
 	u_lbl.pixel_size = 0.0058
 	u_lbl.font_size = 34
 	u_lbl.modulate = Color(0.45, 0.98, 1.0)
@@ -1863,8 +1897,8 @@ func _build_highest_comet_ufo() -> void:
 
 	var ub := StaticBody3D.new()
 	ub.collision_layer = 2; ub.collision_mask = 0
-	ub.position = Vector3(0.0, 1.65, 0.0)
-	var ucs := CollisionShape3D.new(); var usp := SphereShape3D.new(); usp.radius = 3.6; ucs.shape = usp
+	ub.position = Vector3(0.0, 1.95, 0.0)
+	var ucs := CollisionShape3D.new(); var usp := SphereShape3D.new(); usp.radius = 4.2; ucs.shape = usp
 	ub.add_child(ucs)
 	ub.set_meta("interact_id", "comet_ufo_board")
 	ub.set_meta("interact_title", ConfigManager.t("prop_comet_ufo_board"))
@@ -2128,6 +2162,11 @@ func _sync_dynamic_balloons(delta: float) -> void:
 
 	if is_instance_valid(_comet_ufo_root) and _highest_comet_idx >= 0 and _highest_comet_idx < clouds.size():
 		_comet_ufo_root.position = clouds[_highest_comet_idx]["pos"] as Vector3
+		var h_vel := clouds[_highest_comet_idx].get("vel", Vector3.ZERO) as Vector3
+		if is_instance_valid(_ufo_deck_body):
+			_ufo_deck_body.constant_linear_velocity = h_vel
+		if is_instance_valid(_ufo_saucer_body):
+			_ufo_saucer_body.constant_linear_velocity = h_vel
 		var u_mesh := _comet_ufo_root.get_node_or_null("SaucerMeshRoot") as Node3D
 		if u_mesh:
 			u_mesh.rotation.y = _anim_t * 0.85
@@ -2149,16 +2188,11 @@ func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: 
 	var cands: Array[Dictionary] = []
 	var max_d2 := 72.0 * 72.0
 	for ci: int in near_comets:
+		if ci == _highest_comet_idx:
+			continue
 		var d2 := (clouds[ci]["pos"] as Vector3).distance_squared_to(ref_pos)
-		if d2 <= max_d2 or ci == _highest_comet_idx:
+		if d2 <= max_d2:
 			cands.append({"ci": ci, "d2": d2})
-	if _highest_comet_idx >= 0 and absf(float(clouds[_highest_comet_idx]["base_pos"].y) - ref_pos.y) <= 120.0:
-		var has_hi := false
-		for item: Dictionary in cands:
-			if int(item["ci"]) == _highest_comet_idx:
-				has_hi = true; break
-		if not has_hi:
-			cands.append({"ci": _highest_comet_idx, "d2": (clouds[_highest_comet_idx]["pos"] as Vector3).distance_squared_to(ref_pos)})
 	if cands.size() > COMET_COL_POOL_COUNT:
 		cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d2"]) < float(b["d2"]))
 		cands.resize(COMET_COL_POOL_COUNT)
@@ -2337,6 +2371,10 @@ func set_frozen(frozen: bool) -> void:
 			var bask_b := c.get("col_basket") as StaticBody3D
 			if is_instance_valid(bask_b):
 				bask_b.constant_linear_velocity = Vector3.ZERO
+		if is_instance_valid(_ufo_deck_body):
+			_ufo_deck_body.constant_linear_velocity = Vector3.ZERO
+		if is_instance_valid(_ufo_saucer_body):
+			_ufo_saucer_body.constant_linear_velocity = Vector3.ZERO
 
 
 func _physics_process(delta: float) -> void:
@@ -2632,6 +2670,12 @@ func _sync_all_saved_positions() -> void:
 	if is_instance_valid(_comet_ufo_root) and _highest_comet_idx >= 0 and _highest_comet_idx < clouds.size():
 		_comet_ufo_root.position = clouds[_highest_comet_idx]["pos"] as Vector3
 		_comet_ufo_root.reset_physics_interpolation()
+		if is_instance_valid(_ufo_deck_body):
+			_ufo_deck_body.constant_linear_velocity = Vector3.ZERO
+			_ufo_deck_body.reset_physics_interpolation()
+		if is_instance_valid(_ufo_saucer_body):
+			_ufo_saucer_body.constant_linear_velocity = Vector3.ZERO
+			_ufo_saucer_body.reset_physics_interpolation()
 	_sync_beacons()
 
 
