@@ -1995,6 +1995,9 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	var m_st: Dictionary = ast.get_game_station("mario")
 	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and (m_st["label"] as Label3D).text != "", "Asteroid cliff wall game station 'mario' invalid"): return
 	if not _check(ast.sample_local_height(0.0, 0.0) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 4950.0, "Asteroid must have flat landing basin and towering +5000m Summit Peak (got %.1fm)" % ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z)): return
+	for basin_pt: Vector2 in [Vector2(0.0, -90.0), Vector2(90.0, 0.0), Vector2(-90.0, 0.0), Vector2(0.0, 90.0), Vector2(0.0, -160.0)]:
+		var bh: float = ast.sample_local_height(basin_pt.x, basin_pt.y)
+		if not _check(bh >= -25.0 and bh <= 25.0, "Asteroid arrival must open without a vertical barrel pit at (%.0f, %.0f) (got %.1fm)" % [basin_pt.x, basin_pt.y, bh]): return
 	var sum_ufo: Node3D = ast.get_summit_ufo_node()
 	var sum_ufo_pad := ast.get_node_or_null("AsteroidSummitUFO") as Node3D
 	if not _check(sum_ufo != null and sum_ufo_pad != null and absf(sum_ufo_pad.position.y - 5000.0) < 25.0, "5 km Asteroid Summit must host a second Return Flying Saucer!"): return
@@ -2030,6 +2033,22 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		await get_tree().physics_frame
 	var ast_fall_g := (ast_vy0 - player.velocity.y) / (12.0 / 60.0)
 	if not _check(absf(ast_fall_g - (player.GRAVITY / player.ASTEROID_FALL_DIV)) <= 1.4, "Asteroid fall gravity must be 3x smaller than surface (~5.0), got %.2f" % ast_fall_g): return
+	var dp_t0: int = Time.get_ticks_usec()
+	ast._ensure_detail_patch(ast.ASTEROID_ORIGIN.x + 120.0, ast.ASTEROID_ORIGIN.z - 120.0, true)
+	var dp_ms: float = float(Time.get_ticks_usec() - dp_t0) / 1000.0
+	if not _check(dp_ms < 80.0, "Asteroid _ensure_detail_patch rebuild must be fast (<80ms), took %.2fms" % dp_ms): return
+	var mac_pc: Variant = ast._macro_mat.get_shader_parameter("patch_center")
+	if not _check(mac_pc is Vector2 and (mac_pc as Vector2).distance_to(ast._patch_center) < 0.01, "Asteroid macro shader patch_center must match detail collider center"): return
+	var safe_lx: float = 140.0
+	var safe_lz: float = 140.0
+	var safe_gy: float = ast.ASTEROID_ORIGIN.y + ast.sample_local_height(safe_lx, safe_lz)
+	ast._ensure_detail_patch(ast.ASTEROID_ORIGIN.x + safe_lx, ast.ASTEROID_ORIGIN.z + safe_lz, true)
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(ast.ASTEROID_ORIGIN.x + safe_lx, safe_gy - 20.0, ast.ASTEROID_ORIGIN.z + safe_lz)
+	player.reset_physics_interpolation()
+	for _aclp in range(6):
+		await get_tree().physics_frame
+	if not _check(player.global_position.y >= safe_gy - 0.25, "Asteroid anti-fall-through clamp must recover player above surface (py=%.2f ground=%.2f)" % [player.global_position.y, safe_gy]): return
 	var ret_before := int(main._ufo_flight_runs)
 	main._on_interact_prop_requested("asteroid_summit_ufo_return")
 	while main._transitioning:
