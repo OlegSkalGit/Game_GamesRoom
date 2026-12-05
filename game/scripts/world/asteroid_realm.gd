@@ -1,20 +1,22 @@
 extends Node3D
 
-# 10 km Radius Cosmic Asteroid World (World Y ≈ 3200m .. 3650m):
-# - Reached by boarding the Flying Saucer atop the highest sky comet
-# - Flat regolith plateau pierced by towering chasms (-240m), 26 craters, rugged mountain ranges (+420m Summit),
-#   and 8 carved crystal rock tunnels with bridge spans across abyssal rifts
-# - All 42 casino games evenly distributed across the 10 km asteroid & tunnel walls, inlaid in figured oval stone/bronze frames
+# 10 km Radius Towering 5 km Mountain Asteroid World (World Y ≈ 3200m .. 8200m):
+# - Reached via animated Flying Saucer departure & descent from the highest sky comet
+# - Giant jagged 5 km mountain peak with stepped hill-hopping crags, deep squeeze gorges,
+#   6 branching underground tunnel-labyrinths (16 corridors), craters, & abyssal chasms
+# - All 42 casino games embedded directly inside Asteroid tunnel walls & living cliff rock niches (none freestanding)
+# - Second Flying Saucer perched atop the +5000 m Summit Peak for animated return flight to the highest comet
 
 signal abyss_fall_respawned
 signal summit_reached(bonus: int)
 
 const ASTEROID_ORIGIN := Vector3(0.0, 3200.0, 0.0)
 const ASTEROID_RADIUS := 10000.0
+const SUMMIT_Y := 5000.0
 const ABYSS_DEATH_Y := 2960.0
 const ARRIVAL_LOCAL := Vector3(0.0, 0.0, 0.0)
-const SUMMIT_LOCAL := Vector3(1950.0, 0.0, -1750.0)
-const DETAIL_HALF_QUADS := 40 # 80x80 quads = 320m x 320m around player
+const SUMMIT_LOCAL := Vector3(0.0, 0.0, -4200.0)
+const DETAIL_HALF_QUADS := 44 # 88x88 quads = 352m x 352m around player
 const DETAIL_STEP := 4.0
 
 var _player: Node3D
@@ -22,9 +24,10 @@ var _casino_room: CasinoRoom
 var _built: bool = false
 var _anim_t: float = 0.0
 var _respawn_cooldown: float = 0.0
-var _active_respawn_local: Vector3 = Vector3(0.0, 0.15, 11.0)
+var _active_respawn_local: Vector3 = Vector3(0.0, 0.15, 11.5)
 var _summit_claimed: bool = false
 var _unlocked_beacons: Dictionary = {}
+var _ufo_hover_locked: bool = false
 
 var _noise_rock: FastNoiseLite
 var _noise_ridge: FastNoiseLite
@@ -32,26 +35,29 @@ var _craters: Array[Dictionary] = []
 var _chasms: Array[Dictionary] = []
 var _tunnels: Array[Dictionary] = []
 var _trail_points: Array[Vector3] = []
+var _climbing_hills: Array[Dictionary] = []
 var _game_stations: Array[Dictionary] = []
 var _beacon_nodes: Array[Dictionary] = []
 var _lang_entries: Array[Dictionary] = []
 
 var _terrain_mat: StandardMaterial3D
+var _frame_stone_mat: StandardMaterial3D
+var _frame_bronze_mat: StandardMaterial3D
+var _crystal_mat: StandardMaterial3D
 var _macro_mesh_inst: MeshInstance3D
 var _detail_mesh_inst: MeshInstance3D
 var _detail_body: StaticBody3D
 var _detail_shape: ConcavePolygonShape3D
 var _patch_center: Vector2 = Vector2(1e9, 1e9)
-
 var _space_dome: MeshInstance3D
 var _ufo_root: Node3D
+var _summit_ufo_root: Node3D
+var _ufo_base_y: float = 1.45
+var _summit_ufo_base_y: float = 5001.45
 var _summit_beacon_orb: MeshInstance3D
 var _oval_frame_mesh: ArrayMesh
 var _oval_disc_mesh: ArrayMesh
-var _frame_bronze_mat: StandardMaterial3D
-var _frame_stone_mat: StandardMaterial3D
-var _crystal_mat: StandardMaterial3D
-var _highlighted_game_id: String = ""
+var _cliff_niche_mesh: ArrayMesh
 
 
 func is_built() -> bool:
@@ -59,6 +65,7 @@ func is_built() -> bool:
 
 
 func prepare_lazy(p_player: Node3D, p_casino: CasinoRoom) -> void:
+	position = ASTEROID_ORIGIN
 	_player = p_player
 	_casino_room = p_casino
 	visible = false
@@ -74,8 +81,6 @@ func ensure_built() -> void:
 func set_zone_active(active: bool) -> void:
 	if active:
 		ensure_built()
-		if is_instance_valid(_player):
-			_ensure_detail_patch(_player.global_position.x, _player.global_position.z, true)
 	elif not _built:
 		visible = false
 		set_process(false)
@@ -93,9 +98,9 @@ func enter_from_ufo(p_player: Node3D) -> Vector3:
 		_player = p_player
 	ensure_built()
 	set_zone_active(true)
-	var dest := ASTEROID_ORIGIN + Vector3(0.0, 0.25, 11.5)
 	_active_respawn_local = Vector3(0.0, 0.15, 11.5)
 	_respawn_cooldown = 1.2
+	var dest := ASTEROID_ORIGIN + _active_respawn_local
 	_ensure_detail_patch(dest.x, dest.z, true)
 	if is_instance_valid(p_player):
 		p_player.global_position = dest
@@ -103,73 +108,76 @@ func enter_from_ufo(p_player: Node3D) -> Vector3:
 			p_player.set("velocity", Vector3.ZERO)
 		if "_sky_airborne" in p_player:
 			p_player.set("_sky_airborne", false)
-		if "_standing_cloud_idx" in p_player:
-			p_player.set("_standing_cloud_idx", -1)
 		if "_on_comet_airborne" in p_player:
 			p_player.set("_on_comet_airborne", false)
-		if p_player.has_method("set_view_angles"):
-			p_player.call("set_view_angles", -0.72, 0.08)
+		if "_standing_cloud_idx" in p_player:
+			p_player.set("_standing_cloud_idx", -1)
 		if p_player.has_method("reset_physics_interpolation"):
 			p_player.call("reset_physics_interpolation")
-	AudioSfx.play_pipe_warp()
+		if p_player.has_method("set_view_angles"):
+			p_player.call("set_view_angles", 0.0, 0.24)
 	return dest
 
 
 func _exit_tree() -> void:
-	if ConfigManager.language_changed.is_connected(_refresh_language_texts):
-		ConfigManager.language_changed.disconnect(_refresh_language_texts)
-	_game_stations.clear()
-	_beacon_nodes.clear()
-	_lang_entries.clear()
+	var cfg := get_node_or_null("/root/ConfigManager")
+	if cfg:
+		var cb := Callable(self, "_refresh_language_texts")
+		if cfg.has_signal("language_changed") and cfg.is_connected("language_changed", cb):
+			cfg.disconnect("language_changed", cb)
 
 
 func _reg_lang_entry(node: Node, key: String, is_label: bool = false, raw_title: String = "") -> void:
-	_lang_entries.append({"node": node, "key": key, "is_label": is_label, "raw": raw_title})
+	_lang_entries.append({"node": node, "key": key, "is_label": is_label, "raw_title": raw_title})
 
 
 func _refresh_language_texts() -> void:
-	for e: Dictionary in _lang_entries:
-		var n := e.get("node") as Node
-		var k := str(e.get("key", ""))
-		if not is_instance_valid(n) or k == "":
+	for entry: Dictionary in _lang_entries:
+		var nd: Node = entry.get("node") as Node
+		if not is_instance_valid(nd):
 			continue
-		var txt := ConfigManager.t(k, str(e.get("raw", k)))
-		if bool(e.get("is_label", false)):
-			(n as Label3D).text = txt
+		var key := str(entry["key"])
+		var txt := ConfigManager.t(key, str(entry.get("raw_title", key)))
+		if bool(entry.get("is_label", false)) and nd is Label3D:
+			(nd as Label3D).text = txt
 		else:
-			n.set_meta("interact_title", txt)
+			nd.set_meta("interact_title", txt)
 	for gs: Dictionary in _game_stations:
-		var gid := str(gs["id"])
-		var title := ConfigManager.t("g_" + gid, str(gs["raw_title"]))
-		gs["title"] = title
 		var lbl := gs.get("label") as Label3D
-		if is_instance_valid(lbl):
-			lbl.text = title
 		var col := gs.get("collider") as StaticBody3D
+		var gid := str(gs["id"])
+		var raw := str(gs["raw_title"])
+		var loc := ConfigManager.t("g_" + gid, raw)
+		gs["title"] = loc
+		if is_instance_valid(lbl):
+			lbl.text = loc
 		if is_instance_valid(col):
-			col.set_meta("interact_title", title)
+			col.set_meta("interact_title", loc)
 
 
 func build_asteroid(p_player: Node3D, p_casino: CasinoRoom) -> void:
 	if _built:
+		if p_player != null:
+			_player = p_player
+		if p_casino != null:
+			_casino_room = p_casino
 		return
 	_built = true
-	if p_player != null:
-		_player = p_player
-	if p_casino != null:
-		_casino_room = p_casino
-
 	position = ASTEROID_ORIGIN
+	_player = p_player
+	_casino_room = p_casino
+
 	_init_topography_data()
 	_build_materials()
 	_build_space_dome_and_lights()
 	_build_macro_terrain()
 	_build_detail_patch_rig()
+	_build_climbing_hills_and_gorges()
 	_build_tunnels_and_bridges()
 	_build_landing_pad_and_return_ufo()
 	_build_trail_beacons_and_summit()
 	_build_42_oval_wall_games()
-	_ensure_detail_patch(ARRIVAL_LOCAL.x, ARRIVAL_LOCAL.z, true)
+	_ensure_detail_patch(ASTEROID_ORIGIN.x, ASTEROID_ORIGIN.z, true)
 
 	if not ConfigManager.language_changed.is_connected(_refresh_language_texts):
 		ConfigManager.language_changed.connect(_refresh_language_texts)
@@ -182,66 +190,82 @@ func _init_topography_data() -> void:
 	_noise_rock = FastNoiseLite.new()
 	_noise_rock.seed = 773129
 	_noise_rock.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_noise_rock.frequency = 0.0024
+	_noise_rock.frequency = 0.0022
 	_noise_rock.fractal_octaves = 4
 
 	_noise_ridge = FastNoiseLite.new()
 	_noise_ridge.seed = 319421
 	_noise_ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_noise_ridge.frequency = 0.00055
+	_noise_ridge.frequency = 0.00052
 	_noise_ridge.fractal_octaves = 3
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261205
 
-	# 1. Six deep dramatic abyssal Chasms cutting across sectors (avoiding Arrival plaza r<210m & Summit crest)
+	# 1. Eight dramatic abyssal Chasms/Canyons slicing across mountain flanks & outer asteroid sectors
 	_chasms = [
-		{"a": Vector2(-580.0, -420.0), "b": Vector2(460.0, -520.0), "w": 64.0, "d": -220.0},
-		{"a": Vector2(420.0, 260.0), "b": Vector2(1650.0, 520.0), "w": 76.0, "d": -245.0},
-		{"a": Vector2(-1800.0, -900.0), "b": Vector2(-720.0, 1450.0), "w": 84.0, "d": -255.0},
-		{"a": Vector2(2100.0, -3400.0), "b": Vector2(4600.0, -950.0), "w": 92.0, "d": -265.0},
-		{"a": Vector2(-4800.0, -2400.0), "b": Vector2(-2400.0, -4900.0), "w": 88.0, "d": -250.0},
-		{"a": Vector2(-2800.0, 3200.0), "b": Vector2(2900.0, 4600.0), "w": 96.0, "d": -260.0},
+		{"a": Vector2(-720.0, -560.0), "b": Vector2(580.0, -680.0), "w": 62.0, "d": -275.0},
+		{"a": Vector2(460.0, -1480.0), "b": Vector2(1850.0, -980.0), "w": 72.0, "d": -280.0},
+		{"a": Vector2(-1950.0, -1820.0), "b": Vector2(-560.0, -2380.0), "w": 74.0, "d": -285.0},
+		{"a": Vector2(-420.0, -3280.0), "b": Vector2(1420.0, -3050.0), "w": 68.0, "d": -285.0},
+		{"a": Vector2(-1800.0, 900.0), "b": Vector2(-720.0, 1650.0), "w": 86.0, "d": -280.0},
+		{"a": Vector2(2200.0, -3400.0), "b": Vector2(4700.0, -1100.0), "w": 92.0, "d": -290.0},
+		{"a": Vector2(-4800.0, -2400.0), "b": Vector2(-2400.0, -4900.0), "w": 88.0, "d": -285.0},
+		{"a": Vector2(-2900.0, 3200.0), "b": Vector2(2900.0, 4600.0), "w": 96.0, "d": -290.0},
 	]
 
-	# 2. Twenty-six impact Craters scattered from r = 340m out to r = 8900m
+	# 2. Twenty-six impact Craters scattered across foothills, mountain ridges, and 10 km plateau
 	_craters.clear()
 	for ci: int in range(26):
 		var frac := float(ci + 1) / 27.0
-		var cr_r := lerpf(340.0, 8800.0, pow(frac, 1.35))
+		var cr_r := lerpf(360.0, 8800.0, pow(frac, 1.32))
 		var cr_ang := float(ci) * 2.399963 + rng.randf_range(-0.18, 0.18)
 		var cp := Vector2(cos(cr_ang), sin(cr_ang)) * cr_r
-		# Keep Arrival & Summit core flat/pure
-		if cp.length() < 320.0 or cp.distance_to(Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)) < 580.0:
+		if cp.length() < 340.0 or cp.distance_to(Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)) < 580.0:
 			cp = -cp
-		var rad := rng.randf_range(135.0, 420.0) if cr_r < 3200.0 else rng.randf_range(280.0, 740.0)
-		var depth := rng.randf_range(22.0, 58.0)
-		var rim := rng.randf_range(16.0, 44.0)
+		var rad := rng.randf_range(140.0, 420.0) if cr_r < 3200.0 else rng.randf_range(280.0, 760.0)
+		var depth := rng.randf_range(28.0, 68.0)
+		var rim := rng.randf_range(22.0, 56.0)
 		_craters.append({"pos": cp, "rad": rad, "depth": depth, "rim": rim})
 
-	# 3. Eight Rock Tunnels piercing ridges & crater walls toward high ground & across the 10 km plateau
-	_tunnels = [
-		{"a": Vector2(180.0, -140.0), "b": Vector2(290.0, -245.0)},
-		{"a": Vector2(620.0, -540.0), "b": Vector2(745.0, -660.0)},
-		{"a": Vector2(1140.0, -1020.0), "b": Vector2(1265.0, -1140.0)},
-		{"a": Vector2(-840.0, -320.0), "b": Vector2(-975.0, -355.0)},
-		{"a": Vector2(-420.0, 1280.0), "b": Vector2(-380.0, 1410.0)},
-		{"a": Vector2(2480.0, 1340.0), "b": Vector2(2610.0, 1410.0)},
-		{"a": Vector2(-3650.0, -2900.0), "b": Vector2(-3790.0, -2960.0)},
-		{"a": Vector2(4550.0, -3200.0), "b": Vector2(4690.0, -3240.0)},
+	# 3. Curated Mountain Ascent Anchor Waypoints (spiraling from Arrival Foothills 0m up to 5000m Peak)
+	#    Hosting 6 Multi-Branching Underground Tunnel-Labyrinths (16 corridors total) + Stepped Hill Terraces
+	_tunnels.clear()
+	var add_labyrinth_hub := func(hub_c: Vector2, main_dir: Vector2, rot_seed: float) -> void:
+		var fwd := main_dir.normalized()
+		var side := Vector2(-fwd.y, fwd.x)
+		# Main ascending tunnel passage piercing mountain spur (length ~135m)
+		var ma := hub_c - fwd * 68.0
+		var mb := hub_c + fwd * 68.0
+		_tunnels.append({"a": ma, "b": mb, "is_branch": false})
+		# Branch corridor 1: perpendicular cross-passage forming maze intersection (+52m side wing)
+		var b1 := hub_c + side * (58.0 if int(rot_seed) % 2 == 0 else -58.0)
+		_tunnels.append({"a": hub_c - side * 12.0, "b": b1, "is_branch": true})
+		# Branch corridor 2: oblique deep alcove dead-end for embedded minigames & crystals
+		var b2_dir := (fwd * 0.45 - side * (0.89 if int(rot_seed) % 2 == 0 else -0.89)).normalized()
+		_tunnels.append({"a": hub_c - b2_dir * 8.0, "b": hub_c + b2_dir * 46.0, "is_branch": true})
+
+	var lab_centers: Array[Array] = [
+		[Vector2(-320.0, -520.0), Vector2(-0.55, -0.84), 0.0],
+		[Vector2(-1020.0, -1420.0), Vector2(-0.35, -0.94), 1.0],
+		[Vector2(-780.0, -2520.0), Vector2(0.45, -0.89), 2.0],
+		[Vector2(620.0, -2980.0), Vector2(-0.15, -0.99), 3.0],
+		[Vector2(480.0, -3680.0), Vector2(-0.58, -0.81), 4.0],
+		[Vector2(-140.0, -3960.0), Vector2(0.55, -0.84), 5.0],
 	]
+	for lh: Array in lab_centers:
+		add_labyrinth_hub.call(lh[0] as Vector2, lh[1] as Vector2, float(lh[2]))
+
 	for t_i: int in range(_tunnels.size()):
 		var td: Dictionary = _tunnels[t_i]
 		var ta: Vector2 = td["a"]
 		var tb: Vector2 = td["b"]
-		# Temporarily evaluate base elevation before tunnel carve so tunnel floor hugs natural slope
 		var ya := _sample_base_mountain_plateau(ta.x, ta.y)
 		var yb := _sample_base_mountain_plateau(tb.x, tb.y)
-		var y_mid := minf(ya, yb)
 		td["ya"] = ya
 		td["yb"] = yb
-		td["y_mid"] = y_mid
-		td["ridge_h"] = maxf(ya, yb) + 42.0
+		td["y_mid"] = minf(ya, yb)
+		td["ridge_h"] = maxf(ya, yb) + 48.0
 
 
 static func _seg_dist_2d(p: Vector2, a: Vector2, b: Vector2) -> Array:
@@ -265,30 +289,64 @@ func _sample_base_mountain_plateau(lx: float, lz: float) -> float:
 	var sum2 := Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)
 	var d_sum := p.distance_to(sum2)
 
-	# 1. Gradual grand Summit Mountain Massif climbing toward SUMMIT_LOCAL (+420m peak)
-	var summit_massif := exp(-pow(d_sum / 1180.0, 1.8)) * 420.0
-	var ridge_spine_res := _seg_dist_2d(p, Vector2(180.0, -140.0), sum2)
-	var spine_w := clampf(1.0 - float(ridge_spine_res[0]) / 260.0, 0.0, 1.0)
-	var spine_elev := smoothstep(0.0, 1.0, float(ridge_spine_res[1])) * 395.0 * (spine_w * spine_w * (3.0 - 2.0 * spine_w))
-	var h := maxf(summit_massif, spine_elev)
-	# Flat crest terrace right on top of the Summit so Observatory & Beacon sit cleanly
-	var sum_pad_t := 1.0 - smoothstep(22.0, 72.0, d_sum)
-	if sum_pad_t > 0.001:
-		h = lerpf(h, 420.0, sum_pad_t)
+	# 1. Colossal 5 km Central-North Asteroid Mountain Massif climbing steeply to +5000m Peak
+	var mountain_cone := exp(-pow(d_sum / 2620.0, 1.48)) * SUMMIT_Y
+	# Sweeping winding ridge spine connecting Arrival Foothills -> Mountain Flanks -> 5 km Peak
+	var ridge_waypoints: Array[Vector2] = [
+		Vector2(0.0, 0.0),
+		Vector2(-320.0, -520.0),
+		Vector2(-1020.0, -1420.0),
+		Vector2(-780.0, -2520.0),
+		Vector2(620.0, -2980.0),
+		Vector2(480.0, -3680.0),
+		sum2,
+	]
+	var ridge_heights: Array[float] = [0.0, 720.0, 1520.0, 2380.0, 3260.0, 4180.0, SUMMIT_Y]
+	var spine_h := 0.0
+	for wi: int in range(ridge_waypoints.size() - 1):
+		var seg := _seg_dist_2d(p, ridge_waypoints[wi], ridge_waypoints[wi + 1])
+		var sw := clampf(1.0 - float(seg[0]) / 420.0, 0.0, 1.0)
+		if sw > 0.001:
+			var sm_w := sw * sw * (3.0 - 2.0 * sw)
+			var se := lerpf(ridge_heights[wi], ridge_heights[wi + 1], float(seg[1]))
+			spine_h = maxf(spine_h, se * sm_w)
 
-	# 2. Broad secondary mountain ranges scattered across the 10 km plateau
+	var h := maxf(mountain_cone, spine_h)
+
+	# 2. Towering Secondary Alpine Massifs & Jagged Spires framing the 10 km Asteroid
+	var sec_peaks: Array[Array] = [
+		[Vector2(3450.0, -2100.0), 3250.0, 1550.0],
+		[Vector2(-3900.0, -2600.0), 3600.0, 1750.0],
+		[Vector2(2900.0, 2600.0), 2450.0, 1450.0],
+		[Vector2(-3600.0, 2900.0), 2750.0, 1550.0],
+		[Vector2(4800.0, -5200.0), 3150.0, 1650.0],
+	]
+	for sp_d: Array in sec_peaks:
+		var sp_p := sp_d[0] as Vector2
+		var sp_h := float(sp_d[1])
+		var sp_r := float(sp_d[2])
+		var ds := p.distance_to(sp_p)
+		if ds < sp_r * 2.4:
+			h = maxf(h, exp(-pow(ds / sp_r, 1.65)) * sp_h)
+
+	# Macro tectonic ridged folds across entire 10 km world
 	var n_mtn := maxf(0.0, _noise_ridge.get_noise_2d(lx, lz))
-	var mtn_mask := smoothstep(0.08, 0.42, n_mtn) * smoothstep(320.0, 950.0, r)
-	h += pow(mtn_mask, 1.35) * 235.0
+	var mtn_mask := smoothstep(0.06, 0.44, n_mtn) * smoothstep(260.0, 950.0, r)
+	h += pow(mtn_mask, 1.25) * 980.0 * clampf(1.0 - d_sum / 7200.0, 0.35, 1.0)
 
-	# 3. Micro crags & terraced basalt roughness (zero on Arrival Plaza & Summit Crest)
-	var flat_arrival := 1.0 - smoothstep(70.0, 185.0, r)
+	# Flat Arrival Basin around (0,0) & flat 5 km Summit Plateau around SUMMIT_LOCAL
+	var flat_arrival := 1.0 - smoothstep(62.0, 210.0, r)
+	var sum_pad_t := 1.0 - smoothstep(38.0, 115.0, d_sum)
 	var flat_zone := maxf(flat_arrival, sum_pad_t)
-	var crag := _noise_rock.get_noise_2d(lx, lz) * 14.0
+
+	var crag := _noise_rock.get_noise_2d(lx, lz) * 38.0
 	h += crag * (1.0 - flat_zone)
 	h *= (1.0 - flat_arrival)
+	if sum_pad_t > 0.001:
+		h = lerpf(h, SUMMIT_Y, sum_pad_t)
+	h = clampf(h, -180.0, SUMMIT_Y)
 
-	# 4. Impact Craters (concave bowl + sharp ejecta rim)
+	# 3. Impact Craters etched into slopes and highlands
 	for cr: Dictionary in _craters:
 		var cp: Vector2 = cr["pos"]
 		var crad := float(cr["rad"])
@@ -308,10 +366,10 @@ func sample_local_height(lx: float, lz: float) -> float:
 	var r := p.length()
 	var h := _sample_base_mountain_plateau(lx, lz)
 
-	# Towering Abyssal Chasms (-190..-265m vertical canyons)
-	var flat_arrival := 1.0 - smoothstep(90.0, 175.0, r)
+	# Deep Abyssal Chasms (-275..-290m canyons cutting between peaks)
+	var flat_arrival := 1.0 - smoothstep(85.0, 200.0, r)
 	var d_sum := p.distance_to(Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z))
-	var protect := maxf(flat_arrival, 1.0 - smoothstep(60.0, 140.0, d_sum))
+	var protect := maxf(flat_arrival, 1.0 - smoothstep(65.0, 155.0, d_sum))
 	for ch: Dictionary in _chasms:
 		var res := _seg_dist_2d(p, ch["a"] as Vector2, ch["b"] as Vector2)
 		var d := float(res[0])
@@ -321,7 +379,7 @@ func sample_local_height(lx: float, lz: float) -> float:
 			var trench_w := clampf(1.0 - smoothstep(w * 0.32, w + edge_n * 0.4, d), 0.0, 1.0)
 			h = lerpf(h, float(ch["d"]), trench_w * (1.0 - protect))
 
-	# Carved 3D Tunnel Corridors (open walkable slot inside mountain ridges)
+	# Carved 3D Tunnel-Labyrinth Corridors (clean mouth slots at both ends + rock mountain shell above)
 	for td: Dictionary in _tunnels:
 		var ta: Vector2 = td["a"]
 		var tb: Vector2 = td["b"]
@@ -329,85 +387,79 @@ func sample_local_height(lx: float, lz: float) -> float:
 		var td_perp := float(tres[0])
 		var tt := float(tres[1])
 		var floor_y := lerpf(float(td["ya"]), float(td["yb"]), tt)
-		if tt > 0.04 and tt < 0.96 and td_perp < 28.0:
-			var mid_w := sin(clampf((tt - 0.04) / 0.92, 0.0, 1.0) * PI)
+		if tt > 0.0 and tt < 1.0 and td_perp < 28.0:
+			var mid_w := sin(clampf(tt, 0.0, 1.0) * PI)
 			if td_perp < 8.4:
 				var slot_w := 1.0 - smoothstep(5.4, 8.4, td_perp)
 				h = lerpf(h, floor_y - 0.35, slot_w)
-			else:
+			elif tt > 0.08 and tt < 0.92:
 				var wall_ridge := exp(-pow((td_perp - 14.0) / 8.5, 2.0)) * mid_w
 				h = lerpf(h, float(td["ridge_h"]), wall_ridge * 0.72)
 
 	# 10 km Asteroid Outer Rim Cliff Drop-off into Deep Space
 	var dir := p / maxf(r, 1.0)
 	var edge_r := _edge_radius(dir)
-	var cliff_t := smoothstep(edge_r - 220.0, edge_r, r)
+	var cliff_t := smoothstep(edge_r - 240.0, edge_r, r)
 	if cliff_t > 0.0001:
-		h = lerpf(h, -320.0, cliff_t)
+		h = lerpf(h, -340.0, cliff_t)
 	return h
 
 
 func _color_for_local(lx: float, lz: float, h: float) -> Color:
 	var c_flat := Color(0.32, 0.33, 0.38)
-	var c_abyss := Color(0.10, 0.11, 0.16)
-	var c_peak := Color(0.56, 0.54, 0.62)
+	var c_abyss := Color(0.08, 0.09, 0.14)
+	var c_mid := Color(0.46, 0.43, 0.50)
+	var c_peak := Color(0.70, 0.74, 0.84)
 	var col := c_flat
 	if h < -10.0:
-		col = c_flat.lerp(c_abyss, clampf((-h - 10.0) / 170.0, 0.0, 1.0))
+		col = c_flat.lerp(c_abyss, clampf((-h - 10.0) / 180.0, 0.0, 1.0))
 	elif h > 15.0:
-		col = c_flat.lerp(c_peak, clampf((h - 15.0) / 340.0, 0.0, 1.0))
-	var v_n := clampf(_noise_rock.get_noise_2d(lx * 1.9, lz * 1.9) * 0.5 + 0.5, 0.0, 1.0)
-	col = col.lerp(Color(0.26, 0.30, 0.36), v_n * 0.32)
-	if Vector2(lx, lz).distance_to(Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)) < 55.0:
-		col = col.lerp(Color(0.48, 0.52, 0.64), 0.35)
+		var t_mid := clampf((h - 15.0) / 2200.0, 0.0, 1.0)
+		var t_top := clampf((h - 2200.0) / 2800.0, 0.0, 1.0)
+		col = c_flat.lerp(c_mid, t_mid).lerp(c_peak, t_top)
+	var v_n := clampf(_noise_rock.get_noise_2d(lx * 1.8, lz * 1.8) * 0.5 + 0.5, 0.0, 1.0)
+	col = col.lerp(Color(0.24, 0.28, 0.36), v_n * 0.30)
 	return col
 
 
 func _build_materials() -> void:
+	var tex := load("res://assets/textures/python3d/magma_rock.png") as Texture2D
 	_terrain_mat = StandardMaterial3D.new()
-	_terrain_mat.albedo_color = Color.WHITE
-	var alb := load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D
-	var nrm := load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D
-	if alb:
-		_terrain_mat.albedo_texture = alb
-	if nrm:
-		_terrain_mat.normal_enabled = true
-		_terrain_mat.normal_texture = nrm
-		_terrain_mat.normal_scale = 1.05
-	_terrain_mat.roughness = 0.88
-	_terrain_mat.metallic = 0.06
+	if tex:
+		_terrain_mat.albedo_texture = tex
+	_terrain_mat.albedo_color = Color(0.84, 0.86, 0.94)
 	_terrain_mat.vertex_color_use_as_albedo = true
-
-	_frame_bronze_mat = StandardMaterial3D.new()
-	_frame_bronze_mat.albedo_color = Color(0.84, 0.66, 0.30)
-	_frame_bronze_mat.metallic = 0.82
-	_frame_bronze_mat.roughness = 0.28
-	_frame_bronze_mat.emission_enabled = true
-	_frame_bronze_mat.emission = Color(0.42, 0.30, 0.10)
-	_frame_bronze_mat.emission_energy_multiplier = 0.45
+	_terrain_mat.roughness = 0.88
+	_terrain_mat.metallic = 0.08
 
 	_frame_stone_mat = StandardMaterial3D.new()
-	_frame_stone_mat.albedo_color = Color(0.24, 0.25, 0.30)
-	_frame_stone_mat.roughness = 0.86
-	_frame_stone_mat.metallic = 0.08
-	if alb:
-		_frame_stone_mat.albedo_texture = alb
-	if nrm:
-		_frame_stone_mat.normal_enabled = true
-		_frame_stone_mat.normal_texture = nrm
+	var st_tex := load("res://assets/textures/python3d/stone_brick.png") as Texture2D
+	if st_tex:
+		_frame_stone_mat.albedo_texture = st_tex
+	_frame_stone_mat.albedo_color = Color(0.42, 0.44, 0.50)
+	_frame_stone_mat.roughness = 0.78
+	_frame_stone_mat.metallic = 0.14
+
+	_frame_bronze_mat = StandardMaterial3D.new()
+	_frame_bronze_mat.albedo_color = Color(0.82, 0.62, 0.30)
+	_frame_bronze_mat.metallic = 0.72
+	_frame_bronze_mat.roughness = 0.30
+	_frame_bronze_mat.emission_enabled = true
+	_frame_bronze_mat.emission = Color(0.48, 0.34, 0.14)
+	_frame_bronze_mat.emission_energy_multiplier = 0.45
 
 	_crystal_mat = StandardMaterial3D.new()
-	_crystal_mat.albedo_color = Color(0.26, 0.94, 0.86)
+	_crystal_mat.albedo_color = Color(0.26, 0.90, 1.0)
 	_crystal_mat.emission_enabled = true
-	_crystal_mat.emission = Color(0.20, 0.88, 0.98)
-	_crystal_mat.emission_energy_multiplier = 2.4
-	_crystal_mat.roughness = 0.22
+	_crystal_mat.emission = Color(0.22, 0.86, 1.0)
+	_crystal_mat.emission_energy_multiplier = 2.6
+	_crystal_mat.roughness = 0.18
 
 
 func _build_space_dome_and_lights() -> void:
 	var sp := SphereMesh.new()
-	sp.radius = 13200.0
-	sp.height = 26400.0
+	sp.radius = 20000.0
+	sp.height = 40000.0
 	sp.radial_segments = 48
 	sp.rings = 24
 	var sh := Shader.new()
@@ -429,12 +481,10 @@ void fragment() {
 	vec3 d = normalize(dir_v);
 	vec3 col = vec3(0.010, 0.014, 0.030);
 
-	// Subtle Milky Way / cosmic nebula ribbon
 	float band = exp(-pow(abs(d.y * 0.72 + d.x * 0.42 - 0.12) * 3.8, 2.0));
 	float neb = 0.5 + 0.5 * sin(d.x * 4.5 + d.z * 3.7) * cos(d.y * 5.2 - d.x * 2.4);
 	col += mix(vec3(0.03, 0.05, 0.12), vec3(0.09, 0.04, 0.14), neb) * band * 0.75;
 
-	// Crisp multi-scale stars across full celestial sphere
 	vec3 g1 = floor(d * 210.0);
 	float h1 = hash3(g1);
 	if (h1 > 0.992) {
@@ -447,7 +497,6 @@ void fragment() {
 		col += mix(vec3(0.70, 0.85, 1.0), vec3(1.0, 0.84, 0.62), fract(h2 * 91.7)) * 1.45;
 	}
 
-	// Distant cosmic sun flare & bluish Earth-like dwarf globe in upper sky
 	float sun_dot = max(dot(d, normalize(vec3(-0.52, 0.48, -0.70))), 0.0);
 	col += vec3(1.0, 0.88, 0.68) * (pow(sun_dot, 220.0) * 1.4 + pow(sun_dot, 18.0) * 0.16);
 	float pl_dot = dot(d, normalize(vec3(0.46, 0.28, 0.84)));
@@ -485,7 +534,7 @@ void fragment() {
 
 func _build_macro_terrain() -> void:
 	const ANG_SEGS := 160
-	const RAD_RINGS := 96
+	const RAD_RINGS := 112
 	const MACRO_OFFSET_Y := -0.45
 
 	var verts := PackedVector3Array()
@@ -497,7 +546,7 @@ func _build_macro_terrain() -> void:
 
 	for ri: int in range(RAD_RINGS):
 		var u := float(ri) / float(RAD_RINGS - 1)
-		var r_frac := pow(u, 1.55)
+		var r_frac := pow(u, 1.48)
 		for ai: int in range(ANG_SEGS):
 			var ang := float(ai) / float(ANG_SEGS) * TAU
 			var dir := Vector2(cos(ang), sin(ang))
@@ -642,8 +691,125 @@ func _ensure_detail_patch(world_x: float, world_z: float, force: bool = false) -
 	_detail_shape.set_faces(faces)
 
 
+func _build_climbing_hills_and_gorges() -> void:
+	# Generate 84 stepped hilltop crag platforms (jumpable hill-to-hill parkour + chasm bridges)
+	# and 6 narrow rock squeeze gorge canyons flanking the 5 km ascent trail.
+	_climbing_hills.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 992026
+
+	var hill_body := StaticBody3D.new()
+	hill_body.name = "AsteroidClimbingHillsCollider"
+	hill_body.collision_layer = 1
+	hill_body.collision_mask = 0
+	add_child(hill_body)
+
+	var st_hills := SurfaceTool.new()
+	st_hills.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var add_crag_hill := func(center: Vector3, top_rad: float, bot_rad: float, height_skirt: float, seed_v: int) -> void:
+		var r2 := RandomNumberGenerator.new()
+		r2.seed = seed_v
+		var cs := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = top_rad * 0.96
+		cyl.height = 1.6
+		cs.shape = cyl
+		cs.position = center - Vector3(0.0, 0.8, 0.0)
+		hill_body.add_child(cs)
+
+		const SIDES := 9
+		var top_r: Array[Vector3] = []
+		var bot_r: Array[Vector3] = []
+		for si: int in range(SIDES):
+			var a := float(si) * TAU / float(SIDES) + r2.randf_range(-0.1, 0.1)
+			var tr := top_rad * r2.randf_range(0.88, 1.12)
+			var br := bot_rad * r2.randf_range(0.85, 1.18)
+			top_r.append(center + Vector3(cos(a) * tr, 0.0, sin(a) * tr))
+			bot_r.append(center + Vector3(cos(a) * br, -height_skirt, sin(a) * br))
+
+		var col_t := _color_for_local(center.x, center.z, center.y)
+		var col_b := col_t.darkened(0.32)
+		for si: int in range(SIDES):
+			var s1 := (si + 1) % SIDES
+			var a := top_r[si]; var b := top_r[s1]
+			var c := bot_r[s1]; var d := bot_r[si]
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(a.x * 0.12, a.z * 0.12)); st_hills.add_vertex(a)
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(b.x * 0.12, b.z * 0.12)); st_hills.add_vertex(b)
+			st_hills.set_color(col_b); st_hills.set_uv(Vector2(d.x * 0.12, d.z * 0.12)); st_hills.add_vertex(d)
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(b.x * 0.12, b.z * 0.12)); st_hills.add_vertex(b)
+			st_hills.set_color(col_b); st_hills.set_uv(Vector2(c.x * 0.12, c.z * 0.12)); st_hills.add_vertex(c)
+			st_hills.set_color(col_b); st_hills.set_uv(Vector2(d.x * 0.12, d.z * 0.12)); st_hills.add_vertex(d)
+			# Flat top cap (CCW/CW upward facing)
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(center.x * 0.12, center.z * 0.12)); st_hills.add_vertex(center)
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(b.x * 0.12, b.z * 0.12)); st_hills.add_vertex(b)
+			st_hills.set_color(col_t); st_hills.set_uv(Vector2(a.x * 0.12, a.z * 0.12)); st_hills.add_vertex(a)
+
+	# Four dramatic stepped hill-to-hill parkour flights bridging gorges & steep cliff shoulders up to +5000m
+	# (Each step rises <= 6.5m so every leap is cleanly clearable with 3x jump ~10.3m apex)
+	var flights: Array[Array] = [
+		[Vector2(-60.0, -140.0), Vector2(-195.0, -240.0), 20],
+		[Vector2(-520.0, -760.0), Vector2(-660.0, -900.0), 20],
+		[Vector2(-780.0, -2420.0), Vector2(-520.0, -2640.0), 22],
+		[Vector2(-140.0, -4080.0), Vector2(0.0, -4158.0), 24],
+	]
+	for fi: int in range(flights.size()):
+		var fl: Array = flights[fi]
+		var p_start := fl[0] as Vector2
+		var p_end := fl[1] as Vector2
+		var n_steps := int(fl[2])
+		var y0 := sample_local_height(p_start.x, p_start.y)
+		var y1 := sample_local_height(p_end.x, p_end.y)
+		var dir2 := (p_end - p_start).normalized()
+		var side2 := Vector2(-dir2.y, dir2.x)
+		var prev_hy := y0
+		for si: int in range(n_steps):
+			var u := float(si + 1) / float(n_steps + 1)
+			var zig := sin(float(si) * 1.15 + float(fi)) * 9.5
+			var pos2 := p_start.lerp(p_end, u) + side2 * zig
+			var target_y := lerpf(y0, y1, u) + 3.2
+			var ground_y := sample_local_height(pos2.x, pos2.y)
+			var hy := clampf(maxf(target_y, ground_y + 2.4), prev_hy - 6.8, prev_hy + 6.8)
+			prev_hy = hy
+			var tr := rng.randf_range(6.4, 9.8)
+			var skirt := maxf(18.0, (hy - ground_y) + 12.0)
+			var h_pos := Vector3(pos2.x, hy, pos2.y)
+			add_crag_hill.call(h_pos, tr, tr * 1.65, skirt, 4100 + fi * 100 + si)
+			_climbing_hills.append({"pos": h_pos, "rad": tr})
+
+	# Six Towering Rock Squeeze Gorges (narrow twin cliff rock towers framing dramatic mountain passes)
+	var gorge_spots: Array[Array] = [
+		[Vector2(-240.0, -440.0), Vector2(-0.55, -0.84)],
+		[Vector2(-860.0, -1180.0), Vector2(-0.35, -0.94)],
+		[Vector2(-910.0, -2140.0), Vector2(0.25, -0.97)],
+		[Vector2(180.0, -2840.0), Vector2(0.85, -0.52)],
+		[Vector2(560.0, -3420.0), Vector2(-0.20, -0.98)],
+		[Vector2(-60.0, -4080.0), Vector2(0.45, -0.89)],
+	]
+	for gi: int in range(gorge_spots.size()):
+		var gc := gorge_spots[gi][0] as Vector2
+		var gf := (gorge_spots[gi][1] as Vector2).normalized()
+		var gs := Vector2(-gf.y, gf.x)
+		for side_s: float in [-1.0, 1.0]:
+			for row_i: int in range(3):
+				var w_p := gc + gf * float(row_i - 1) * 18.0 + gs * (side_s * rng.randf_range(10.5, 14.5))
+				var gy := sample_local_height(w_p.x, w_p.y)
+				var top_y := gy + rng.randf_range(26.0, 48.0)
+				add_crag_hill.call(Vector3(w_p.x, top_y, w_p.y), rng.randf_range(7.0, 10.5), rng.randf_range(12.0, 17.5), top_y - gy + 24.0, 7700 + gi * 20 + row_i * 2 + (1 if side_s > 0.0 else 0))
+
+	st_hills.generate_normals()
+	var hmesh := st_hills.commit()
+	if hmesh and hmesh.get_surface_count() > 0:
+		hmesh.surface_set_material(0, _terrain_mat)
+	var hmi := MeshInstance3D.new()
+	hmi.name = "AsteroidClimbingHillsMesh"
+	hmi.mesh = hmesh
+	hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(hmi)
+
+
 func _build_tunnels_and_bridges() -> void:
-	# 1. Build 8 carved walkable Rock & Crystal Tunnels through mountain ridges
+	# 1. Build all 18 carved walkable Rock & Crystal Tunnel-Labyrinth corridors
 	for ti: int in range(_tunnels.size()):
 		var td: Dictionary = _tunnels[ti]
 		var ta: Vector2 = td["a"]
@@ -665,14 +831,12 @@ func _build_tunnels_and_bridges() -> void:
 
 		var half_w := 6.8
 		var arch_h := 13.4
-		# Floor slab (walkable solid Layer 1)
 		var fl_sb := StaticBody3D.new(); fl_sb.collision_layer = 1; fl_sb.collision_mask = 0
 		var fl_cs := CollisionShape3D.new(); var fl_b := BoxShape3D.new(); fl_b.size = Vector3(half_w * 2.0 + 1.2, 1.4, t_len + 6.0); fl_cs.shape = fl_b
 		fl_sb.position = Vector3(0.0, -0.7, 0.0); fl_sb.add_child(fl_cs)
 		var fl_m := MeshInstance3D.new(); var fbm := BoxMesh.new(); fbm.size = fl_b.size; fbm.material = _frame_stone_mat
 		fl_m.mesh = fbm; fl_sb.add_child(fl_m); t_root.add_child(fl_sb)
 
-		# Side basalt tunnel walls & vaulted rock roof arch (extruded cross-section rings along Z)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		const Z_SEGS := 8
@@ -692,7 +856,6 @@ func _build_tunnels_and_bridges() -> void:
 				ring_out.append(Vector3(cos(theta) * (half_w + 3.8 + bump), maxf(-1.2, sin(theta) * (arch_h + 4.4 + bump)), z))
 			if zi > 0:
 				for ai: int in range(A_SEGS - 1):
-					# Inner vaulted ceiling/wall face (normals inward)
 					var a := prev_in[ai]; var b := prev_in[ai + 1]; var c := ring_in[ai + 1]; var d := ring_in[ai]
 					st.set_uv(Vector2(float(ai) * 0.4, float(zi) * 0.5)); st.set_color(Color(0.24, 0.25, 0.30)); st.add_vertex(a)
 					st.set_uv(Vector2(float(ai) * 0.4, float(zi + 1) * 0.5)); st.set_color(Color(0.24, 0.25, 0.30)); st.add_vertex(d)
@@ -700,7 +863,6 @@ func _build_tunnels_and_bridges() -> void:
 					st.set_uv(Vector2(float(ai + 1) * 0.4, float(zi) * 0.5)); st.set_color(Color(0.24, 0.25, 0.30)); st.add_vertex(b)
 					st.set_uv(Vector2(float(ai) * 0.4, float(zi + 1) * 0.5)); st.set_color(Color(0.24, 0.25, 0.30)); st.add_vertex(d)
 					st.set_uv(Vector2(float(ai + 1) * 0.4, float(zi + 1) * 0.5)); st.set_color(Color(0.24, 0.25, 0.30)); st.add_vertex(c)
-					# Outer rock mountain roof shell
 					var oa := prev_out[ai]; var ob := prev_out[ai + 1]; var oc := ring_out[ai + 1]; var od := ring_out[ai]
 					st.set_uv(Vector2(float(ai) * 0.4, float(zi) * 0.5)); st.set_color(Color(0.30, 0.31, 0.36)); st.add_vertex(oa)
 					st.set_uv(Vector2(float(ai + 1) * 0.4, float(zi) * 0.5)); st.set_color(Color(0.30, 0.31, 0.36)); st.add_vertex(ob)
@@ -718,16 +880,23 @@ func _build_tunnels_and_bridges() -> void:
 		var tmi := MeshInstance3D.new(); tmi.mesh = tmesh; tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		t_root.add_child(tmi)
 
-		# Solid tunnel side wall & top roof colliders so players stay inside & walk atop mountain roof
+		# Side wall colliders skip center hub crossing zone if branching corridors intersect cleanly
+		if bool(td.get("is_branch", false)):
+			var w_end := BoxShape3D.new(); w_end.size = Vector3(half_w * 2.0 + 3.0, arch_h + 1.0, 2.4)
+			var wsb_end := StaticBody3D.new(); wsb_end.collision_layer = 1; wsb_end.collision_mask = 0
+			var wcs_end := CollisionShape3D.new(); wcs_end.shape = w_end
+			wsb_end.position = Vector3(0.0, (arch_h + 1.0) * 0.5, t_len * 0.5 - 1.2)
+			wsb_end.add_child(wcs_end); t_root.add_child(wsb_end)
 		for sx: float in [-half_w - 1.2, half_w + 1.2]:
 			var wsb := StaticBody3D.new(); wsb.collision_layer = 1; wsb.collision_mask = 0
-			var wcs := CollisionShape3D.new(); var wbox := BoxShape3D.new(); wbox.size = Vector3(2.4, arch_h + 1.0, t_len)
-			wcs.shape = wbox; wsb.position = Vector3(sx, (arch_h + 1.0) * 0.5, 0.0); wsb.add_child(wcs); t_root.add_child(wsb)
+			var wcs := CollisionShape3D.new(); var wbox := BoxShape3D.new(); wbox.size = Vector3(2.4, arch_h + 1.0, t_len * 0.55 if not bool(td.get("is_branch", false)) else t_len)
+			wcs.shape = wbox
+			wsb.position = Vector3(sx, (arch_h + 1.0) * 0.5, (t_len * 0.22 if not bool(td.get("is_branch", false)) else 0.0))
+			wsb.add_child(wcs); t_root.add_child(wsb)
 		var rsb := StaticBody3D.new(); rsb.collision_layer = 1; rsb.collision_mask = 0
 		var rcs := CollisionShape3D.new(); var rbox := BoxShape3D.new(); rbox.size = Vector3(half_w * 2.0 + 3.0, 2.2, t_len)
 		rcs.shape = rbox; rsb.position = Vector3(0.0, arch_h + 1.1, 0.0); rsb.add_child(rcs); t_root.add_child(rsb)
 
-		# Glowing cyan mineral crystals inside tunnel walls
 		var crys_m := CylinderMesh.new(); crys_m.top_radius = 0.04; crys_m.bottom_radius = 0.24; crys_m.height = 1.65; crys_m.radial_segments = 6; crys_m.material = _crystal_mat
 		for ci: int in range(6):
 			var cz := lerpf(-t_len * 0.42, t_len * 0.42, float(ci) / 5.0)
@@ -740,48 +909,54 @@ func _build_tunnels_and_bridges() -> void:
 		var t_lamp := OmniLight3D.new()
 		t_lamp.position = Vector3(0.0, 7.5, 0.0)
 		t_lamp.light_color = Color(0.38, 0.94, 1.0)
-		t_lamp.light_energy = 1.45
-		t_lamp.omni_range = 42.0
+		t_lamp.light_energy = 1.55
+		t_lamp.omni_range = 46.0
 		t_lamp.shadow_enabled = false
-		t_lamp.distance_fade_enabled = true
-		t_lamp.distance_fade_begin = 85.0
-		t_lamp.distance_fade_length = 25.0
 		t_root.add_child(t_lamp)
 
 		td["root"] = t_root
-		td["mid"] = mid
-		td["yaw"] = yaw
-		td["pitch"] = pitch
-		td["y_mid"] = y_mid
 		td["half_w"] = half_w
+		td["len"] = t_len
 
-	# 2. Build 6 Natural Stone Arch Bridges across major Chasms for dramatic chasm crossings
-	for ch: Dictionary in _chasms:
-		var a: Vector2 = ch["a"]
-		var b: Vector2 = ch["b"]
-		var mid_b := (a + b) * 0.5
-		var d_vec := b - a
-		var perp := Vector2(-d_vec.y, d_vec.x).normalized()
-		var span_len := float(ch["w"]) * 2.35
-		var p1 := mid_b - perp * (span_len * 0.5)
-		var p2 := mid_b + perp * (span_len * 0.5)
-		var by := maxf(sample_local_height(p1.x, p1.y), sample_local_height(p2.x, p2.y))
+	# 2. Solid Basalt Span Bridges crossing the 4 primary chasm trenches along the mountain climb
+	var bridge_defs: Array[Array] = [
+		[Vector2(-240.0, -560.0), Vector2(-150.0, -640.0), 6.2],
+		[Vector2(-1020.0, -1820.0), Vector2(-880.0, -2250.0), 6.4],
+		[Vector2(-320.0, -3040.0), Vector2(380.0, -3240.0), 6.4],
+		[Vector2(820.0, -1240.0), Vector2(1150.0, -1120.0), 6.2],
+	]
+	for bi: int in range(bridge_defs.size()):
+		var b_def: Array = bridge_defs[bi]
+		var ba := b_def[0] as Vector2
+		var bb := b_def[1] as Vector2
+		var bw := float(b_def[2])
+		var ha := maxf(sample_local_height(ba.x, ba.y), 120.0)
+		var hb := maxf(sample_local_height(bb.x, bb.y), 120.0)
+		var p3a := Vector3(ba.x, ha + 0.5, ba.y)
+		var p3b := Vector3(bb.x, hb + 0.5, bb.y)
+		var bdv := p3b - p3a
+		var blen := bdv.length()
+		var bmid := (p3a + p3b) * 0.5
+		var fwd := bdv / blen
+		var right := fwd.cross(Vector3.UP).normalized()
+		var up := right.cross(fwd).normalized()
+
 		var b_node := StaticBody3D.new()
+		b_node.name = "AsteroidChasmBridge_%d" % bi
+		b_node.position = bmid
+		b_node.basis = Basis(right, up, -fwd)
 		b_node.collision_layer = 1; b_node.collision_mask = 0
-		b_node.position = Vector3(mid_b.x, by - 0.35, mid_b.y)
-		b_node.rotation.y = atan2(perp.x, perp.y)
-		var b_box := BoxShape3D.new(); b_box.size = Vector3(8.5, 2.2, span_len)
-		var b_cs := CollisionShape3D.new(); b_cs.shape = b_box; b_node.add_child(b_cs)
+		var b_cs := CollisionShape3D.new(); var b_box := BoxShape3D.new(); b_box.size = Vector3(bw, 0.9, blen + 10.0); b_cs.shape = b_box
+		b_node.add_child(b_cs)
 		var b_mi := MeshInstance3D.new(); var b_mesh := BoxMesh.new(); b_mesh.size = b_box.size; b_mesh.material = _frame_stone_mat
 		b_mi.mesh = b_mesh; b_node.add_child(b_mi)
 		add_child(b_node)
 
 
-func _build_landing_pad_and_return_ufo() -> void:
-	# Circular Basalt Star-Pad & Parked Return Flying Saucer at (0, 0, 0)
+func _build_ufo_station(pad_name: String, ufo_col_name: String, local_pos: Vector3, interact_id: String, add_beam: bool) -> Node3D:
 	var pad := Node3D.new()
-	pad.name = "AsteroidArrivalPad"
-	pad.position = ARRIVAL_LOCAL
+	pad.name = pad_name
+	pad.position = local_pos
 	add_child(pad)
 
 	var disc := MeshInstance3D.new()
@@ -795,12 +970,12 @@ func _build_landing_pad_and_return_ufo() -> void:
 	var p_cs := CollisionShape3D.new(); var p_cyl := CylinderShape3D.new(); p_cyl.radius = 7.4; p_cyl.height = 0.30; p_cs.shape = p_cyl
 	pad_col.position = Vector3(0.0, 0.14, 0.0); pad_col.add_child(p_cs); pad.add_child(pad_col)
 
-	_ufo_root = _create_flying_saucer_mesh(Vector3(0.0, 1.45, 0.0))
-	pad.add_child(_ufo_root)
+	var ufo_n := _create_flying_saucer_mesh(Vector3(0.0, 1.45, 0.0))
+	pad.add_child(ufo_n)
 
 	var ufo_hull_col := StaticBody3D.new()
-	ufo_hull_col.name = "AsteroidSaucerHullCol"
-	ufo_hull_col.position = _ufo_root.position
+	ufo_hull_col.name = ufo_col_name
+	ufo_hull_col.position = ufo_n.position
 	ufo_hull_col.collision_layer = 1; ufo_hull_col.collision_mask = 0
 	var ah_cs := CollisionShape3D.new(); var ah_cyl := CylinderShape3D.new()
 	ah_cyl.radius = 3.1; ah_cyl.height = 0.72; ah_cs.shape = ah_cyl
@@ -809,6 +984,10 @@ func _build_landing_pad_and_return_ufo() -> void:
 	ad_cyl.radius = 1.35; ad_cyl.height = 0.62; ad_cs.shape = ad_cyl; ad_cs.position = Vector3(0.0, 0.52, 0.0)
 	ufo_hull_col.add_child(ad_cs)
 	pad.add_child(ufo_hull_col)
+
+	if add_beam:
+		var beam_m := CylinderMesh.new(); beam_m.top_radius = 0.14; beam_m.bottom_radius = 0.65; beam_m.height = 90.0; beam_m.material = _crystal_mat
+		var beam_i := MeshInstance3D.new(); beam_i.mesh = beam_m; beam_i.position = Vector3(0.0, 45.0, 0.0); pad.add_child(beam_i)
 
 	var lbl := Label3D.new()
 	lbl.font = ConfigManager.get_ui_font()
@@ -823,10 +1002,16 @@ func _build_landing_pad_and_return_ufo() -> void:
 
 	var ub := StaticBody3D.new(); ub.collision_layer = 2; ub.collision_mask = 0; ub.position = Vector3(0.0, 1.8, 0.0)
 	var ucs := CollisionShape3D.new(); var usp := SphereShape3D.new(); usp.radius = 4.2; ucs.shape = usp; ub.add_child(ucs)
-	ub.set_meta("interact_id", "asteroid_ufo_return")
+	ub.set_meta("interact_id", interact_id)
 	ub.set_meta("interact_title", ConfigManager.t("prop_asteroid_ufo_return"))
 	_reg_lang_entry(ub, "prop_asteroid_ufo_return")
 	pad.add_child(ub)
+	return ufo_n
+
+
+func _build_landing_pad_and_return_ufo() -> void:
+	_ufo_root = _build_ufo_station("AsteroidArrivalPad", "AsteroidSaucerHullCol", ARRIVAL_LOCAL, "asteroid_ufo_return", false)
+	_ufo_base_y = _ufo_root.position.y
 
 
 static func _create_flying_saucer_mesh(offset: Vector3) -> Node3D:
@@ -862,11 +1047,23 @@ static func _create_flying_saucer_mesh(offset: Vector3) -> Node3D:
 func _build_trail_beacons_and_summit() -> void:
 	_beacon_nodes.clear()
 	_trail_points.clear()
-	# 10 ascent guide beacons along the ridge road toward SUMMIT_LOCAL
-	var sum2 := Vector2(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)
-	for bi: int in range(10):
-		var frac := float(bi + 1) / 11.0
-		var bp2 := sum2 * frac + Vector2(sin(float(bi) * 1.4) * 55.0, cos(float(bi) * 1.4) * 55.0)
+	# 12 climb guide checkpoint beacons spiraling across foothills, gorges, labyrinth mouths & high peak (0m -> 4750m)
+	var beacon_xy: Array[Vector2] = [
+		Vector2(-120.0, -320.0),
+		Vector2(-320.0, -520.0),
+		Vector2(-680.0, -960.0),
+		Vector2(-1020.0, -1420.0),
+		Vector2(-910.0, -2140.0),
+		Vector2(-780.0, -2520.0),
+		Vector2(180.0, -2840.0),
+		Vector2(620.0, -2980.0),
+		Vector2(560.0, -3420.0),
+		Vector2(480.0, -3680.0),
+		Vector2(-140.0, -3960.0),
+		Vector2(-40.0, -4120.0),
+	]
+	for bi: int in range(beacon_xy.size()):
+		var bp2: Vector2 = beacon_xy[bi]
 		var by := sample_local_height(bp2.x, bp2.y)
 		var lp := Vector3(bp2.x, by, bp2.y)
 		_trail_points.append(lp)
@@ -885,7 +1082,7 @@ func _build_trail_beacons_and_summit() -> void:
 		ped.add_child(col)
 		_beacon_nodes.append({"local_pos": lp, "orb_mat": orb_mat})
 
-	# Grand Asteroid Summit Sanctuary atop (+420m) peak
+	# Grand 5 km Asteroid Summit Sanctuary + Second Return Flying Saucer atop (+5000 m) Peak
 	var sy := sample_local_height(SUMMIT_LOCAL.x, SUMMIT_LOCAL.z)
 	var sum_root := Node3D.new()
 	sum_root.name = "AsteroidSummitSanctuary"
@@ -895,8 +1092,8 @@ func _build_trail_beacons_and_summit() -> void:
 	var base := MeshInstance3D.new(); var bm := CylinderMesh.new(); bm.top_radius = 5.4; bm.bottom_radius = 6.4; bm.height = 0.6; bm.material = _frame_stone_mat
 	base.mesh = bm; base.position = Vector3(0.0, 0.3, 0.0); sum_root.add_child(base)
 	var spire_mat := StandardMaterial3D.new(); spire_mat.albedo_color = Color(1.0, 0.84, 0.24); spire_mat.emission_enabled = true; spire_mat.emission = Color(1.0, 0.78, 0.20); spire_mat.emission_energy_multiplier = 2.8
-	var beam := MeshInstance3D.new(); var bm_beam := CylinderMesh.new(); bm_beam.top_radius = 0.14; bm_beam.bottom_radius = 0.58; bm_beam.height = 65.0; bm_beam.material = spire_mat
-	beam.mesh = bm_beam; beam.position = Vector3(0.0, 32.5, 0.0); sum_root.add_child(beam)
+	var beam := MeshInstance3D.new(); var bm_beam := CylinderMesh.new(); bm_beam.top_radius = 0.14; bm_beam.bottom_radius = 0.58; bm_beam.height = 95.0; bm_beam.material = spire_mat
+	beam.mesh = bm_beam; beam.position = Vector3(0.0, 47.5, 0.0); sum_root.add_child(beam)
 	_summit_beacon_orb = MeshInstance3D.new(); var s_om := SphereMesh.new(); s_om.radius = 0.85; s_om.height = 1.25; s_om.material = spire_mat
 	_summit_beacon_orb.mesh = s_om; _summit_beacon_orb.position = Vector3(0.0, 2.2, 0.0); sum_root.add_child(_summit_beacon_orb)
 
@@ -914,9 +1111,14 @@ func _build_trail_beacons_and_summit() -> void:
 	_reg_lang_entry(sc, "prop_asteroid_summit")
 	sum_root.add_child(sc)
 
+	# Second Return Flying Saucer on the +5000 m Summit Peak
+	var suf_pos := SUMMIT_LOCAL + Vector3(14.0, sy, -4.0)
+	_summit_ufo_root = _build_ufo_station("AsteroidSummitUFO", "AsteroidSummitSaucerHullCol", suf_pos, "asteroid_summit_ufo_return", true)
+	_summit_ufo_base_y = _summit_ufo_root.position.y
+
 
 func _build_oval_frame_meshes() -> void:
-	# 1. Shared figured ornamental oval ring mesh (scalloped baroque-cosmic contour around oval recess)
+	# 1. Shared figured ornamental oval ring mesh (scalloped baroque-cosmic contour)
 	const SEGS := 40
 	const RX := 1.44
 	const RY := 1.02
@@ -934,10 +1136,8 @@ func _build_oval_frame_meshes() -> void:
 		var o1: Vector3 = eval_pt.call(a1, 0.22, 0.14)
 		var b0: Vector3 = eval_pt.call(a0, 0.26, -0.06)
 		var b1: Vector3 = eval_pt.call(a1, 0.26, -0.06)
-		# Front sculpted bevel
 		st_f.add_vertex(i0); st_f.add_vertex(o0); st_f.add_vertex(i1)
 		st_f.add_vertex(i1); st_f.add_vertex(o0); st_f.add_vertex(o1)
-		# Outer rim flange back into wall
 		st_f.add_vertex(o0); st_f.add_vertex(b0); st_f.add_vertex(o1)
 		st_f.add_vertex(o1); st_f.add_vertex(b0); st_f.add_vertex(b1)
 	st_f.generate_normals()
@@ -961,6 +1161,49 @@ func _build_oval_frame_meshes() -> void:
 		st_d.set_uv(uv0); st_d.set_normal(Vector3.BACK); st_d.add_vertex(p0)
 	_oval_disc_mesh = st_d.commit()
 
+	# 3. Sculpted Rugged Asteroid Cliff Outcrop Mesh extending deep into mountain rock faces behind inlaid frames
+	var st_c := SurfaceTool.new()
+	st_c.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng_c := RandomNumberGenerator.new()
+	rng_c.seed = 424205
+	var n_rings := 4
+	var n_sides := 10
+	var z_vals: Array[float] = [0.06, -1.6, -5.2, -9.5]
+	var rx_vals: Array[float] = [3.1, 4.4, 5.8, 7.2]
+	var ry_vals: Array[float] = [2.6, 3.8, 5.2, 6.8]
+	var rings_v: Array[Array] = []
+	for ri: int in range(n_rings):
+		var ring: Array[Vector3] = []
+		var zv: float = z_vals[ri]
+		for si: int in range(n_sides):
+			var ang := float(si) * TAU / float(n_sides)
+			var cr := 1.0 if ri == 0 else rng_c.randf_range(0.84, 1.24)
+			ring.append(Vector3(cos(ang) * rx_vals[ri] * cr, sin(ang) * ry_vals[ri] * cr, zv))
+		rings_v.append(ring)
+	var c_front := Vector3(0.0, 0.0, 0.0)
+	for si: int in range(n_sides):
+		var s1 := (si + 1) % n_sides
+		var p0: Vector3 = rings_v[0][si]; var p1: Vector3 = rings_v[0][s1]
+		st_c.set_color(Color(0.32, 0.34, 0.40)); st_c.set_uv(Vector2(0.5, 0.5)); st_c.add_vertex(c_front)
+		st_c.set_color(Color(0.32, 0.34, 0.40)); st_c.set_uv(Vector2(p0.x * 0.2, p0.y * 0.2)); st_c.add_vertex(p0)
+		st_c.set_color(Color(0.32, 0.34, 0.40)); st_c.set_uv(Vector2(p1.x * 0.2, p1.y * 0.2)); st_c.add_vertex(p1)
+	for ri: int in range(n_rings - 1):
+		var col_f := Color(0.30, 0.32, 0.38).lerp(Color(0.20, 0.22, 0.28), float(ri) / float(n_rings - 1))
+		for si: int in range(n_sides):
+			var s1 := (si + 1) % n_sides
+			var a: Vector3 = rings_v[ri][si]; var b: Vector3 = rings_v[ri][s1]
+			var c: Vector3 = rings_v[ri + 1][s1]; var d: Vector3 = rings_v[ri + 1][si]
+			st_c.set_color(col_f); st_c.set_uv(Vector2(a.x * 0.14, a.z * 0.14)); st_c.add_vertex(a)
+			st_c.set_color(col_f); st_c.set_uv(Vector2(d.x * 0.14, d.z * 0.14)); st_c.add_vertex(d)
+			st_c.set_color(col_f); st_c.set_uv(Vector2(b.x * 0.14, b.z * 0.14)); st_c.add_vertex(b)
+			st_c.set_color(col_f); st_c.set_uv(Vector2(b.x * 0.14, b.z * 0.14)); st_c.add_vertex(b)
+			st_c.set_color(col_f); st_c.set_uv(Vector2(d.x * 0.14, d.z * 0.14)); st_c.add_vertex(d)
+			st_c.set_color(col_f); st_c.set_uv(Vector2(c.x * 0.14, c.z * 0.14)); st_c.add_vertex(c)
+	st_c.generate_normals()
+	_cliff_niche_mesh = st_c.commit()
+	if _cliff_niche_mesh and _cliff_niche_mesh.get_surface_count() > 0:
+		_cliff_niche_mesh.surface_set_material(0, _terrain_mat)
+
 
 func _build_42_oval_wall_games() -> void:
 	_game_stations.clear()
@@ -968,16 +1211,23 @@ func _build_42_oval_wall_games() -> void:
 
 	var specs := CasinoRoom.PAINTING_SPECS
 	var total := specs.size()
-	# Embed 8 of the 42 games seamlessly inside the 8 Tunnel rock walls; distribute remaining 34 evenly across the 10 km asteroid
+	# Embed 18 games directly inside Tunnel-Labyrinth rock walls & 24 flush into steep Mountain Cliffs (0 freestanding)
 	var tunnel_slots := {}
-	for ti: int in range(_tunnels.size()):
-		tunnel_slots[mini(total - 1, ti * 5 + 2)] = ti
+	for ti: int in range(mini(_tunnels.size(), total)):
+		var s_idx := mini(total - 1, ti * 2 + 1)
+		while tunnel_slots.has(s_idx):
+			s_idx = (s_idx + 1) % total
+		tunnel_slots[s_idx] = ti
 
-	var field_k := 0
-	var field_total := total - tunnel_slots.size()
-	var rock_box := BoxMesh.new(); rock_box.size = Vector3(5.2, 4.4, 2.3); rock_box.material = _frame_stone_mat
-	var side_pil := BoxMesh.new(); side_pil.size = Vector3(1.1, 4.6, 2.5); side_pil.material = _frame_stone_mat
-	var apron_box := BoxMesh.new(); apron_box.size = Vector3(4.8, 0.35, 3.2); apron_box.material = _frame_stone_mat
+	var cliff_anchors: Array[Vector2] = [
+		Vector2(-150.0, -350.0), Vector2(-420.0, -680.0), Vector2(-620.0, -880.0), Vector2(-880.0, -1180.0),
+		Vector2(-940.0, -1680.0), Vector2(-880.0, -2100.0), Vector2(-580.0, -2640.0), Vector2(160.0, -2860.0),
+		Vector2(420.0, -3150.0), Vector2(560.0, -3420.0), Vector2(310.0, -3840.0), Vector2(-80.0, -4080.0),
+		Vector2(180.0, -640.0), Vector2(680.0, -1350.0), Vector2(1450.0, -1850.0), Vector2(-1550.0, -750.0),
+		Vector2(-1680.0, -2420.0), Vector2(1950.0, -2650.0), Vector2(2850.0, -1950.0), Vector2(-2850.0, -2150.0),
+		Vector2(1250.0, 1250.0), Vector2(-1350.0, 1180.0), Vector2(3200.0, 1800.0), Vector2(-3400.0, 2100.0),
+	]
+	var cliff_k := 0
 	var plaque_box := BoxMesh.new(); plaque_box.size = Vector3(2.2, 0.34, 0.14); plaque_box.material = _frame_bronze_mat
 
 	for si: int in range(total):
@@ -994,40 +1244,36 @@ func _build_42_oval_wall_games() -> void:
 			var td: Dictionary = _tunnels[t_idx]
 			var t_root := td["root"] as Node3D
 			var side_s := -1.0 if (t_idx % 2 == 0) else 1.0
-			station.position = Vector3(side_s * (float(td["half_w"]) - 0.12), 2.15, 0.0)
+			station.position = Vector3(side_s * (float(td["half_w"]) - 0.12), 2.15, (float(t_idx % 3) - 1.0) * 14.0)
 			station.rotation.y = -side_s * PI * 0.5
 			t_root.add_child(station)
 		else:
-			# Golden-angle uniform radial spiral covering near landing plaza (65m) out across 8900m radius
-			var f := (float(field_k) + 0.5) / float(maxi(1, field_total))
-			field_k += 1
-			var rad := lerpf(62.0, 8600.0, pow(f, 1.32))
-			var ang := float(field_k) * 2.399963
-			var gp := Vector2(cos(ang), sin(ang)) * rad
-			# Push out of deep chasm trenches onto firm rim/plateau if needed
-			for _chk in range(5):
-				var h_try := sample_local_height(gp.x, gp.y)
-				if h_try > -110.0:
-					break
-				gp = gp.rotated(0.32)
+			var gp := cliff_anchors[cliff_k % cliff_anchors.size()]
+			cliff_k += 1
+			# Compute local mountain gradient so the station sits directly embedded into the steep cliff facing downhill
+			var hx := sample_local_height(gp.x + 12.0, gp.y) - sample_local_height(gp.x - 12.0, gp.y)
+			var hz := sample_local_height(gp.x, gp.y + 12.0) - sample_local_height(gp.x, gp.y - 12.0)
+			var downhill := Vector2(-hx, -hz)
+			if downhill.length_squared() < 0.01:
+				downhill = gp.normalized()
+			else:
+				downhill = downhill.normalized()
 			var gy := sample_local_height(gp.x, gp.y)
-			station.position = Vector3(gp.x, gy + 2.15, gp.y)
-			station.rotation.y = atan2(-gp.x, -gp.y)
+			station.position = Vector3(gp.x, gy + 2.05, gp.y)
+			station.rotation.y = atan2(downhill.x, downhill.y)
 			add_child(station)
 
-			# Sculpted Basalt Wall Monolith behind frame so game looks carved straight into solid asteroid rock
-			var wall_mi := MeshInstance3D.new(); wall_mi.mesh = rock_box; wall_mi.position = Vector3(0.0, 0.0, -1.16); station.add_child(wall_mi)
-			for px_s: float in [-2.35, 2.35]:
-				var pmi := MeshInstance3D.new(); pmi.mesh = side_pil; pmi.position = Vector3(px_s, 0.05, -0.95); pmi.rotation.z = px_s * 0.03; station.add_child(pmi)
-			var cap_mi := MeshInstance3D.new(); cap_mi.mesh = apron_box; cap_mi.position = Vector3(0.0, -2.02, 0.45); station.add_child(cap_mi)
+			# Deep sculpted asteroid cliff rock outcrop jutting straight out of the steep hillside
+			var cliff_mi := MeshInstance3D.new()
+			cliff_mi.name = "CliffInlayRock"
+			cliff_mi.mesh = _cliff_niche_mesh
+			cliff_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			station.add_child(cliff_mi)
 
-			var wall_col := StaticBody3D.new(); wall_col.collision_layer = 1; wall_col.collision_mask = 0
-			var wcs := CollisionShape3D.new(); var wb_sh := BoxShape3D.new(); wb_sh.size = Vector3(5.4, 4.6, 2.4); wcs.shape = wb_sh
-			wall_col.position = Vector3(0.0, 0.0, -1.2); wall_col.add_child(wcs); station.add_child(wall_col)
-			var fcs := CollisionShape3D.new(); var fb_sh := BoxShape3D.new(); fb_sh.size = Vector3(4.8, 0.5, 3.2); fcs.shape = fb_sh
-			var apron_col := StaticBody3D.new(); apron_col.collision_layer = 1; apron_col.collision_mask = 0; apron_col.position = Vector3(0.0, -2.08, 0.45); apron_col.add_child(fcs); station.add_child(apron_col)
+			var rock_col := StaticBody3D.new(); rock_col.collision_layer = 1; rock_col.collision_mask = 0
+			var wcs := CollisionShape3D.new(); var wb_sh := BoxShape3D.new(); wb_sh.size = Vector3(6.2, 5.2, 8.8); wcs.shape = wb_sh
+			rock_col.position = Vector3(0.0, 0.0, -4.45); rock_col.add_child(wcs); station.add_child(rock_col)
 
-		# Figured ornate oval frame + recessed UV oval game artwork
 		var frame_mi := MeshInstance3D.new()
 		frame_mi.mesh = _oval_frame_mesh
 		frame_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1084,6 +1330,7 @@ func _build_42_oval_wall_games() -> void:
 			"label": lbl,
 			"collider": trig,
 			"in_tunnel": embed_in_tunnel,
+			"cliff_embedded": true,
 		})
 
 
@@ -1093,9 +1340,13 @@ func _physics_process(delta: float) -> void:
 	_anim_t += delta
 	_respawn_cooldown = maxf(0.0, _respawn_cooldown - delta)
 
-	if is_instance_valid(_ufo_root):
-		_ufo_root.rotation.y = _anim_t * 0.65
-		_ufo_root.position.y = 1.45 + sin(_anim_t * 2.1) * 0.22
+	if not _ufo_hover_locked:
+		if is_instance_valid(_ufo_root):
+			_ufo_root.rotation.y = _anim_t * 0.65
+			_ufo_root.position.y = _ufo_base_y + sin(_anim_t * 2.1) * 0.22
+		if is_instance_valid(_summit_ufo_root):
+			_summit_ufo_root.rotation.y = _anim_t * 0.72
+			_summit_ufo_root.position.y = _summit_ufo_base_y + sin(_anim_t * 2.1 + 1.1) * 0.22
 	if is_instance_valid(_summit_beacon_orb):
 		_summit_beacon_orb.position.y = 2.2 + sin(_anim_t * 2.6) * 0.26
 
@@ -1117,7 +1368,7 @@ func _physics_process(delta: float) -> void:
 			abyss_fall_respawned.emit()
 
 
-func activate_prop(prop_id: String, p_player: Node3D) -> Dictionary:
+func activate_prop(prop_id: String, _p_player: Node3D) -> Dictionary:
 	ensure_built()
 	if prop_id.begins_with("asteroid_beacon_"):
 		var bi := int(prop_id.trim_prefix("asteroid_beacon_"))
@@ -1146,6 +1397,14 @@ func activate_prop(prop_id: String, p_player: Node3D) -> Dictionary:
 	return {}
 
 
+func get_arrival_ufo_node() -> Node3D:
+	return _ufo_root
+
+
+func get_summit_ufo_node() -> Node3D:
+	return _summit_ufo_root
+
+
 func get_game_station(gid: String) -> Dictionary:
 	for gs: Dictionary in _game_stations:
 		if str(gs["id"]) == gid:
@@ -1154,22 +1413,22 @@ func get_game_station(gid: String) -> Dictionary:
 
 
 func get_game_stations_count() -> int:
-	ensure_built()
 	return _game_stations.size()
 
 
 func get_tunnels_count() -> int:
-	ensure_built()
 	return _tunnels.size()
 
 
+func get_hills_count() -> int:
+	return _climbing_hills.size()
+
+
 func get_craters_count() -> int:
-	ensure_built()
 	return _craters.size()
 
 
 func get_chasms_count() -> int:
-	ensure_built()
 	return _chasms.size()
 
 
@@ -1178,7 +1437,7 @@ func reset_state() -> void:
 	_unlocked_beacons.clear()
 	_active_respawn_local = Vector3(0.0, 0.15, 11.5)
 	for b: Dictionary in _beacon_nodes:
-		var om := b.get("orb_mat") as StandardMaterial3D
+		var om := b["orb_mat"] as StandardMaterial3D
 		if om:
 			om.albedo_color = Color(0.26, 0.78, 1.0)
 			om.emission = Color(0.22, 0.75, 1.0)
@@ -1192,27 +1451,25 @@ func get_save_state() -> Dictionary:
 	ub.sort()
 	return {
 		"summit_claimed": _summit_claimed,
-		"beacons": ub,
+		"unlocked_beacons": ub,
 		"respawn": [_active_respawn_local.x, _active_respawn_local.y, _active_respawn_local.z],
 	}
 
 
 func apply_save_state(st: Dictionary) -> void:
-	if not _built:
-		return
 	reset_state()
 	_summit_claimed = bool(st.get("summit_claimed", false))
-	var arr: Variant = st.get("beacons", [])
-	if arr is Array:
-		for v in (arr as Array):
+	var ub: Variant = st.get("unlocked_beacons", [])
+	if ub is Array:
+		for v in (ub as Array):
 			var bi := int(v)
 			if bi >= 0 and bi < _beacon_nodes.size():
 				_unlocked_beacons[bi] = true
-				var om := _beacon_nodes[bi].get("orb_mat") as StandardMaterial3D
+				var om := _beacon_nodes[bi]["orb_mat"] as StandardMaterial3D
 				if om:
 					om.albedo_color = Color(0.28, 1.0, 0.56)
 					om.emission = Color(0.25, 1.0, 0.52)
 					om.emission_energy_multiplier = 3.2
 	var rp: Variant = st.get("respawn", [])
-	if rp is Array and (rp as Array).size() == 3:
+	if rp is Array and (rp as Array).size() >= 3:
 		_active_respawn_local = Vector3(float(rp[0]), float(rp[1]), float(rp[2]))

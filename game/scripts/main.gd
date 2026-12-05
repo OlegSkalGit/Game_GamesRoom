@@ -43,6 +43,7 @@ var _bino_zoom: float = 4.0
 
 var _is_driving: bool = false
 var _transitioning: bool = false
+var _ufo_flight_runs: int = 0
 var _saved_cam_tf: Transform3D
 var _active_painting_id: String = ""
 var _active_painting_is_casino: bool = true
@@ -795,7 +796,8 @@ func _process(delta: float) -> void:
 				_sky_hud_panel.visible = show_sky
 				if show_sky and on_ast and _world.asteroid_realm:
 					var ast_m := int(round(_player.global_position.y - _world.asteroid_realm.ASTEROID_ORIGIN.y))
-					_sky_hud_lbl.text = ConfigManager.t("hud_asteroid_status") % [ast_m, 420]
+					var sum_m := int(round(_world.asteroid_realm.SUMMIT_Y))
+					_sky_hud_lbl.text = ConfigManager.t("hud_asteroid_status") % [ast_m, sum_m]
 				elif show_sky and _world.sky_clouds:
 					var alt_m := int(round(_player.global_position.y))
 					var combo_m: int = _world.sky_clouds.get_combo_multiplier()
@@ -950,9 +952,13 @@ func _pause_to_menu() -> void:
 
 
 func _abort_active_modes() -> void:
+	_transitioning = false
 	if _minigame_host and _minigame_host.is_active():
 		_minigame_host.close_game()
 	_set_minigame_world_frozen(false)
+	if is_instance_valid(_player) and _player.get_camera():
+		_player.get_camera().position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		_player.get_camera().fov = 74.0
 	if _active_painting_is_casino and _world and _world.casino_room and _active_painting_id != "":
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
 	if is_instance_valid(_player):
@@ -1224,6 +1230,9 @@ func _on_target_prop_changed(prop_id: String, title: String) -> void:
 		var gid := prop_id.trim_prefix("asteroid_game_")
 		_prompt_lbl.text = ConfigManager.t("hud_prompt_paint") % ConfigManager.t("g_" + gid, title)
 		_prompt_panel.visible = true
+	elif prop_id == "asteroid_summit_ufo_return":
+		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_asteroid_ufo_return", title)
+		_prompt_panel.visible = true
 	else:
 		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_" + prop_id, title)
 		_prompt_panel.visible = true
@@ -1473,7 +1482,9 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 			elif prop_id == "comet_ufo_board":
 				_enter_asteroid_from_ufo()
 			elif prop_id == "asteroid_ufo_return":
-				_exit_asteroid_to_comet()
+				_exit_asteroid_to_comet(false)
+			elif prop_id == "asteroid_summit_ufo_return":
+				_exit_asteroid_to_comet(true)
 			elif prop_id.begins_with("asteroid_game_") and _world and _world.asteroid_realm:
 				var agid := prop_id.trim_prefix("asteroid_game_")
 				var gs: Dictionary = _world.asteroid_realm.get_game_station(agid)
@@ -1755,20 +1766,127 @@ func _exit_lava_to_dungeon() -> void:
 	_show_toast(ConfigManager.t("toast_lava_exit"))
 
 
-func _enter_asteroid_from_ufo() -> void:
-	if _world == null or _world.asteroid_realm == null or _player == null:
+func _enter_asteroid_from_ufo(animate: bool = true) -> void:
+	if _transitioning or _world == null or _world.asteroid_realm == null or _player == null:
 		return
-	_world.asteroid_realm.enter_from_ufo(_player)
+	_transitioning = true
+	_ufo_flight_runs += 1
+	_player.set_controls_active(false)
+	_player.velocity = Vector3.ZERO
+	_prompt_panel.visible = false
+	var cam := _player.get_camera()
+
+	if animate and is_instance_valid(cam):
+		_set_minigame_world_frozen(true)
+		var ufo_root := _world.sky_clouds.get_node_or_null("HighestCometUFO") as Node3D if _world.sky_clouds else null
+		var saucer := ufo_root.get_node_or_null("SaucerMeshRoot") as Node3D if is_instance_valid(ufo_root) else null
+		var cpos: Vector3 = _world.sky_clouds.get_highest_comet_pos() if _world.sky_clouds else _player.global_position
+		var cam_from := cpos + Vector3(0.0, 3.2, 10.5)
+		var cam_to := cpos + Vector3(0.0, 48.0, 22.0)
+		var base_rot_y := saucer.rotation.y if is_instance_valid(saucer) else 0.0
+		AudioSfx.play_pipe_warp()
+		_portal_overlay.visible = true
+		_portal_overlay.color = Color(0.06, 0.16, 0.28, 0.0)
+		var dep_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		dep_tw.tween_method(func(t: float) -> void:
+			if is_instance_valid(saucer):
+				saucer.position = Vector3(0.0, lerpf(2.65, 44.0, t), lerpf(0.0, -10.0, t))
+				saucer.rotation.y = base_rot_y + t * 5.8
+			if is_instance_valid(cam):
+				cam.global_position = cam_from.lerp(cam_to, t)
+				cam.fov = lerpf(74.0, 88.0, t)
+				var focus_p := (cpos + saucer.position) if is_instance_valid(saucer) else (cpos + Vector3(0.0, t * 38.0, 0.0))
+				if cam.global_position.distance_squared_to(focus_p) > 0.5 and absf((focus_p - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(focus_p, Vector3.UP)
+		, 0.0, 1.0, 0.85)
+		dep_tw.tween_property(_portal_overlay, "color:a", 0.96, 0.30).set_delay(0.55)
+		await dep_tw.finished
+		if is_instance_valid(saucer):
+			saucer.position = Vector3(0.0, 2.65, 0.0)
+		_set_minigame_world_frozen(false)
+
+	var landed: Vector3 = _world.asteroid_realm.enter_from_ufo(_player)
 	_world.set_world_focus(_player, true)
 	if _world.weather:
 		_world.weather.sync_visuals_now(false)
-	_flash_horror_overlay(Color(0.24, 0.96, 1.0, 0.62))
+
+	if animate and is_instance_valid(cam):
+		var ast = _world.asteroid_realm
+		var arr_ufo: Node3D = ast.get_arrival_ufo_node() if ast.has_method("get_arrival_ufo_node") else null
+		ast.set("_ufo_hover_locked", true)
+		var arr_cam_start: Vector3 = ast.ASTEROID_ORIGIN + Vector3(0.0, 44.0, 38.0)
+		var arr_cam_end := landed + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		var arr_rot0 := arr_ufo.rotation.y if is_instance_valid(arr_ufo) else 0.0
+		var peak_target: Vector3 = ast.ASTEROID_ORIGIN + ast.SUMMIT_LOCAL + Vector3(0.0, ast.SUMMIT_Y * 0.45, 0.0)
+		var arr_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		arr_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.34)
+		arr_tw.tween_method(func(t: float) -> void:
+			if is_instance_valid(arr_ufo):
+				arr_ufo.position = Vector3(0.0, lerpf(38.0, 1.45, t), lerpf(-8.0, 0.0, t))
+				arr_ufo.rotation.y = arr_rot0 + (1.0 - t) * 4.5
+			if is_instance_valid(cam):
+				cam.global_position = arr_cam_start.lerp(arr_cam_end, t)
+				cam.fov = lerpf(86.0, 74.0, t)
+				var look_t: Vector3 = (ast.ASTEROID_ORIGIN + Vector3(0.0, 1.8, 0.0)).lerp(peak_target, smoothstep(0.60, 1.0, t))
+				if cam.global_position.distance_squared_to(look_t) > 0.5 and absf((look_t - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(look_t, Vector3.UP)
+		, 0.0, 1.0, 0.95)
+		await arr_tw.finished
+		if is_instance_valid(arr_ufo):
+			arr_ufo.position = Vector3(0.0, 1.45, 0.0)
+		ast.set("_ufo_hover_locked", false)
+		cam.position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		cam.fov = 74.0
+		_player.set_view_angles(0.0, 0.24)
+		_portal_overlay.visible = false
+
+	AudioSfx.play_pipe_warp()
+	_flash_horror_overlay(Color(0.24, 0.96, 1.0, 0.45))
 	_show_toast(ConfigManager.t("toast_enter_asteroid"))
+	_transitioning = false
+	_player.set_controls_active(true)
 
 
-func _exit_asteroid_to_comet() -> void:
-	if _world == null or _world.sky_clouds == null or _player == null:
+func _exit_asteroid_to_comet(from_summit: bool = false, animate: bool = true) -> void:
+	if _transitioning or _world == null or _world.sky_clouds == null or _player == null:
 		return
+	_transitioning = true
+	_ufo_flight_runs += 1
+	_player.set_controls_active(false)
+	_player.velocity = Vector3.ZERO
+	_prompt_panel.visible = false
+	var cam := _player.get_camera()
+
+	if animate and is_instance_valid(cam) and _world.asteroid_realm:
+		var ast = _world.asteroid_realm
+		ast.set("_ufo_hover_locked", true)
+		var ufo_n: Node3D = (ast.get_summit_ufo_node() if from_summit and ast.has_method("get_summit_ufo_node") else (ast.get_arrival_ufo_node() if ast.has_method("get_arrival_ufo_node") else null))
+		var ufo_world := ufo_n.global_position if is_instance_valid(ufo_n) else _player.global_position
+		var ufo_base_pos := ufo_n.position if is_instance_valid(ufo_n) else Vector3(0.0, 1.45, 0.0)
+		var ufo_rot0 := ufo_n.rotation.y if is_instance_valid(ufo_n) else 0.0
+		var cam_from := ufo_world + Vector3(0.0, 2.8, 11.5)
+		var cam_to := ufo_world + Vector3(0.0, 54.0, 28.0)
+		AudioSfx.play_pipe_warp()
+		_portal_overlay.visible = true
+		_portal_overlay.color = Color(0.06, 0.16, 0.28, 0.0)
+		var dep_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		dep_tw.tween_method(func(t: float) -> void:
+			if is_instance_valid(ufo_n):
+				ufo_n.position = ufo_base_pos + Vector3(0.0, lerpf(0.0, 48.0, t), 0.0)
+				ufo_n.rotation.y = ufo_rot0 + t * 5.8
+			if is_instance_valid(cam):
+				cam.global_position = cam_from.lerp(cam_to, t)
+				cam.fov = lerpf(74.0, 88.0, t)
+				var look_p := ufo_n.global_position if is_instance_valid(ufo_n) else (ufo_world + Vector3(0.0, t * 44.0, 0.0))
+				if cam.global_position.distance_squared_to(look_p) > 0.5 and absf((look_p - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(look_p, Vector3.UP)
+		, 0.0, 1.0, 0.85)
+		dep_tw.tween_property(_portal_overlay, "color:a", 0.96, 0.30).set_delay(0.55)
+		await dep_tw.finished
+		if is_instance_valid(ufo_n):
+			ufo_n.position = ufo_base_pos
+		ast.set("_ufo_hover_locked", false)
+
 	var dest: Vector3 = _world.sky_clouds.get_highest_comet_pos() + Vector3(0.0, 0.08, 0.0)
 	_player.global_position = dest
 	_player.velocity = Vector3.ZERO
@@ -1780,6 +1898,38 @@ func _exit_asteroid_to_comet() -> void:
 	_world.set_world_focus(_player, true)
 	if _world.weather:
 		_world.weather.sync_visuals_now(false)
+
+	if animate and is_instance_valid(cam):
+		_set_minigame_world_frozen(true)
+		var h_root := _world.sky_clouds.get_node_or_null("HighestCometUFO") as Node3D
+		var saucer_h := h_root.get_node_or_null("SaucerMeshRoot") as Node3D if is_instance_valid(h_root) else null
+		var h_rot0 := saucer_h.rotation.y if is_instance_valid(saucer_h) else 0.0
+		var cam_land_start := dest + Vector3(0.0, 38.0, 26.0)
+		var cam_land_end := dest + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		var land_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		land_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.34)
+		land_tw.tween_method(func(t: float) -> void:
+			if is_instance_valid(saucer_h):
+				saucer_h.position = Vector3(0.0, lerpf(40.0, 2.65, t), 0.0)
+				saucer_h.rotation.y = h_rot0 + (1.0 - t) * 4.5
+			if is_instance_valid(cam):
+				cam.global_position = cam_land_start.lerp(cam_land_end, t)
+				cam.fov = lerpf(86.0, 74.0, t)
+				var lk := dest + Vector3(0.0, 1.5, -1.0 if t < 0.8 else -18.0 * (t - 0.8) * 5.0)
+				if cam.global_position.distance_squared_to(lk) > 0.5 and absf((lk - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(lk, Vector3.UP)
+		, 0.0, 1.0, 0.95)
+		await land_tw.finished
+		if is_instance_valid(saucer_h):
+			saucer_h.position = Vector3(0.0, 2.65, 0.0)
+		cam.position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		cam.fov = 74.0
+		_player.set_view_angles(0.0, -0.04)
+		_portal_overlay.visible = false
+		_set_minigame_world_frozen(false)
+
 	AudioSfx.play_pipe_warp()
-	_flash_horror_overlay(Color(0.32, 0.90, 1.0, 0.56))
+	_flash_horror_overlay(Color(0.32, 0.90, 1.0, 0.45))
 	_show_toast(ConfigManager.t("toast_exit_asteroid"))
+	_transitioning = false
+	_player.set_controls_active(true)

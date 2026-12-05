@@ -1974,17 +1974,30 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(player.is_on_floor() and player.global_position.y >= hi_s_end.y + 2.75 and Vector2(player.global_position.x - hi_s_end.x, player.global_position.z - hi_s_end.z).length() < 3.05, "Player fell through Highest Comet Flying Saucer hull (py=%.2f saucer_top=%.2f on_floor=%s)" % [player.global_position.y, hi_s_end.y + 2.99, str(player.is_on_floor())]): return
 	player.set_controls_active(false)
 
+	var runs_before := int(main._ufo_flight_runs)
 	main._enter_asteroid_from_ufo()
+	while main._transitioning:
+		await get_tree().process_frame
 	for _af in range(4):
 		await get_tree().physics_frame
 	var ast = world.asteroid_realm
-	if not _check(ast != null and ast.visible and player.is_on_asteroid() and not world.terrain.visible and not world.casino_room.visible, "UFO boarding must activate 10 km AsteroidRealm and hide valley surface"): return
-	if not _check(player.get_camera().far >= 14000.0 and world.sky3d.environment.background_mode == Environment.BG_COLOR, "Asteroid camera far plane or deep cosmic sky mode invalid"): return
-	if not _check(ast._macro_mesh_inst.get_aabb().size.x >= 18000.0 and ast.get_tunnels_count() >= 8 and ast.get_craters_count() >= 20 and ast.get_chasms_count() >= 5, "10 km Asteroid geometry (diameter >= 18km, tunnels, craters, chasms) invalid"): return
-	if not _check(ast.get_game_stations_count() == 42, "Asteroid must distribute all 42 minigames in oval wall frames (got %d)" % ast.get_game_stations_count()): return
+	if not _check(ast != null and ast.visible and player.is_on_asteroid() and not world.terrain.visible and not world.casino_room.visible and main._ufo_flight_runs > runs_before, "Animated UFO boarding must activate 10 km AsteroidRealm and hide valley surface"): return
+	if not _check(player.get_camera().far >= 20000.0 and world.sky3d.environment.background_mode == Environment.BG_COLOR, "Asteroid camera far plane (22km) or deep cosmic sky mode invalid"): return
+	if not _check(ast._macro_mesh_inst.get_aabb().size.x >= 18000.0 and ast.get_tunnels_count() >= 15 and ast.get_craters_count() >= 20 and ast.get_chasms_count() >= 8 and ast.get_hills_count() >= 70, "10 km Mountain Asteroid geometry (diameter >= 18km, tunnels, hills, craters, chasms) invalid"): return
+	if not _check(ast.get_game_stations_count() == 42, "Asteroid must distribute all 42 minigames in rock walls (got %d)" % ast.get_game_stations_count()): return
+	var cliff_ok := true
+	for gs_chk: Dictionary in ast._game_stations:
+		if not bool(gs_chk.get("in_tunnel", false)):
+			var st_nd := gs_chk["node"] as Node3D
+			if st_nd == null or st_nd.get_node_or_null("CliffInlayRock") == null:
+				cliff_ok = false; break
+	if not _check(cliff_ok, "All non-tunnel Asteroid minigames must be embedded in jagged CliffInlayRock outcrops (not freestanding boxes)"): return
 	var m_st: Dictionary = ast.get_game_station("mario")
-	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and (m_st["label"] as Label3D).text != "", "Asteroid oval wall game station 'mario' invalid"): return
-	if not _check(ast.sample_local_height(0.0, 0.0) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 400.0, "Asteroid must have flat landing basin and high Summit Peak (+400m+)"): return
+	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and (m_st["label"] as Label3D).text != "", "Asteroid cliff wall game station 'mario' invalid"): return
+	if not _check(ast.sample_local_height(0.0, 0.0) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 4950.0, "Asteroid must have flat landing basin and towering +5000m Summit Peak (got %.1fm)" % ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z)): return
+	var sum_ufo: Node3D = ast.get_summit_ufo_node()
+	var sum_ufo_pad := ast.get_node_or_null("AsteroidSummitUFO") as Node3D
+	if not _check(sum_ufo != null and sum_ufo_pad != null and absf(sum_ufo_pad.position.y - 5000.0) < 25.0, "5 km Asteroid Summit must host a second Return Flying Saucer!"): return
 	player.set_controls_active(true)
 	for _af_g in range(18):
 		await get_tree().physics_frame
@@ -2017,10 +2030,13 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		await get_tree().physics_frame
 	var ast_fall_g := (ast_vy0 - player.velocity.y) / (12.0 / 60.0)
 	if not _check(absf(ast_fall_g - (player.GRAVITY / player.ASTEROID_FALL_DIV)) <= 1.4, "Asteroid fall gravity must be 3x smaller than surface (~5.0), got %.2f" % ast_fall_g): return
-	main._exit_asteroid_to_comet()
+	var ret_before := int(main._ufo_flight_runs)
+	main._on_interact_prop_requested("asteroid_summit_ufo_return")
+	while main._transitioning:
+		await get_tree().process_frame
 	for _rf in range(3):
 		await get_tree().physics_frame
-	if not _check(not player.is_on_asteroid() and world.terrain.visible and not ast.visible and world.sky3d.environment.background_mode == Environment.BG_SKY, "Return UFO from Asteroid failed to restore Comet/Earth state"): return
+	if not _check(not player.is_on_asteroid() and world.terrain.visible and not ast.visible and world.sky3d.environment.background_mode == Environment.BG_SKY and main._ufo_flight_runs > ret_before, "Return Summit UFO from Asteroid failed animated return to Comet/Earth state"): return
 	# Landing back down from high altitude must reset _peak_sky_y & snap Terrain3D detail cleanly
 	player.global_position = Vector3(-56.0, world.sample_height(-56.0, 32.0) + 0.05, 32.0)
 	player.ground_landed.emit()

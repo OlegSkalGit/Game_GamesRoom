@@ -262,7 +262,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 		var sky_far := compute_outdoor_far(cam.global_position.y, dist_scale)
-		var target_far := 14500.0 if in_asteroid else (260.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far))
+		var target_far := 22000.0 if in_asteroid else (260.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far))
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
 
