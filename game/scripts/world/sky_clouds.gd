@@ -111,6 +111,7 @@ var _bounce_t: Dictionary = {} # cloud_idx -> remaining bounce anim time
 var _burner_lift_t: Dictionary = {} # balloon cloud_idx -> remaining burner boost time
 var _static_tfs_built: bool = false
 var _anim_t: float = 0.0
+var _minigame_frozen: bool = false
 var _is_dark: bool = false
 var _darkness: float = 0.0
 
@@ -2383,15 +2384,28 @@ func _sync_beacons() -> void:
 			_beacon_halo_mm.multimesh.set_instance_transform(h_idx, Transform3D(rot, pos + Vector3(0.0, 0.85 + bob, 0.0)))
 
 
+func set_frozen(frozen: bool) -> void:
+	_minigame_frozen = frozen
+	if frozen:
+		for i: int in _balloon_indices:
+			var c: Dictionary = clouds[i]
+			var dome_b := c.get("col_dome") as StaticBody3D
+			if is_instance_valid(dome_b):
+				dome_b.constant_linear_velocity = Vector3.ZERO
+			var bask_b := c.get("col_basket") as StaticBody3D
+			if is_instance_valid(bask_b):
+				bask_b.constant_linear_velocity = Vector3.ZERO
+
+
 func _physics_process(delta: float) -> void:
-	if not visible:
+	if not visible or _minigame_frozen:
 		return
 	_anim_t += delta
 	_sync_dynamic_balloons(delta)
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not visible or _minigame_frozen:
 		return
 	_sync_beacons()
 
@@ -2736,6 +2750,7 @@ func reset_state() -> void:
 	_hoop_cd.clear()
 	_crown_claimed = false
 	_anim_t = 0.0
+	_minigame_frozen = false
 	for flag_dict: Dictionary in [_beacon_nodes, _top_beacon_nodes]:
 		for bi_k in flag_dict.keys():
 			var fm := flag_dict[bi_k].get("flag_mat") as StandardMaterial3D

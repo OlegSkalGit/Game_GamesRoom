@@ -1917,6 +1917,21 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(art_min_y < 95.0 and art_max_y > 240.0, "50 Balloon Artifacts must distribute evenly from low to high balloons (min_y=%.1f max_y=%.1f)" % [art_min_y, art_max_y]): return
 	var art_res: Dictionary = sc_node.activate_sky_prop("balloon_artifact_0", player)
 	if not _check(str(art_res.get("kind", "")) == "artifact_game" and not world.casino_room.get_painting_by_id(str(art_res.get("game_id", ""))).is_empty(), "Balloon artifact must pick a valid random casino game: %s" % str(art_res)): return
+	# Entering a minigame from a balloon artifact must freeze balloons/world motion so the balloon does not drift away
+	var b_art_idx := int(sc_node._artifacts[0]["balloon_idx"])
+	var b_art_pos_before: Vector3 = sc_node.clouds[b_art_idx]["pos"]
+	main._open_minigame_world(str(art_res["game_id"]), null, false)
+	while main._transitioning:
+		await get_tree().process_frame
+	var sky_t0: float = sc_node._anim_t
+	for _mf in range(12):
+		await get_tree().physics_frame
+	if not _check(sc_node._minigame_frozen and is_equal_approx(sc_node._anim_t, sky_t0) and sc_node.clouds[b_art_idx]["pos"].distance_to(b_art_pos_before) < 0.001, "Sky balloons must freeze completely while playing a minigame!"): return
+	main._on_minigame_exit_requested()
+	while main._transitioning:
+		await get_tree().process_frame
+	if not _check(not sc_node._minigame_frozen, "Exiting minigame must unfreeze sky balloons cleanly"): return
+	player.set_controls_active(false)
 	if not _check(sc_node.get_highest_comet_index() >= 0 and sc_node.get_node_or_null("HighestCometUFO") != null, "Highest comet & Flying Saucer (UFO) missing"): return
 
 	main._enter_asteroid_from_ufo()

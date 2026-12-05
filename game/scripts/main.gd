@@ -952,6 +952,7 @@ func _pause_to_menu() -> void:
 func _abort_active_modes() -> void:
 	if _minigame_host and _minigame_host.is_active():
 		_minigame_host.close_game()
+	_set_minigame_world_frozen(false)
 	if _active_painting_is_casino and _world and _world.casino_room and _active_painting_id != "":
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
 	if is_instance_valid(_player):
@@ -1518,6 +1519,17 @@ func _on_interact_painting_requested(painting_id: String) -> void:
 	_open_minigame_world(painting_id, info["node"] as Node3D, true)
 
 
+func _set_minigame_world_frozen(frozen: bool) -> void:
+	if is_instance_valid(_world):
+		if _world.sky_clouds and _world.sky_clouds.has_method("set_frozen"):
+			_world.sky_clouds.set_frozen(frozen)
+		if _world.sky3d:
+			if frozen:
+				_world.sky3d.pause()
+			elif not (_menu and _menu.visible):
+				_world.sky3d.resume()
+
+
 func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_painting: bool) -> void:
 	if _transitioning or _minigame_host.is_active():
 		return
@@ -1528,6 +1540,8 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 	_active_painting_id = game_id
 	_active_painting_is_casino = is_casino_painting
 	_player.set_controls_active(false)
+	_player.velocity = Vector3.ZERO
+	_set_minigame_world_frozen(true)
 	_prompt_panel.visible = false
 	_status_lbl.visible = false
 
@@ -1596,6 +1610,7 @@ func _on_minigame_exit_requested() -> void:
 
 	_portal_overlay.visible = false
 	_transitioning = false
+	_set_minigame_world_frozen(false)
 	_player.set_controls_active(true)
 	_status_lbl.visible = false
 	if _quest_hud_panel:
