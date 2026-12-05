@@ -1680,29 +1680,9 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	player.global_position = prev_gp
 	rig.update_pose(0.0, player._yaw, player._pitch, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true)
 
-	# Verify Ground Ferris-Hill КУЛЯ-МАЯК Kiosk raycast detection & physical [E] warp even BEFORE unlocking any checkpoint
+	# Ground Ferris-Hill BalloonReturnKiosk removed cleanly on user request
 	sc_node.reset_state()
-	var kiosk_n := sc_node.get_node_or_null("BalloonReturnKiosk") as Node3D
-	if not _check(kiosk_n != null, "BalloonReturnKiosk node missing near Ferris Wheel"): return
-	var kp := kiosk_n.global_position
-	var k_stand_z := kp.z + 2.1
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(kp.x, world.sample_height(kp.x, k_stand_z) + 0.08, k_stand_z)
-	player._yaw = 0.0
-	player._pitch = -0.12
-	player._camera.rotation = Vector3(player._pitch, player._yaw, 0.0)
-	player.reset_physics_interpolation()
-	player._camera.reset_physics_interpolation()
-	for _kf in range(4):
-		await get_tree().physics_frame
-	player._ray.force_raycast_update()
-	player._update_painting_target()
-	if not _check(player._targeted_prop_id == "balloon_kiosk", "Ground Beacon Kiosk near Ferris Wheel failed raycast targeting (got '%s')" % player._targeted_prop_id): return
-	player._input(func_make_key(KEY_E, true))
-	if not _check(player.global_position.y >= 95.0, "Pressing [E] on ground Куля-Маяк kiosk must warp player up to Beacon #0 (~108m) even without prior checkpoint (y=%.1f)" % player.global_position.y): return
-	for _klf in range(22):
-		await get_tree().physics_frame
-	if not _check(player.is_on_floor() and player.global_position.y >= 95.0, "Player failed to land stably on Beacon #0 after kiosk warp (on_floor=%s y=%.1f)" % [str(player.is_on_floor()), player.global_position.y]): return
+	if not _check(sc_node.get_node_or_null("BalloonReturnKiosk") == null, "BalloonReturnKiosk near Ferris Wheel must be removed"): return
 
 	sc_node.reset_state()
 	main._quests.apply_save_state({})
@@ -1760,7 +1740,7 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(int(sc_node.clouds[sb_idx].get("halo_mm_idx", -1)) == -1 and sc_node.get_halo_count() == (bal_cnt + cld_cnt) - super_idxs.size(), "Red-top super balloon must replace standard crown circle ring"): return
 	if not _check(sc_node._top_beacon_nodes.has(int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])) and sc_node._top_beacon_nodes.size() >= 6, "Top Beacon Decks + 3 Edge Firework Balloons must be visible on balloon crowns"): return
 
-	# Test attractions: Bell, Hoop Boost, Burner Lift, Beacon Checkpoint & Firework, Ground Kiosk Teleport, Combo + F5/F9!
+	# Test attractions: Bell, Hoop Boost, Burner Lift, Beacon Checkpoint & Firework, Combo + F5/F9!
 	var beacon_i: int = int(sc_node.beacons[sc_node.beacons.size() - 1]["balloon_idx"])
 	main._on_interact_prop_requested("balloon_bell_0")
 	sc_node._trigger_hoop_boost(0, sc_node.hoops[0])
@@ -1768,9 +1748,6 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	main._on_interact_prop_requested("balloon_firework_%d" % beacon_i)
 	main._on_interact_prop_requested("balloon_burner_%d" % beacon_i)
 	if not _check(sc_node.has_active_checkpoint() and sc_node._burner_lift_t.has(beacon_i), "Beacon checkpoint & burner lift failed to activate"): return
-	player.global_position = Vector3(-48.8, 15.0, 36.8)
-	main._on_interact_prop_requested("balloon_kiosk")
-	if not _check(player.global_position.y >= 280.0, "Balloon Return Kiosk failed to warp player up to Crown Beacon checkpoint (y=%.1f)" % player.global_position.y): return
 	var chips_pre_save: int = main._quests.chips
 	if not _check(chips_pre_save > chips_after_c0 + 200, "Bell/Hoop/Beacon attractions failed to award bonus chips"): return
 

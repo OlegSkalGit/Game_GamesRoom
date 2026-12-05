@@ -1417,11 +1417,10 @@ void fragment() {
 	for c_idx: int in _comet_indices:
 		_apply_comet_instance_transform(c_idx)
 
-	# 6. Neon Sky Accelerator Hoops, Sky Bells, 50 Random-Game Artifacts, Highest-Comet UFO, Ground Kiosk & Particle Pools
+	# 6. Neon Sky Accelerator Hoops, Sky Bells, 50 Random-Game Artifacts, Highest-Comet UFO & Particle Pools
 	_build_hoops_and_bells()
 	_build_balloon_artifacts()
 	_build_highest_comet_ufo()
-	_build_ground_return_kiosk(ferris_pos)
 	_build_particle_pools()
 	_static_tfs_built = true
 
@@ -1654,56 +1653,6 @@ func _build_hoops_and_bells() -> void:
 
 		add_child(b_root)
 		_bell_nodes.append({"root": b_root, "base_pos": b["pos"], "ring_t": 0.0})
-
-
-func _build_ground_return_kiosk(ferris_pos: Vector3) -> void:
-	var kx := ferris_pos.x + 7.2
-	var kz := ferris_pos.z + 4.8
-	var ky := float(_height_fn.call(kx, kz)) if _height_fn.is_valid() else ferris_pos.y
-	var k_root := Node3D.new()
-	k_root.name = "BalloonReturnKiosk"
-	k_root.position = Vector3(kx, ky, kz)
-	add_child(k_root)
-
-	var base_mat := StandardMaterial3D.new(); base_mat.albedo_color = Color(0.18, 0.24, 0.34); base_mat.roughness = 0.55; base_mat.metallic = 0.35
-	var orb_mat := StandardMaterial3D.new(); orb_mat.albedo_color = Color(0.24, 0.90, 0.98)
-	orb_mat.emission_enabled = true; orb_mat.emission = Color(0.24, 0.88, 1.0); orb_mat.emission_energy_multiplier = 2.6
-
-	var post := MeshInstance3D.new()
-	var pm := CylinderMesh.new(); pm.top_radius = 0.22; pm.bottom_radius = 0.34; pm.height = 1.35; pm.material = base_mat
-	post.mesh = pm; post.position = Vector3(0.0, 0.675, 0.0); k_root.add_child(post)
-
-	var orb := MeshInstance3D.new()
-	var om := SphereMesh.new(); om.radius = 0.38; om.height = 0.72; om.material = orb_mat
-	orb.mesh = om; orb.position = Vector3(0.0, 1.72, 0.0); k_root.add_child(orb)
-
-	var lbl := Label3D.new()
-	lbl.font = ConfigManager.get_ui_font()
-	lbl.text = ConfigManager.t("balloon_kiosk_sign")
-	lbl.position = Vector3(0.0, 2.38, 0.0)
-	lbl.pixel_size = 0.0046
-	lbl.font_size = 28
-	lbl.modulate = Color(0.98, 0.90, 0.55)
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_reg_lang_prop(lbl, "balloon_kiosk_sign", true)
-	k_root.add_child(lbl)
-
-	var post_col := StaticBody3D.new()
-	post_col.collision_layer = 1; post_col.collision_mask = 0
-	post_col.position = Vector3(0.0, 0.95, 0.0)
-	var pc_cs := CollisionShape3D.new(); var pc_cyl := CylinderShape3D.new(); pc_cyl.radius = 0.28; pc_cyl.height = 1.9; pc_cs.shape = pc_cyl
-	post_col.add_child(pc_cs)
-	k_root.add_child(post_col)
-
-	var kb := StaticBody3D.new()
-	kb.collision_layer = 2; kb.collision_mask = 0
-	kb.position = Vector3(0.0, 1.25, 0.0)
-	var k_cs := CollisionShape3D.new(); var k_box := BoxShape3D.new(); k_box.size = Vector3(1.5, 2.5, 1.5); k_cs.shape = k_box
-	kb.add_child(k_cs)
-	kb.set_meta("interact_id", "balloon_kiosk")
-	kb.set_meta("interact_title", ConfigManager.t("prop_balloon_kiosk"))
-	_reg_lang_prop(kb, "prop_balloon_kiosk")
-	k_root.add_child(kb)
 
 
 func _build_particle_pools() -> void:
@@ -2609,31 +2558,6 @@ func activate_sky_prop(prop_id: String, p_player: Node3D) -> Dictionary:
 			AudioSfx.play_powerup()
 			_emit_burst_at(_artifacts[a_idx]["pos"] as Vector3, true)
 			return {"kind": "artifact_game", "idx": a_idx, "first": first_art, "bonus": bonus, "game_id": _last_artifact_game_id, "raw_title": str(pick_spec["title"])}
-	elif prop_id == "balloon_kiosk":
-		if is_instance_valid(p_player):
-			var target_bi := -1
-			if has_active_checkpoint():
-				target_bi = _active_checkpoint_idx
-			elif not beacons.is_empty():
-				target_bi = int(beacons[0]["balloon_idx"])
-			elif not clouds.is_empty():
-				target_bi = 0
-			if target_bi >= 0 and target_bi < clouds.size():
-				var dest := (clouds[target_bi]["pos"] as Vector3) + Vector3(0.0, 0.32, 0.0)
-				p_player.global_position = dest
-				if "velocity" in p_player:
-					p_player.set("velocity", Vector3.ZERO)
-				if "_standing_cloud_idx" in p_player:
-					p_player.set("_standing_cloud_idx", -1)
-				if "_sky_airborne" in p_player:
-					p_player.set("_sky_airborne", true)
-				if p_player.has_method("reset_physics_interpolation"):
-					p_player.reset_physics_interpolation()
-				_emit_burst_at(dest, false)
-				AudioSfx.play_pipe_warp()
-				return {"kind": "kiosk_warp", "alt": int(round(dest.y))}
-		AudioSfx.play_switch()
-		return {"kind": "kiosk_locked"}
 	return {}
 
 
