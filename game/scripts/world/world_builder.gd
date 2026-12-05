@@ -608,17 +608,6 @@ func _build_sky3d() -> void:
 
 	if sky3d.environment:
 		ConfigManager.apply_to_environment(sky3d.environment)
-		if sky3d.environment.sky and sky3d.environment.sky.sky_material is ShaderMaterial:
-			var sm := sky3d.environment.sky.sky_material as ShaderMaterial
-			if sm.shader and sm.shader.code.contains("ground_color.rgb * scatter, clamp_to_unit((-world_pos.y - atm_level_params.z) * 100.0)"):
-				var common_src := FileAccess.get_file_as_string("res://addons/sky_3d/shaders/Common.gdshaderinc")
-				var patched_src := sm.shader.code.replace("#include \"Common.gdshaderinc\"", common_src).replace(
-					"col.rgb = mix(col.rgb, ground_color.rgb * scatter, clamp_to_unit((-world_pos.y - atm_level_params.z) * 100.0));",
-					"float lum_scatter = max(scatter.r, max(scatter.g, scatter.b));\n\tvec3 ground_lit = ground_color.rgb * (max(scatter, vec3(lum_scatter * 0.72)) + vec3(0.03, 0.045, 0.075) * angle_mult.y);\n\tvec3 below_horizon = mix(col.rgb * 0.94, ground_lit, 0.55);\n\tcol.rgb = mix(col.rgb, below_horizon, smoothstep(0.0, 0.14, max(-world_pos.y - atm_level_params.z, 0.0)));"
-				)
-				var runtime_sh := Shader.new()
-				runtime_sh.code = patched_src
-				sm.shader = runtime_sh
 
 	var comp := Compositor.new()
 	_god_rays_effect = GodRaysEffect.new()

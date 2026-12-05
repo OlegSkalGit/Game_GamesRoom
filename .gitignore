@@ -1,7 +1,6 @@
 godot/
 _setup_tmp/
 game/.godot/
-game/addons/
 game/assets/*
 !game/assets/textures/
 game/assets/textures/*
