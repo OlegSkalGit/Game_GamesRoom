@@ -1947,6 +1947,23 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(not sc_node._minigame_frozen, "Exiting minigame must unfreeze sky balloons cleanly"): return
 	player.set_controls_active(false)
 	if not _check(sc_node.get_highest_comet_index() >= 0 and sc_node.get_node_or_null("HighestCometUFO") != null, "Highest comet & Flying Saucer (UFO) missing"): return
+	# Riding test on the highest comet: settle onto it cleanly, then ride 180 frames (3.0s) verifying zero slip-off
+	player.velocity = Vector3.ZERO
+	player.global_position = sc_node.get_highest_comet_pos() + Vector3(0.0, 0.04, 0.0)
+	player._standing_cloud_idx = -1
+	player.reset_physics_interpolation()
+	sc_node._sync_all_saved_positions()
+	player.set_controls_active(true)
+	for _hlf in range(12):
+		await get_tree().physics_frame
+	var hi_p0: Vector3 = sc_node.get_highest_comet_pos()
+	var off_land := Vector2(player.global_position.x - hi_p0.x, player.global_position.z - hi_p0.z).length()
+	for _hrf in range(180):
+		await get_tree().physics_frame
+	var hi_p1: Vector3 = sc_node.get_highest_comet_pos()
+	var off_end := Vector2(player.global_position.x - hi_p1.x, player.global_position.z - hi_p1.z).length()
+	if not _check(hi_p1.distance_to(hi_p0) > 10.0 and player.is_on_floor() and off_end < 1.2 and absf(off_end - off_land) < 0.5, "Player must ride moving Highest Comet cleanly without sliding off (moved=%.2f on_floor=%s land_off=%.2f end_off=%.2f)" % [hi_p1.distance_to(hi_p0), str(player.is_on_floor()), off_land, off_end]): return
+	player.set_controls_active(false)
 
 	main._enter_asteroid_from_ufo()
 	for _af in range(4):

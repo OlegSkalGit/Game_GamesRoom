@@ -1805,18 +1805,7 @@ func _build_highest_comet_ufo() -> void:
 	_comet_ufo_root.position = cpos
 	add_child(_comet_ufo_root)
 
-	# Solid UFO landing platform ring flush atop highest comet + hovering Flying Saucer overhead
-	var deck := StaticBody3D.new()
-	deck.collision_layer = 1; deck.collision_mask = 0
-	var d_cs := CollisionShape3D.new(); var d_cyl := CylinderShape3D.new(); d_cyl.radius = 4.6; d_cyl.height = 0.55; d_cs.shape = d_cyl
-	d_cs.position = Vector3(0.0, -0.25, 0.0)
-	deck.add_child(d_cs)
-	deck.set_meta("sky_cloud_idx", _highest_comet_idx)
-	deck.set_meta("sky_is_comet", true)
-	if clouds[_highest_comet_idx].has("jump_vy"):
-		deck.set_meta("sky_jump_velocity", float(clouds[_highest_comet_idx]["jump_vy"]))
-	_comet_ufo_root.add_child(deck)
-
+	# Hovering Flying Saucer overhead (comet collision & carry velocity come solely from pooled collider)
 	var saucer := Node3D.new()
 	saucer.name = "SaucerMeshRoot"
 	saucer.position = Vector3(0.0, 2.35, 0.0)
@@ -2093,7 +2082,7 @@ func _sync_dynamic_balloons(delta: float) -> void:
 	_comet_sync_parity = 1 - _comet_sync_parity
 	for ci: int in _comet_indices:
 		var c: Dictionary = clouds[ci]
-		var near := absf(float(c["base_pos"].y) - ref_y) <= 82.0
+		var near := absf(float(c["base_pos"].y) - ref_y) <= 82.0 or (ci == _highest_comet_idx and absf(float(c["base_pos"].y) - ref_y) <= 130.0)
 		if near:
 			near_comets.append(ci)
 		if _bounce_t.has(ci):
@@ -2104,9 +2093,11 @@ func _sync_dynamic_balloons(delta: float) -> void:
 				_bounce_t[ci] = rem_c
 		if not near and (ci % 2 != _comet_sync_parity) and not _bounce_t.has(ci):
 			continue
+		var old_p: Vector3 = c["pos"]
+		var was_active_prev := near or _comet_col_by_ci.has(ci)
 		var orb := _eval_comet_orbit(c, _anim_t)
 		var new_p: Vector3 = orb["pos"]
-		var vel_c: Vector3 = orb["vel"]
+		var vel_c: Vector3 = ((new_p - old_p) / maxf(delta, 0.001)) if (was_active_prev and delta > 0.0001) else (orb["vel"] as Vector3)
 		c["pos"] = new_p
 		c["vel"] = vel_c
 		c["accel"] = orb["accel"]
@@ -2203,7 +2194,7 @@ func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: 
 			var sb_n := sl_new["body"] as StaticBody3D
 			var cs_n := sl_new["cs"] as CollisionShape3D
 			var cyl_n := sl_new["cyl"] as CylinderShape3D
-			cyl_n.radius = float(c["radius"]) * 0.96
+			cyl_n.radius = float(c["radius"]) * (1.02 if ci == _highest_comet_idx else 0.96)
 			sb_n.set_meta("sky_cloud_idx", ci)
 			sb_n.set_meta("sky_is_comet", true)
 			if c.has("jump_vy"):
@@ -2213,6 +2204,8 @@ func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: 
 		var sb_a := _comet_col_pool[slot_idx]["body"] as StaticBody3D
 		sb_a.position = c["pos"] as Vector3
 		sb_a.constant_linear_velocity = Vector3.ZERO if snap else (c.get("vel", Vector3.ZERO) as Vector3)
+		if freshly_bound or snap:
+			sb_a.reset_physics_interpolation()
 		if snap or freshly_bound:
 			sb_a.reset_physics_interpolation()
 

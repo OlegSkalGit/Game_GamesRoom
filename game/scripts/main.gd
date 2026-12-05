@@ -1769,13 +1769,14 @@ func _enter_asteroid_from_ufo() -> void:
 func _exit_asteroid_to_comet() -> void:
 	if _world == null or _world.sky_clouds == null or _player == null:
 		return
-	var dest: Vector3 = _world.sky_clouds.get_highest_comet_pos() + Vector3(0.0, 0.38, 0.0)
+	var dest: Vector3 = _world.sky_clouds.get_highest_comet_pos() + Vector3(0.0, 0.08, 0.0)
 	_player.global_position = dest
 	_player.velocity = Vector3.ZERO
 	_player._sky_airborne = true
 	_player._on_comet_airborne = true
 	_player._standing_cloud_idx = -1
 	_player.reset_physics_interpolation()
+	_world.sky_clouds._sync_all_saved_positions()
 	_world.set_world_focus(_player, true)
 	if _world.weather:
 		_world.weather.sync_visuals_now(false)
