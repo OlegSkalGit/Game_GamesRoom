@@ -229,11 +229,15 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
-		var alt_bonus := clampf((cam.global_position.y - 22.0) * 1.45, 0.0, 760.0)
-		var sky_far := minf(2150.0, maxf(660.0, 1380.0 * dist_scale) + alt_bonus)
+		var sky_far := compute_outdoor_far(cam.global_position.y, dist_scale)
 		var target_far := 92.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far)
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
+
+
+static func compute_outdoor_far(altitude_y: float, dist_scale: float) -> float:
+	var alt_bonus := clampf((altitude_y - 22.0) * 8.5, 0.0, 3600.0)
+	return minf(5600.0, maxf(1150.0, 1850.0 * dist_scale) + alt_bonus)
 
 
 func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
@@ -557,9 +561,10 @@ func _build_sky3d() -> void:
 		sky3d.sky.atm_sun_intensity = 24.0
 		sky3d.sky.atm_day_tint = Color(0.56, 0.82, 1.0)
 		sky3d.sky.atm_thickness = 0.62
+		sky3d.sky.ground_color = Color(0.84, 0.74, 0.58)
 		sky3d.sky.fog_sea_level = WATER_LEVEL
-		sky3d.sky.fog_start = 220.0
-		sky3d.sky.fog_end = 1400.0
+		sky3d.sky.fog_start = 260.0
+		sky3d.sky.fog_end = 4200.0
 		sky3d.sky.fog_density = 0.00004
 		sky3d.sky.fog_visible = false
 		sky3d.sky.cumulus_coverage = 0.40
@@ -801,12 +806,12 @@ func _build_terrain3d(player: Node3D) -> void:
 
 
 func _build_desert_horizon() -> void:
-	# Vast rolling desert dunes & distant sandstone mesas ringing the valley outside Terrain3D.
+	# Vast rolling desert dunes & distant sandstone mesas stretching beyond far clip to the horizon.
 	const ANG_SEGS := 128
-	const RAD_RINGS := 24
+	const RAD_RINGS := 34
 	const INNER_HALF := 250.5
 	const EDGE_HALF := 255.2
-	const OUTER_R := 1620.0
+	const OUTER_R := 9600.0
 	var ctr := Vector2(-0.5, -0.5)
 
 	var n_basin := FastNoiseLite.new()
@@ -826,7 +831,7 @@ func _build_desert_horizon() -> void:
 
 	for ri in range(RAD_RINGS):
 		var u := float(ri - 1) / float(RAD_RINGS - 2) if ri >= 2 else 0.0
-		var r_frac := pow(u, 1.58)
+		var r_frac := pow(u, 2.15)
 		for ai in range(ANG_SEGS):
 			var ang := float(ai) / float(ANG_SEGS) * TAU
 			var dir := Vector2(cos(ang), sin(ang))
@@ -855,15 +860,17 @@ func _build_desert_horizon() -> void:
 				var ph2 := wp.x * -0.0055 + wp.y * 0.0135 - warp * 1.25
 				var ridge2 := pow(maxf(0.0, 1.0 - absf(sin(ph2))), 1.75) * 10.5
 				var erg := n_basin.get_noise_2d(wp.x * 0.42 + 120.0, wp.y * 0.42 - 80.0) * 14.0
-				var mesa_band := smoothstep(500.0, 720.0, r) * (1.0 - smoothstep(1260.0, 1500.0, r))
+				var mesa_band := smoothstep(520.0, 820.0, r) * (1.0 - smoothstep(2600.0, 4400.0, r))
 				var mesa_t := smoothstep(0.16, 0.33, n_mesa.get_noise_2d(wp.x, wp.y)) * mesa_band
-				var h_desert := 12.0 + erg + (ridge1 + ridge2) * dune_mask + mesa_t * 48.0
+				var far_flat := smoothstep(2800.0, 7200.0, r)
+				var h_desert := 12.0 + erg * lerpf(1.0, 0.35, far_flat) + (ridge1 + ridge2) * dune_mask * lerpf(1.0, 0.40, far_flat) + mesa_t * 48.0
 				h = lerpf(h_desert, edge_h, foot_w)
 
 				var crest_t := clampf((ridge1 + ridge2) / 28.0, 0.0, 1.0)
 				var col_sand := Color(0.84, 0.67, 0.46).lerp(Color(1.00, 0.87, 0.62), crest_t)
 				col = Color(0.55, 0.52, 0.44).lerp(col_sand, dune_mask)
 				col = col.lerp(Color(0.77, 0.53, 0.38), mesa_t * 0.85)
+				col = col.lerp(Color(0.88, 0.77, 0.60), far_flat * 0.65)
 
 			st.set_uv(Vector2(wp.x * 0.035, wp.y * 0.035))
 			st.set_color(col)
@@ -895,7 +902,9 @@ func _build_desert_horizon() -> void:
 	mat.normal_scale = 1.15
 	mat.roughness_texture = load("res://assets/textures/pbr/coast_sand_01/rough.jpg") as Texture2D
 	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	mat.roughness = 0.94
+	mat.roughness = 0.96
+	mat.metallic = 0.0
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mat.vertex_color_use_as_albedo = true
 	var mesh := st.commit()
 	if mesh and mesh.get_surface_count() > 0:

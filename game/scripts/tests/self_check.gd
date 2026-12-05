@@ -1601,11 +1601,14 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	sc_node.set_darkness(true, 1.0)
 	if not _check(float(sc_node._envelope_mat.get_shader_parameter("dark_glow")) > 0.95, "Balloons must self-illuminate in dark time"): return
 	sc_node.set_darkness(false, 0.0)
-	player.global_position = Vector3(0.0, 260.0, 0.0)
+	player.global_position = Vector3(0.0, 320.0, 0.0)
 	world.set_world_focus(player, true)
 	world.weather.sync_visuals_now(true)
 	var sky_env: Environment = world.sky3d.environment
-	if not _check(sky_env.fog_enabled and sky_env.fog_mode == Environment.FOG_MODE_DEPTH and sky_env.fog_depth_end > sky_env.fog_depth_begin and player.get_camera().far >= 450.0, "High-altitude outdoor depth fog & far clip invalid (mode=%d begin=%.1f end=%.1f far=%.1f)" % [sky_env.fog_mode, sky_env.fog_depth_begin, sky_env.fog_depth_end, player.get_camera().far]): return
+	var desert_aabb: AABB = world._desert_horizon.get_aabb()
+	var high_far := player.get_camera().far
+	if not _check(desert_aabb.size.x >= 18000.0 and high_far >= 3000.0 and high_far < desert_aabb.size.x * 0.45 and sky_env.fog_depth_end < high_far, "Endless DesertHorizon must span well beyond high-altitude camera far plane (size=%.0f far=%.0f fog_end=%.0f)" % [desert_aabb.size.x, high_far, sky_env.fog_depth_end]): return
+	if not _check(sky_env.fog_enabled and sky_env.fog_mode == Environment.FOG_MODE_DEPTH and sky_env.fog_depth_end > sky_env.fog_depth_begin and world.sky3d.sky.ground_color.r > 0.65, "High-altitude outdoor depth fog & warm horizon ground invalid (mode=%d begin=%.1f end=%.1f far=%.1f)" % [sky_env.fog_mode, sky_env.fog_depth_begin, sky_env.fog_depth_end, high_far]): return
 
 	# Verify animated body rig (feet walk cycle, E/click hand reach-out, landing ring, air glide)
 	var rig = player.get_body_rig()
