@@ -80,6 +80,7 @@ func _ready() -> void:
 	_camera.name = "PlayerCamera"
 	_camera.position = Vector3(0, EYE_HEIGHT, 0)
 	_camera.fov = 74.0
+	_camera.near = 0.12
 	_camera.far = 650.0
 	_camera.current = true
 	add_child(_camera)

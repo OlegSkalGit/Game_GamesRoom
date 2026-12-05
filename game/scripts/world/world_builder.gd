@@ -268,8 +268,8 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 
 
 static func compute_outdoor_far(altitude_y: float, dist_scale: float) -> float:
-	var alt_bonus := clampf((altitude_y - 22.0) * 18.0, 0.0, 7800.0)
-	return minf(11500.0, maxf(1400.0, 2200.0 * dist_scale) + alt_bonus)
+	var alt_bonus := clampf((altitude_y - 22.0) * 44.0, 0.0, 36000.0)
+	return minf(44000.0, maxf(6500.0, 9500.0 * dist_scale) + alt_bonus)
 
 
 func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
@@ -966,9 +966,9 @@ func _build_desert_horizon() -> void:
 
 func _build_ocean_horizon(ctr: Vector2) -> void:
 	const ANG_SEGS := 128
-	const RAD_RINGS := 28
+	const RAD_RINGS := 32
 	const OCEAN_INNER_R := 1720.0
-	const OCEAN_OUTER_R := 18000.0
+	const OCEAN_OUTER_R := 48000.0
 	const OCEAN_Y := 0.25
 
 	var st := SurfaceTool.new()
@@ -976,7 +976,7 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 
 	for ri in range(RAD_RINGS):
 		var u := float(ri) / float(RAD_RINGS - 1)
-		var r := lerpf(OCEAN_INNER_R, OCEAN_OUTER_R, pow(u, 2.25))
+		var r := lerpf(OCEAN_INNER_R, OCEAN_OUTER_R, pow(u, 2.55))
 		for ai in range(ANG_SEGS):
 			var ang := float(ai) / float(ANG_SEGS) * TAU
 			var dir := Vector2(cos(ang), sin(ang))
@@ -1008,6 +1008,7 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 	var shader := Shader.new()
 	shader.code = """shader_type spatial;
 uniform float day_k = 1.0;
+uniform vec3 horizon_tint = vec3(0.40, 0.72, 0.98);
 varying vec3 world_pos;
 
 void vertex() {
@@ -1016,7 +1017,7 @@ void vertex() {
 
 void fragment() {
 	float dist = length(world_pos.xz);
-	float near_detail = 1.0 - smoothstep(1900.0, 6200.0, dist);
+	float near_detail = 1.0 - smoothstep(1900.0, 7500.0, dist);
 	vec2 p = world_pos.xz;
 	float w1 = sin(p.x * 0.055 + p.y * 0.032 + TIME * 1.15);
 	float w2 = cos(p.x * -0.042 + p.y * 0.068 - TIME * 0.92);
@@ -1035,13 +1036,12 @@ void fragment() {
 	base_col = mix(base_col, col_deep, smoothstep(0.45, 1.0, offshore));
 	base_col += vec3(0.18, 0.28, 0.34) * (wave_crest + shore_foam * 0.65);
 
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.4);
-	vec3 sky_sheen = vec3(0.40, 0.72, 0.98);
-	vec3 final_col = mix(base_col, sky_sheen, fresnel * 0.72);
-	float light_k = mix(0.14, 1.0, clamp(day_k, 0.0, 1.0));
-	ALBEDO = final_col * light_k;
-	ROUGHNESS = mix(0.24, 0.08, offshore);
-	SPECULAR = 0.62 * light_k;
+	float light_k = mix(0.24, 1.0, clamp(day_k, 0.0, 1.0));
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 final_col = mix(base_col * light_k, horizon_tint, fresnel * 0.76);
+	ALBEDO = final_col;
+	ROUGHNESS = mix(0.26, 0.14, offshore);
+	SPECULAR = 0.58 * light_k;
 }
 """
 	_ocean_mat = ShaderMaterial.new()

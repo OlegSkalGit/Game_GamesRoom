@@ -521,27 +521,29 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 		var use_recent := (spine_idxs.size() >= 1)
 		var anchor_i := prev_anchor
 		if use_recent:
-			var win := mini(spine_idxs.size(), 14 if rng.randf() < 0.24 else 5)
+			var win := mini(spine_idxs.size(), 12 if rng.randf() < 0.25 else 5)
 			anchor_i = spine_idxs[spine_idxs.size() - rng.randi_range(1, win)]
 		var ap: Vector3 = clouds[anchor_i]["base_pos"]
 
 		var chosen := Vector3.ZERO
 		var found := false
-		for _try: int in range(12):
-			orbit_ang += rng.randf_range(0.55, 1.55)
-			var step_xz := rng.randf_range(8.5, 14.5)
-			var dy := rng.randf_range(0.85, 3.6) if ci > 0 else rng.randf_range(2.6, 4.4)
-			var tx := ap.x + cos(orbit_ang) * step_xz
-			var tz := ap.z + sin(orbit_ang) * step_xz
-			if absf(tx) > 175.0:
-				tx = ap.x - signf(ap.x) * step_xz * 0.75 + rng.randf_range(-3.0, 3.0)
-			if absf(tz) > 175.0:
-				tz = ap.z - signf(ap.z) * step_xz * 0.75 + rng.randf_range(-3.0, 3.0)
-			var cand := Vector3(clampf(tx, -182.0, 182.0), ap.y + dy, clampf(tz, -182.0, 182.0))
+		for _try: int in range(14):
+			orbit_ang += rng.randf_range(0.42, 1.15)
+			var step_xz := rng.randf_range(13.5, 20.5)
+			var dy := rng.randf_range(1.3, 3.9) if ci > 0 else rng.randf_range(2.8, 4.6)
+			if ap.y >= 1950.0:
+				dy = rng.randf_range(-1.8, 1.2)
+			var dx := cos(orbit_ang)
+			var dz := sin(orbit_ang)
+			if absf(ap.x + dx * step_xz) > 400.0:
+				dx = -dx
+			if absf(ap.z + dz * step_xz) > 400.0:
+				dz = -dz
+			var cand := Vector3(clampf(ap.x + dx * step_xz, -420.0, 420.0), minf(ap.y + dy, 2150.0), clampf(ap.z + dz * step_xz, -420.0, 420.0))
 			var too_close := false
-			var check_start := maxi(0, spine_idxs.size() - 32)
+			var check_start := maxi(0, spine_idxs.size() - 96)
 			for j: int in range(check_start, spine_idxs.size()):
-				if (clouds[spine_idxs[j]]["base_pos"] as Vector3).distance_to(cand) < 5.8:
+				if (clouds[spine_idxs[j]]["base_pos"] as Vector3).distance_to(cand) < 12.2:
 					too_close = true
 					break
 			if not too_close:
@@ -551,8 +553,8 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 
 		if not found:
 			var fp: Vector3 = clouds[prev_anchor]["base_pos"]
-			var back_dir := Vector2(-fp.x, -fp.z).normalized() if Vector2(fp.x, fp.z).length() > 80.0 else Vector2(cos(float(ci) * 0.9), sin(float(ci) * 0.9))
-			chosen = Vector3(clampf(fp.x + back_dir.x * 10.5, -182.0, 182.0), fp.y + 1.45, clampf(fp.z + back_dir.y * 10.5, -182.0, 182.0))
+			var back_dir := Vector2(-fp.x, -fp.z).normalized() if Vector2(fp.x, fp.z).length() > 160.0 else Vector2(cos(float(ci) * 0.9), sin(float(ci) * 0.9))
+			chosen = Vector3(clampf(fp.x + back_dir.x * 16.5, -420.0, 420.0), minf(fp.y + 2.4, 2150.0), clampf(fp.z + back_dir.y * 16.5, -420.0, 420.0))
 			anchor_i = prev_anchor
 
 		var ang_o := rng.randf() * TAU
@@ -872,7 +874,7 @@ func _compute_reachable_set() -> Dictionary:
 		var p0: Vector3 = clouds[cur]["base_pos"]
 		var r0 := float(clouds[cur]["radius"])
 		var yb0 := int(floor(p0.y / 8.0))
-		for by: int in range(yb0 - 3, yb0 + 2):
+		for by: int in range(yb0 - 3, yb0 + 3):
 			if not y_buckets.has(by):
 				continue
 			for j: int in (y_buckets[by] as Array[int]):
@@ -885,7 +887,9 @@ func _compute_reachable_set() -> Dictionary:
 				var reach_xz := 16.5 + (r0 + r1 - 6.0) * 0.65
 				if clouds[cur]["kind"] == "balloon" and clouds[j]["kind"] == "balloon":
 					reach_xz = 21.8
-				if dy <= 5.5 and dy >= -18.0 and d_xz <= reach_xz:
+				elif clouds[cur]["kind"] == "comet" or clouds[j]["kind"] == "comet":
+					reach_xz = 22.8 + (r0 + r1 - 6.0) * 0.65
+				if dy <= 6.2 and dy >= -18.0 and d_xz <= reach_xz:
 					seen[j] = true
 					queue.append(j)
 	return seen

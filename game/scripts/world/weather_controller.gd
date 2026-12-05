@@ -492,7 +492,7 @@ func _apply_visual_state(rate: float) -> void:
 		else:
 			env.fog_mode = Environment.FOG_MODE_DEPTH
 			env.fog_sky_affect = 0.0
-			env.fog_aerial_perspective = 0.94
+			env.fog_aerial_perspective = 0.98
 			env.fog_depth_curve = 1.15
 			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 			var py := player_node.global_position.y if player_node else 6.0
@@ -513,8 +513,13 @@ func _apply_visual_state(rate: float) -> void:
 		if is_instance_valid(ocean_mat):
 			var sun_y_now := get_sun_y()
 			var day_w_now := clampf((sun_y_now + 0.02) / 0.26, 0.0, 1.0)
+			var twi_w_now := clampf(1.0 - absf(sun_y_now - 0.05) / 0.14, 0.0, 1.0)
 			var ov_now := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
-			ocean_mat.set_shader_parameter("day_k", lerpf(0.16, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
+			ocean_mat.set_shader_parameter("day_k", lerpf(0.22, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
+			var h_col := Color(0.06, 0.11, 0.22).lerp(Color(0.42, 0.74, 0.98), day_w_now)
+			h_col = h_col.lerp(Color(0.74, 0.46, 0.34), twi_w_now * 0.62)
+			h_col = h_col.lerp(Color(0.32, 0.38, 0.46), ov_now * 0.55)
+			ocean_mat.set_shader_parameter("horizon_tint", Vector3(h_col.r, h_col.g, h_col.b))
 		if player_node != null and wb.has_method("set_underground_cull"):
 			var want_cull := _ext_culled
 			if player_node.global_position.y < -8.8:
