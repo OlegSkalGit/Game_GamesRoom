@@ -492,6 +492,14 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	var car = main._race_car
 	var f1_body: Node3D = car._car_mesh.get_node_or_null("BodyPivot") as Node3D
 	if not _check(f1_body != null and f1_body.get_child_count() >= 20, "F1 car mesh missing detailed parts"): return
+	if not _check(car._steer_wheel != null and car._fp_wheel_piv != null, "F1 cockpit steering wheel & hands missing on RaceCar"): return
+	car._steer_input = 0.75
+	car._hood_cam = true
+	car._update_camera_and_hud(false, false, 0.02, 0.5)
+	if not _check(car._fp_wheel_piv.visible and car._fp_wheel_piv.rotation.z > 0.3, "Hood/Cockpit camera failed to show rotating F1 wheel + hands"): return
+	car._hood_cam = false
+	car._steer_input = 0.0
+	car._update_camera_and_hud(false, false, 0.02, 0.0)
 	if not _check(car._phase == 0 and main._race_banner_lbl.text == "3", "Expected 3-2-1 countdown start"): return
 	for rv in rt.rivals:
 		if not _check(float(rv["cur_spd"]) == 0.0 and float(rv["progress_dist"]) < 0.0, "AI rivals must wait on grid at countdown"): return
@@ -1617,6 +1625,46 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(rig._left_hand.rotation.y < -0.25 and rig._right_hand.rotation.y > 0.25, "Clenched fists must angle slightly inward (L=%.2f R=%.2f)" % [rig._left_hand.rotation.y, rig._right_hand.rotation.y]): return
 	player._input(func_make_key(KEY_E, true))
 	if not _check(rig.get_right_hand_reach() > 0.8, "Pressing E failed to trigger hand reach-out animation"): return
+
+	# Verify articulated hand gestures across Idle, Walk, Sprint, Standing Jump vs Running Jump, Swim, Point, Interact Reach, Lantern Tap & Splat Throw
+	rig.update_pose(0.45, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	rig.update_pose(0.0, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	var rh_idle: Vector3 = rig._right_hand.position
+	var idle_idx_open: float = rig.get_finger_open(true, 0)
+	rig.update_pose(0.15, 0.0, 0.0, Vector3(0.0, 0.0, -9.2), true, 9.2, true, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	var rh_sprint: Vector3 = rig._right_hand.position
+	var sprint_idx_open: float = rig.get_finger_open(true, 0)
+	if not _check(rh_sprint.y > rh_idle.y + 0.015 and sprint_idx_open < idle_idx_open, "Sprint pose must raise hands & clench fists tighter (y: %.3f vs %.3f, finger: %.2f vs %.2f)" % [rh_sprint.y, rh_idle.y, sprint_idx_open, idle_idx_open]): return
+	rig.update_pose(0.25, 0.0, 0.0, Vector3(0.0, 5.2, 0.0), false, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	var j_idle_lh_z: float = rig._left_hand.position.z
+	var j_idle_rh_z: float = rig._right_hand.position.z
+	rig.update_pose(0.25, 0.0, 0.0, Vector3(0.0, 6.0, -9.0), false, 9.0, true, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	var j_run_lh_z: float = rig._left_hand.position.z
+	var j_run_rh_z: float = rig._right_hand.position.z
+	if not _check(absf(j_idle_lh_z - j_idle_rh_z) < 0.03 and (j_run_rh_z - j_run_lh_z) > 0.14, "Standing jump & running jump hand poses must differ (idle dz=%.3f run dz=%.3f)" % [absf(j_idle_lh_z - j_idle_rh_z), j_run_rh_z - j_run_lh_z]): return
+	rig.update_pose(0.25, 0.0, 0.0, Vector3.ZERO, false, 3.0, false, false, player.EYE_HEIGHT, null, [], true, true, false, false)
+	if not _check(rig.get_finger_open(true, 1) > 0.35, "Swimming breaststroke pose must open palms"): return
+	rig.update_pose(0.25, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, true, false)
+	if not _check(rig.get_finger_open(true, 0) > 0.55 and rig.get_finger_open(true, 2) < 0.45, "Targeting interactable must extend index finger to point"): return
+	rig.trigger_lantern_tap()
+	player._input(func_make_key(KEY_E, true))
+	for _gt_i in range(6):
+		rig.update_pose(0.03, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	if not _check(rig._right_hand.position.z < -0.55 and rig.get_finger_open(true, 0) > 0.70, "Interact reach gesture failed to extend right hand & index finger"): return
+	rig.update_pose(0.40, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, false)
+	var prev_gp := player.global_position
+	player.global_position = Vector3(0.0, -10.2, 0.0)
+	player._targeted_painting_id = ""
+	player._targeted_prop_id = ""
+	player._input(func_make_key(KEY_E, true))
+	if not _check(rig.get_throw_progress() > 0.85, "Pressing interact in Labyrinth must trigger throw_splat hand gesture"): return
+	for _th_i in range(10):
+		rig.update_pose(0.02, 0.0, 0.0, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true, false, false, true)
+	if not _check(rig._right_hand.position.z < -0.58 and rig.get_finger_open(true, 3) > 0.70, "Labyrinth throw_splat gesture failed to whip open fingers forward"): return
+	if world.labyrinth.is_built():
+		world.labyrinth.clear_wall_marks()
+	player.global_position = prev_gp
+	rig.update_pose(0.0, player._yaw, player._pitch, Vector3.ZERO, true, 0.0, false, false, player.EYE_HEIGHT, null, [], true)
 
 	# Verify Ground Ferris-Hill КУЛЯ-МАЯК Kiosk raycast detection & physical [E] warp even BEFORE unlocking any checkpoint
 	sc_node.reset_state()

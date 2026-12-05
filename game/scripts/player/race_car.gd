@@ -15,6 +15,8 @@ signal race_completed(rank: int, race_time: float)
 var _track
 var _car_mesh: Node3D
 var _body_pivot: Node3D
+var _steer_wheel: Node3D
+var _fp_wheel_piv: Node3D
 var _wheel_pivots: Array = []
 var _wheels: Array = []
 var _cam: Camera3D
@@ -54,6 +56,7 @@ func _ready() -> void:
 	_car_mesh = RaceTrackScript.build_sports_car_mesh(Color(0.14, 0.48, 0.96), true)
 	add_child(_car_mesh)
 	_body_pivot = _car_mesh.get_meta("body_pivot", null)
+	_steer_wheel = _car_mesh.get_meta("steer_wheel", null)
 	_wheel_pivots = _car_mesh.get_meta("wheel_pivots", [])
 	_wheels = _car_mesh.get_meta("wheels", [])
 
@@ -62,6 +65,13 @@ func _ready() -> void:
 	_cam.fov = 76.0
 	_cam.far = 850.0
 	add_child(_cam)
+
+	_fp_wheel_piv = RaceTrackScript.build_f1_wheel_and_hands(Color(0.14, 0.48, 0.96))
+	_fp_wheel_piv.name = "CockpitSteerWheelHands"
+	_fp_wheel_piv.position = Vector3(0.0, -0.27, -0.42)
+	_fp_wheel_piv.rotation_degrees = Vector3(16.0, 0.0, 0.0)
+	_fp_wheel_piv.visible = false
+	_cam.add_child(_fp_wheel_piv)
 	visible = false
 
 
@@ -129,6 +139,8 @@ func stop_race() -> void:
 	_active = false
 	visible = false
 	_cam.current = false
+	if is_instance_valid(_fp_wheel_piv):
+		_fp_wheel_piv.visible = false
 	AudioSfx.set_race_audio_state(false)
 	race_banner_updated.emit("", Color.WHITE, false)
 	if _track:
@@ -226,6 +238,8 @@ func _physics_process(delta: float) -> void:
 		# Subtle wheel preview & engine vibration during countdown
 		for i: int in range(mini(2, _wheel_pivots.size())):
 			(_wheel_pivots[i] as Node3D).rotation.y = _steer_input * 0.42
+		if is_instance_valid(_steer_wheel):
+			_steer_wheel.rotation.z = _steer_input * 0.68
 		if _body_pivot and raw_accel > 0.0:
 			_body_pivot.rotation.x = sin(Time.get_ticks_msec() * 0.05) * 0.006
 		_update_camera_and_hud(false, false, delta, maxf(raw_accel, 0.0))
@@ -415,6 +429,8 @@ func _physics_process(delta: float) -> void:
 		w.rotate_x(-_speed * delta * 1.9)
 	for i: int in range(mini(2, _wheel_pivots.size())):
 		(_wheel_pivots[i] as Node3D).rotation.y = _steer_input * 0.42
+	if is_instance_valid(_steer_wheel):
+		_steer_wheel.rotation.z = _steer_input * 0.68
 	if _body_pivot:
 		var spd_ratio := clampf(absf(_speed) / 38.0, 0.0, 1.0)
 		var target_roll := -_steer_input * 0.075 * spd_ratio
@@ -445,6 +461,12 @@ func _update_camera_and_hud(boosting: bool, allow_speed_fov: bool, delta: float,
 		look_right = look_right.normalized()
 	look_fwd = (Basis(look_right, _cam_pitch_offset) * look_fwd).normalized()
 
+	if is_instance_valid(_fp_wheel_piv):
+		_fp_wheel_piv.visible = _hood_cam
+		if _hood_cam:
+			var road_vib := sin(Time.get_ticks_msec() * 0.045) * clampf(absf(_speed) / 55.0, 0.0, 1.0) * 0.004
+			_fp_wheel_piv.position = Vector3(0.0, -0.27 + road_vib, -0.42 + (0.025 if boosting else 0.0))
+			_fp_wheel_piv.rotation = Vector3(deg_to_rad(16.0 - (4.0 if boosting else 0.0)), 0.0, _steer_input * 0.68)
 	if _hood_cam:
 		var hood_up := look_right.cross(look_fwd).normalized()
 		_cam.global_transform = Transform3D(Basis(look_right, hood_up, -look_fwd), global_position + cam_up * 1.48 + cam_fwd * 0.55)

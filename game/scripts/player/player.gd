@@ -256,6 +256,8 @@ func _input(event: InputEvent) -> void:
 				_lantern_on = not _lantern_on
 				_lantern.visible = _lantern_on
 				AudioSfx.play_switch()
+				if _body_rig:
+					_body_rig.trigger_lantern_tap()
 
 	# Left Mouse Button interacts with targeted painting/prop or marks labyrinth wall
 	elif event is InputEventMouseButton:
@@ -268,8 +270,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _trigger_primary_action() -> void:
+	var throwing_mark := (_targeted_painting_id == "" and _targeted_prop_id == "" and global_position.y < -6.0 and global_position.y >= -36.0)
 	if _body_rig:
-		_body_rig.trigger_interact_reach()
+		if throwing_mark:
+			_body_rig.trigger_throw_gesture()
+		else:
+			_body_rig.trigger_interact_reach()
 	hand_reach_triggered.emit()
 	if _targeted_painting_id != "":
 		get_viewport().set_input_as_handled()
@@ -277,7 +283,7 @@ func _trigger_primary_action() -> void:
 	elif _targeted_prop_id != "":
 		get_viewport().set_input_as_handled()
 		interact_prop_requested.emit(_targeted_prop_id)
-	elif global_position.y < -6.0:
+	elif throwing_mark:
 		get_viewport().set_input_as_handled()
 		mark_wall_requested.emit()
 
@@ -504,7 +510,9 @@ func _physics_process(delta: float) -> void:
 	if _body_rig:
 		var w3d := get_world_3d()
 		var sp := w3d.direct_space_state if w3d else null
-		_body_rig.update_pose(delta, _yaw, _pitch, velocity, on_floor, horiz_speed, is_sprinting, _is_gliding, EYE_HEIGHT, sp, [get_rid()], controls_enabled)
+		var is_targeting := (_targeted_painting_id != "") or (_targeted_prop_id != "")
+		var is_dread := deep_underground and global_position.y >= -36.0
+		_body_rig.update_pose(delta, _yaw, _pitch, velocity, on_floor, horiz_speed, is_sprinting, _is_gliding, EYE_HEIGHT, sp, [get_rid()], controls_enabled, in_deep_water, is_targeting, is_dread)
 
 	_update_painting_target()
 	_prev_phys_pos = global_position

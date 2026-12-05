@@ -1221,6 +1221,12 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	_add_f1_part(body_pivot, tcam_stem, carbon, Vector3(0.0, 1.09, 0.56))
 	var tcam_bar := BoxMesh.new(); tcam_bar.size = Vector3(0.36, 0.045, 0.10)
 	_add_f1_part(body_pivot, tcam_bar, carbon, Vector3(0.0, 1.16, 0.56))
+	var steer_wheel := build_f1_wheel_and_hands(body_col)
+	steer_wheel.name = "SteerWheelPivot"
+	steer_wheel.position = Vector3(0.0, 0.78, -0.22)
+	steer_wheel.rotation_degrees = Vector3(18.0, 0.0, 0.0)
+	steer_wheel.scale = Vector3.ONE * 0.74
+	body_pivot.add_child(steer_wheel)
 
 	# 6. Dual-Plane DRS Rear Wing, Slotted Endplates, Titanium Exhausts & Glowing FIA Rain Light
 	var rw_pylon := BoxMesh.new(); rw_pylon.size = Vector3(0.06, 0.58, 0.34)
@@ -1301,7 +1307,34 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	root.set_meta("body_pivot", body_pivot)
 	root.set_meta("wheel_pivots", wheel_pivots)
 	root.set_meta("wheels", wheel_spins)
+	root.set_meta("steer_wheel", steer_wheel)
 	return root
+
+
+static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96)) -> Node3D:
+	var rig_script := preload("res://scripts/player/player_body_rig.gd")
+	var piv := Node3D.new()
+	var carb := StandardMaterial3D.new()
+	carb.albedo_color = Color(0.10, 0.11, 0.13); carb.roughness = 0.42; carb.metallic = 0.45
+	var rim_m := BoxMesh.new(); rim_m.size = Vector3(0.28, 0.15, 0.032)
+	_add_f1_part(piv, rim_m, carb, Vector3.ZERO)
+	var disp_mat := StandardMaterial3D.new()
+	disp_mat.albedo_color = Color(0.16, 0.88, 0.54)
+	disp_mat.emission_enabled = true; disp_mat.emission = Color(0.18, 0.94, 0.56); disp_mat.emission_energy_multiplier = 2.1
+	var disp_m := BoxMesh.new(); disp_m.size = Vector3(0.11, 0.055, 0.036)
+	_add_f1_part(piv, disp_m, disp_mat, Vector3(0.0, 0.015, 0.002))
+	var glove_mat := StandardMaterial3D.new()
+	glove_mat.albedo_color = accent_col.darkened(0.25); glove_mat.roughness = 0.52
+	var cuff_mat := StandardMaterial3D.new()
+	cuff_mat.albedo_color = Color(0.12, 0.14, 0.18); cuff_mat.roughness = 0.65
+	for side: float in [-1.0, 1.0]:
+		var hd: Dictionary = rig_script.create_hand_node(side > 0.0, glove_mat, cuff_mat)
+		var hn := hd["root"] as Node3D
+		hn.position = Vector3(side * 0.145, 0.0, 0.045)
+		hn.rotation = Vector3(-0.35, -side * 0.32, side * 1.38)
+		hn.scale = Vector3.ONE * 0.92
+		piv.add_child(hn)
+	return piv
 
 
 func _spawn_ai_rivals() -> void:
