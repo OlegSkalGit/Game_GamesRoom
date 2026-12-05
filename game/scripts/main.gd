@@ -45,6 +45,7 @@ var _is_driving: bool = false
 var _transitioning: bool = false
 var _saved_cam_tf: Transform3D
 var _active_painting_id: String = ""
+var _active_painting_is_casino: bool = true
 var _games_map_panel: PanelContainer
 var _games_map_lbl: Label
 var _games_map_title: Label
@@ -201,6 +202,17 @@ func _ready() -> void:
 			_show_toast(ConfigManager.t("toast_lava_hazard"))
 		)
 		_world.lava_realm.exit_to_dungeon_requested.connect(_exit_lava_to_dungeon)
+	if _world and _world.asteroid_realm:
+		_world.asteroid_realm.abyss_fall_respawned.connect(func():
+			_flash_horror_overlay(Color(0.28, 0.65, 1.0, 0.55))
+			_show_toast(ConfigManager.t("toast_asteroid_abyss"))
+		)
+		_world.asteroid_realm.summit_reached.connect(func(bonus: int):
+			if _quests:
+				_quests.add_chips(bonus)
+			_flash_horror_overlay(Color(1.0, 0.86, 0.26, 0.65))
+			_show_toast(ConfigManager.t("toast_asteroid_summit") % bonus)
+		)
 	if _world and _world.sky_clouds:
 		_world.sky_clouds.cloud_bonus_awarded.connect(func(_cloud_idx: int, bonus: int, vis_cnt: int, tot_cnt: int):
 			if _quests:
@@ -778,13 +790,17 @@ func _process(delta: float) -> void:
 		AudioSfx.set_ambient_state(_world.weather.get_rain_amount(), _world.weather.get_wind_strength(), indoors, water_prox, roulette_prox)
 		if not _is_driving:
 			if _sky_hud_panel and _sky_hud_lbl:
-				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (_player.is_sky_airborne() or _player.global_position.y >= 34.0)
+				var on_ast := _player.is_on_asteroid()
+				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (on_ast or _player.is_sky_airborne() or _player.global_position.y >= 34.0)
 				_sky_hud_panel.visible = show_sky
-				if show_sky and _world.sky_clouds:
+				if show_sky and on_ast and _world.asteroid_realm:
+					var ast_m := int(round(_player.global_position.y - _world.asteroid_realm.ASTEROID_ORIGIN.y))
+					_sky_hud_lbl.text = ConfigManager.t("hud_asteroid_status") % [ast_m, 420]
+				elif show_sky and _world.sky_clouds:
 					var alt_m := int(round(_player.global_position.y))
 					var combo_m: int = _world.sky_clouds.get_combo_multiplier()
 					var streak_n: int = _world.sky_clouds.get_streak_count()
-					var zone_s := (ConfigManager.t("hud_zone_comets") % _world.sky_clouds.get_comet_count()) if _player.global_position.y >= 332.0 else (ConfigManager.t("hud_zone_balloons") % _world.sky_clouds.get_balloon_count())
+					var zone_s := (ConfigManager.t("hud_zone_comets_grav") % _world.sky_clouds.get_comet_count()) if _player.global_position.y >= 332.0 else (ConfigManager.t("hud_zone_balloons") % _world.sky_clouds.get_balloon_count())
 					var glide_s := ConfigManager.t("hud_gliding_active") if _player.is_gliding() else (ConfigManager.t("hud_glide_ready") if (_player.is_sky_airborne() and not _player.is_on_floor()) else zone_s)
 					_sky_hud_lbl.text = ConfigManager.t("hud_sky_combo") % [alt_m, combo_m, streak_n, glide_s]
 					if _quest_hud_lbl and _quests and not _quests.is_completed("sky_luna_park"):
@@ -936,8 +952,10 @@ func _pause_to_menu() -> void:
 func _abort_active_modes() -> void:
 	if _minigame_host and _minigame_host.is_active():
 		_minigame_host.close_game()
-	if _world and _world.casino_room and _active_painting_id != "":
+	if _active_painting_is_casino and _world and _world.casino_room and _active_painting_id != "":
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
+	if is_instance_valid(_player):
+		_player.velocity = Vector3.ZERO
 	_active_painting_id = ""
 	if _portal_overlay:
 		_portal_overlay.visible = false
@@ -968,6 +986,8 @@ func _get_save_zone_key() -> String:
 	if _player == null:
 		return "zone_valley"
 	var p := _player.global_position
+	if p.y >= PlayerController.ASTEROID_MIN_Y:
+		return "zone_asteroid"
 	if p.y < -36.0:
 		return "zone_lava"
 	if p.y < -6.0:
@@ -997,6 +1017,8 @@ func quick_save() -> bool:
 		world_st["sky_clouds"] = _world.sky_clouds.get_save_state()
 	if _world and _world.wildlife:
 		world_st["wildlife"] = _world.wildlife.get_save_state()
+	if _world and _world.asteroid_realm and _world.asteroid_realm.is_built():
+		world_st["asteroid"] = _world.asteroid_realm.get_save_state()
 	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
 	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
@@ -1056,6 +1078,12 @@ func quick_load(save_id: String = "") -> bool:
 			_world.wildlife.apply_save_state(world_st["wildlife"] as Dictionary)
 		if _world.weather:
 			_world.weather.apply_save_state(world_st)
+		if _world.asteroid_realm:
+			if world_st.has("asteroid"):
+				_world.asteroid_realm.ensure_built()
+				_world.asteroid_realm.apply_save_state(world_st["asteroid"] as Dictionary)
+			elif _world.asteroid_realm.is_built():
+				_world.asteroid_realm.reset_state()
 	var lab_st: Dictionary = st.get("labyrinth", {}) as Dictionary
 	_labyrinth_entered_once = bool(lab_st.get("entered_once", false))
 	if _world and _world.labyrinth and _world.labyrinth.has_method("apply_save_state"):
@@ -1138,6 +1166,8 @@ func _on_new_game_requested() -> void:
 		_world.labyrinth.reset_state()
 	if _world and _world.sky_clouds:
 		_world.sky_clouds.reset_state()
+	if _world and _world.asteroid_realm and _world.asteroid_realm.is_built():
+		_world.asteroid_realm.reset_state()
 	_menu.close_menu()
 	_menu.set_game_started(true)
 	_set_world_paused(false)
@@ -1189,6 +1219,10 @@ func _on_target_prop_changed(prop_id: String, title: String) -> void:
 	if prop_id == "" or not _player.controls_enabled:
 		if _player._targeted_painting_id == "":
 			_prompt_panel.visible = false
+	elif prop_id.begins_with("asteroid_game_"):
+		var gid := prop_id.trim_prefix("asteroid_game_")
+		_prompt_lbl.text = ConfigManager.t("hud_prompt_paint") % ConfigManager.t("g_" + gid, title)
+		_prompt_panel.visible = true
 	else:
 		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_" + prop_id, title)
 		_prompt_panel.visible = true
@@ -1435,6 +1469,21 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						if _quests: _quests.add_chips(ga)
 						_flash_horror_overlay(Color(0.96, 0.72, 0.24, 0.52))
 						_show_toast(ConfigManager.t("toast_lab_gong") % ga)
+			elif prop_id == "comet_ufo_board":
+				_enter_asteroid_from_ufo()
+			elif prop_id == "asteroid_ufo_return":
+				_exit_asteroid_to_comet()
+			elif prop_id.begins_with("asteroid_game_") and _world and _world.asteroid_realm:
+				var agid := prop_id.trim_prefix("asteroid_game_")
+				var gs: Dictionary = _world.asteroid_realm.get_game_station(agid)
+				_open_minigame_world(agid, gs.get("node") as Node3D, false)
+			elif (prop_id.begins_with("asteroid_beacon_") or prop_id == "asteroid_summit_claim") and _world and _world.asteroid_realm:
+				var ares: Dictionary = _world.asteroid_realm.activate_prop(prop_id, _player)
+				if str(ares.get("kind", "")) == "beacon":
+					var b_amt := int(ares.get("bonus", 0))
+					if b_amt > 0 and _quests:
+						_quests.add_chips(b_amt)
+					_show_toast(ConfigManager.t("toast_asteroid_beacon") % [int(ares.get("elev", 0)), b_amt])
 			elif prop_id.begins_with("balloon_") and _world and _world.sky_clouds and _world.sky_clouds.has_method("activate_sky_prop"):
 				var sres: Dictionary = _world.sky_clouds.activate_sky_prop(prop_id, _player)
 				match str(sres.get("kind", "")):
@@ -1449,6 +1498,15 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						_show_toast(ConfigManager.t("toast_balloon_kiosk_warp") % int(sres.get("alt", 0)))
 					"kiosk_locked":
 						_show_toast(ConfigManager.t("toast_balloon_kiosk_locked"))
+					"artifact_game":
+						var art_bonus := int(sres.get("bonus", 0))
+						if art_bonus > 0 and _quests:
+							_quests.add_chips(art_bonus)
+						var rgid := str(sres.get("game_id", "mario"))
+						var rname := ConfigManager.t("g_" + rgid, str(sres.get("raw_title", rgid)))
+						_flash_horror_overlay(Color(0.68, 0.32, 1.0, 0.45))
+						_show_toast(ConfigManager.t("toast_artifact_random_game") % [rname, art_bonus])
+						_open_minigame_world(rgid, null, false)
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:
@@ -1457,12 +1515,18 @@ func _on_interact_painting_requested(painting_id: String) -> void:
 	var info := _world.casino_room.get_painting_by_id(painting_id)
 	if info.is_empty():
 		return
+	_open_minigame_world(painting_id, info["node"] as Node3D, true)
 
+
+func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_painting: bool) -> void:
+	if _transitioning or _minigame_host.is_active():
+		return
 	if _quests:
-		_quests.record_any(painting_id)
+		_quests.record_any(game_id)
 
 	_transitioning = true
-	_active_painting_id = painting_id
+	_active_painting_id = game_id
+	_active_painting_is_casino = is_casino_painting
 	_player.set_controls_active(false)
 	_prompt_panel.visible = false
 	_status_lbl.visible = false
@@ -1471,11 +1535,6 @@ func _on_interact_painting_requested(painting_id: String) -> void:
 
 	var cam := _player.get_camera()
 	_saved_cam_tf = cam.global_transform
-	var p_node: Node3D = info["node"]
-	var target_pos := p_node.to_global(Vector3(0.0, 0.0, 0.36))
-	var target_basis := p_node.global_transform.basis
-	var target_tf := Transform3D(target_basis, target_pos)
-
 	_portal_overlay.visible = true
 	_portal_overlay.color = Color(0.08, 0.06, 0.03, 0.0)
 
@@ -1483,16 +1542,23 @@ func _on_interact_painting_requested(painting_id: String) -> void:
 	tw.set_parallel(true)
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(cam, "global_transform", target_tf, 0.62)
-	tw.tween_property(cam, "fov", 38.0, 0.62)
-	tw.tween_method(func(v: float):
-		if _world and _world.casino_room:
-			_world.casino_room.set_painting_transition(painting_id, v, (1.0 - v) * 2.2)
-	, 0.0, 1.0, 0.45)
-	tw.tween_property(_portal_overlay, "color:a", 1.0, 0.26).set_delay(0.36)
+	if is_instance_valid(frame_node):
+		var z_off := 0.36 if is_casino_painting else 0.56
+		var target_tf := Transform3D(frame_node.global_transform.basis, frame_node.to_global(Vector3(0.0, 0.0, z_off)))
+		tw.tween_property(cam, "global_transform", target_tf, 0.62)
+		tw.tween_property(cam, "fov", 38.0, 0.62)
+		if is_casino_painting:
+			tw.tween_method(func(v: float):
+				if _world and _world.casino_room:
+					_world.casino_room.set_painting_transition(game_id, v, (1.0 - v) * 2.2)
+			, 0.0, 1.0, 0.45)
+		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.26).set_delay(0.36)
+	else:
+		tw.tween_property(cam, "fov", 42.0, 0.38)
+		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.24).set_delay(0.14)
 	await tw.finished
 
-	_minigame_host.open_game(painting_id)
+	_minigame_host.open_game(game_id)
 	var fade_out := create_tween()
 	fade_out.tween_property(_portal_overlay, "color:a", 0.0, 0.28)
 	await fade_out.finished
@@ -1513,8 +1579,10 @@ func _on_minigame_exit_requested() -> void:
 	await fade_in.finished
 
 	_minigame_host.close_game()
-	if _world and _world.casino_room and _active_painting_id != "":
+	if _active_painting_is_casino and _world and _world.casino_room and _active_painting_id != "":
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
+	if is_instance_valid(_player):
+		_player.velocity = Vector3.ZERO
 
 	var cam := _player.get_camera()
 	var tw := create_tween()
@@ -1679,3 +1747,32 @@ func _exit_lava_to_dungeon() -> void:
 		_world.weather.sync_visuals_now(false)
 	_flash_horror_overlay(Color(0.24, 0.96, 0.88, 0.62))
 	_show_toast(ConfigManager.t("toast_lava_exit"))
+
+
+func _enter_asteroid_from_ufo() -> void:
+	if _world == null or _world.asteroid_realm == null or _player == null:
+		return
+	_world.asteroid_realm.enter_from_ufo(_player)
+	_world.set_world_focus(_player, true)
+	if _world.weather:
+		_world.weather.sync_visuals_now(false)
+	_flash_horror_overlay(Color(0.24, 0.96, 1.0, 0.62))
+	_show_toast(ConfigManager.t("toast_enter_asteroid"))
+
+
+func _exit_asteroid_to_comet() -> void:
+	if _world == null or _world.sky_clouds == null or _player == null:
+		return
+	var dest: Vector3 = _world.sky_clouds.get_highest_comet_pos() + Vector3(0.0, 0.38, 0.0)
+	_player.global_position = dest
+	_player.velocity = Vector3.ZERO
+	_player._sky_airborne = true
+	_player._on_comet_airborne = true
+	_player._standing_cloud_idx = -1
+	_player.reset_physics_interpolation()
+	_world.set_world_focus(_player, true)
+	if _world.weather:
+		_world.weather.sync_visuals_now(false)
+	AudioSfx.play_pipe_warp()
+	_flash_horror_overlay(Color(0.32, 0.90, 1.0, 0.56))
+	_show_toast(ConfigManager.t("toast_exit_asteroid"))

@@ -20,6 +20,12 @@ const JUMP_VELOCITY := 5.4
 const CLOUD_JUMP_VELOCITY := 15.8
 const GRAVITY := 15.0
 const EYE_HEIGHT := 1.68
+const ASTEROID_MIN_Y := 2600.0
+const ASTEROID_BOUND_R := 9940.0
+const COMET_GRAVITY_DIV := 1.5
+const COMET_JUMP_MULT := 1.5
+const ASTEROID_JUMP_MULT := 3.0
+const ASTEROID_FALL_DIV := 3.0
 
 var controls_enabled: bool = false
 var _yaw: float = 0.0
@@ -42,6 +48,7 @@ var _boundary_cd: float = 0.0
 var _speed_boost_t: float = 0.0
 var _standing_cloud_idx: int = -1
 var _sky_airborne: bool = false
+var _on_comet_airborne: bool = false
 var _is_gliding: bool = false
 var _glide_sfx_cd: float = 0.0
 var _land_dip: float = 0.0
@@ -147,6 +154,14 @@ func is_sky_airborne() -> bool:
 	return _sky_airborne
 
 
+func is_on_asteroid() -> bool:
+	return global_position.y >= ASTEROID_MIN_Y
+
+
+func is_in_comet_zone() -> bool:
+	return (not is_on_asteroid()) and (global_position.y >= 332.0 or _on_comet_airborne)
+
+
 func get_body_rig() -> Node3D:
 	return _body_rig
 
@@ -167,6 +182,7 @@ func reset_to_casino_spawn() -> void:
 	velocity = Vector3.ZERO
 	_speed_boost_t = 0.0
 	_sky_airborne = false
+	_on_comet_airborne = false
 	_is_gliding = false
 	_standing_cloud_idx = -1
 	_yaw = 0.0 # Facing North (-Z) toward the Roulette table & paintings!
@@ -193,7 +209,8 @@ func apply_save_state(st: Dictionary) -> void:
 	global_position = st.get("pos", Vector3(0.0, 6.12, 4.4)) as Vector3
 	velocity = Vector3.ZERO
 	_speed_boost_t = float(st.get("speed_boost", 0.0))
-	_sky_airborne = global_position.y > 22.0
+	_sky_airborne = global_position.y > 22.0 and not is_on_asteroid()
+	_on_comet_airborne = global_position.y >= 332.0 and not is_on_asteroid()
 	_is_gliding = false
 	_standing_cloud_idx = -1
 	_yaw = float(st.get("yaw", 0.0))
@@ -333,10 +350,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var teleported := _has_prev_phys_pos and global_position.distance_squared_to(_prev_phys_pos) > 9.0
+	var on_asteroid := is_on_asteroid()
 	var on_floor := is_on_floor() and not teleported
 	var cloud_idx := -1
 	var cloud_jump_h_mult := 1.0
 	var cloud_jump_vel := -1.0
+	var stood_on_comet := false
 	if on_floor:
 		var floor_obj: Object = null
 		for ci: int in range(get_slide_collision_count()):
@@ -358,20 +377,25 @@ func _physics_process(delta: float) -> void:
 				cloud_jump_h_mult = float(floor_obj.get_meta("sky_jump_height_mult"))
 			if floor_obj.has_meta("sky_jump_velocity"):
 				cloud_jump_vel = float(floor_obj.get_meta("sky_jump_velocity"))
+			stood_on_comet = bool(floor_obj.get_meta("sky_is_comet", false))
+	if on_floor:
+		_on_comet_airborne = stood_on_comet
 	if cloud_idx != _standing_cloud_idx:
 		_standing_cloud_idx = cloud_idx
 		if cloud_idx >= 0:
 			_sky_airborne = true
 			cloud_landed.emit(cloud_idx)
 
+	var in_comet_zone := (not on_asteroid) and (global_position.y >= 332.0 or _on_comet_airborne or stood_on_comet)
 	var outside_casino := absf(global_position.x) > 22.5 or absf(global_position.z) > 12.5
-	var in_water_zone := outside_casino and not in_underground_shaft and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
+	var in_water_zone := (not on_asteroid) and outside_casino and not in_underground_shaft and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
 	var sub_depth := (WorldBuilder.WATER_LEVEL - global_position.y) if in_water_zone else 0.0
 	var in_deep_water := in_water_zone and sub_depth >= 0.45
 
 	if in_water_zone and not _was_in_water and (sub_depth > 0.28 or velocity.y < -2.2):
 		AudioSfx.play_player_land(true)
 		_sky_airborne = false
+		_on_comet_airborne = false
 		ground_landed.emit()
 	elif on_floor and not _was_on_floor and not in_deep_water:
 		if _pre_move_vy < -3.2:
@@ -402,26 +426,59 @@ func _physics_process(delta: float) -> void:
 				velocity.y = lerpf(velocity.y, 3.0, clampf(delta * 7.0, 0.0, 1.0))
 	else:
 		if not on_floor:
-			velocity.y -= GRAVITY * delta
-			if not deep_underground and _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
-				_is_gliding = true
-				var glide_cap := -7.5
-				if velocity.y < glide_cap:
-					velocity.y = lerpf(velocity.y, glide_cap, clampf(delta * 3.4, 0.0, 1.0))
-				else:
-					velocity.y += GRAVITY * 0.45 * delta
-				if not was_gliding and _glide_sfx_cd <= 0.0:
-					_glide_sfx_cd = 0.8
-					AudioSfx.play_boost_whoosh()
+			if on_asteroid:
+				var g_ast := (GRAVITY * 0.85) if velocity.y >= 0.0 else (GRAVITY / ASTEROID_FALL_DIV)
+				velocity.y -= g_ast * delta
+				if velocity.y < -12.0:
+					velocity.y = lerpf(velocity.y, -12.0, clampf(delta * 4.0, 0.0, 1.0))
+				if velocity.y < -1.5 and Input.is_physical_key_pressed(KEY_SPACE):
+					_is_gliding = true
+					velocity.y = lerpf(velocity.y, -5.5, clampf(delta * 4.5, 0.0, 1.0))
+			elif in_comet_zone:
+				var g_comet := GRAVITY / COMET_GRAVITY_DIV
+				velocity.y -= g_comet * delta
+				if velocity.y < -15.0:
+					velocity.y = lerpf(velocity.y, -15.0, clampf(delta * 2.4, 0.0, 1.0))
+				if _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
+					_is_gliding = true
+					var c_cap := -7.5 / COMET_GRAVITY_DIV
+					if velocity.y < c_cap:
+						velocity.y = lerpf(velocity.y, c_cap, clampf(delta * 3.4, 0.0, 1.0))
+					else:
+						velocity.y += g_comet * 0.45 * delta
+					if not was_gliding and _glide_sfx_cd <= 0.0:
+						_glide_sfx_cd = 0.8
+						AudioSfx.play_boost_whoosh()
+			else:
+				velocity.y -= GRAVITY * delta
+				if not deep_underground and _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
+					_is_gliding = true
+					var glide_cap := -7.5
+					if velocity.y < glide_cap:
+						velocity.y = lerpf(velocity.y, glide_cap, clampf(delta * 3.4, 0.0, 1.0))
+					else:
+						velocity.y += GRAVITY * 0.45 * delta
+					if not was_gliding and _glide_sfx_cd <= 0.0:
+						_glide_sfx_cd = 0.8
+						AudioSfx.play_boost_whoosh()
 		elif Input.is_physical_key_pressed(KEY_SPACE):
 			if cloud_idx >= 0:
-				velocity.y = cloud_jump_vel if cloud_jump_vel > 0.0 else (CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0)))
+				var c_jump := cloud_jump_vel if cloud_jump_vel > 0.0 else (CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0)))
+				if stood_on_comet or in_comet_zone:
+					c_jump *= COMET_JUMP_MULT
+					_on_comet_airborne = true
+				velocity.y = c_jump
 				_sky_airborne = true
 				AudioSfx.play_cloud_jump()
 				cloud_jumped.emit(cloud_idx)
 				_standing_cloud_idx = -1
 			else:
-				velocity.y = JUMP_VELOCITY
+				var g_jump := JUMP_VELOCITY
+				if on_asteroid:
+					g_jump *= ASTEROID_JUMP_MULT
+				elif in_comet_zone:
+					g_jump *= COMET_JUMP_MULT
+				velocity.y = g_jump
 				AudioSfx.play_player_jump()
 
 	var move_2d := Vector2.ZERO
@@ -455,7 +512,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	# Smooth 180-degree turnaround & pushback when approaching valley outer border (-224..224)
-	if not deep_underground and _boundary_cd <= 0.0 and (absf(global_position.x) >= 224.0 or absf(global_position.z) >= 224.0):
+	if not deep_underground and not on_asteroid and _boundary_cd <= 0.0 and (absf(global_position.x) >= 224.0 or absf(global_position.z) >= 224.0):
 		var wall_in := Vector3(
 			-signf(global_position.x) if absf(global_position.x) >= 224.0 else 0.0,
 			0.0,
@@ -475,8 +532,15 @@ func _physics_process(delta: float) -> void:
 		_boundary_cd = 1.6
 		world_boundary_triggered.emit()
 
-	global_position.x = clampf(global_position.x, -236.0, 236.0)
-	global_position.z = clampf(global_position.z, -236.0, 236.0)
+	if on_asteroid:
+		var ar := Vector2(global_position.x, global_position.z).length()
+		if ar > ASTEROID_BOUND_R:
+			var sc := ASTEROID_BOUND_R / ar
+			global_position.x *= sc
+			global_position.z *= sc
+	else:
+		global_position.x = clampf(global_position.x, -236.0, 236.0)
+		global_position.z = clampf(global_position.z, -236.0, 236.0)
 
 	var sg_singleton := get_node_or_null("/root/SimpleGrass")
 	if sg_singleton and not deep_underground:

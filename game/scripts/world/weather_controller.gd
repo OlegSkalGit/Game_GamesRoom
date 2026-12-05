@@ -129,6 +129,8 @@ func get_time_label() -> String:
 func _sync_darkness_lights() -> void:
 	var is_dark := is_dark_time()
 	var dark_k := get_darkness_factor()
+	if player_node != null and player_node.global_position.y >= PlayerController.ASTEROID_MIN_Y:
+		return
 	if sky3d and sky3d.sun and sky3d.moon:
 		var wb := get_parent()
 		var bsm_culled := wb != null and bool(wb.get("_basement_ext_culled"))
@@ -346,10 +348,12 @@ func _apply_visual_state(rate: float) -> void:
 
 	var ug_t := 0.0
 	var in_shaft := false
+	var on_asteroid := false
 	if player_node != null:
 		var pp := player_node.global_position
+		on_asteroid = pp.y >= PlayerController.ASTEROID_MIN_Y
 		# Trigger smooth fade only inside enclosed East stairwell or below all lakebeds (never while diving outdoors!)
-		in_shaft = (pp.y < -3.5) or (pp.y < 1.5 and absf(pp.x - 14.5) < 4.5 and pp.z < -2.0 and pp.z > -28.0)
+		in_shaft = (not on_asteroid) and ((pp.y < -3.5) or (pp.y < 1.5 and absf(pp.x - 14.5) < 4.5 and pp.z < -2.0 and pp.z > -28.0))
 		if in_shaft:
 			ug_t = clampf((0.6 - pp.y) / 9.2, 0.0, 1.0)
 	_ug_fade = ug_t
@@ -358,6 +362,59 @@ func _apply_visual_state(rate: float) -> void:
 	var env: Environment = sky3d.environment if sky3d else null
 	var sl := sky3d.sun if sky3d else null
 	var ml := sky3d.moon if sky3d else null
+	var wb := get_parent()
+	if on_asteroid:
+		set_meta("_asteroid_mode", true)
+		if sky3d:
+			sky3d.hide_sky()
+			if sl:
+				sl.light_energy = 0.0
+				sl.shadow_enabled = false
+			if ml:
+				ml.light_energy = 0.0
+				ml.shadow_enabled = false
+			if sky3d.sky and sky3d.sky.fog_visible:
+				sky3d.sky.fog_visible = false
+		if env:
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0.010, 0.014, 0.030)
+			env.background_energy_multiplier = 1.0
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.ambient_light_color = Color(0.24, 0.28, 0.42)
+			env.ambient_light_energy = 0.52
+			env.ambient_light_sky_contribution = 0.0
+			env.fog_enabled = true
+			env.fog_mode = Environment.FOG_MODE_DEPTH
+			env.fog_sky_affect = 0.0
+			env.fog_aerial_perspective = 0.0
+			env.fog_light_color = Color(0.022, 0.030, 0.064)
+			env.fog_depth_curve = 1.15
+			env.fog_depth_begin = 3400.0
+			env.fog_depth_end = 13800.0
+			env.sdfgi_enabled = false
+			env.volumetric_fog_enabled = false
+		if _rain_particles:
+			_rain_particles.emitting = false
+			_rain_particles.visible = false
+		if _lightning_light:
+			_lightning_light.light_energy = 0.0
+		if god_rays_effect:
+			god_rays_effect.ray_strength = 0.0
+		if wb != null and player_node != null and wb.has_method("update_zone_visibility"):
+			wb.call("update_zone_visibility", player_node.global_position)
+		return
+	elif bool(get_meta("_asteroid_mode", false)):
+		set_meta("_asteroid_mode", false)
+		if env:
+			env.background_mode = Environment.BG_SKY
+		if sky3d and not _ext_culled:
+			sky3d.show_sky()
+			if sky3d.sky:
+				if sky3d.sky.has_method("_update_sun_light_energy"):
+					sky3d.sky.call("_update_sun_light_energy")
+				if sky3d.sky.has_method("_update_moon_light_energy"):
+					sky3d.sky.call("_update_moon_light_energy")
+		_sync_darkness_lights()
 	if ug_t <= 0.001:
 		if _ug_was_active:
 			_ug_was_active = false
@@ -420,7 +477,7 @@ func _apply_visual_state(rate: float) -> void:
 		var sun_y := get_sun_y()
 		var day_w := clampf((sun_y + 0.02) / 0.26, 0.0, 1.0)
 		var twi_w := clampf(1.0 - absf(sun_y - 0.05) / 0.14, 0.0, 1.0)
-		var surf_fog := Color(0.065, 0.095, 0.165).lerp(Color(0.65, 0.74, 0.83), day_w)
+		var surf_fog := Color(0.065, 0.095, 0.165).lerp(Color(0.58, 0.77, 0.95), day_w)
 		surf_fog = surf_fog.lerp(Color(0.76, 0.55, 0.46), twi_w * 0.65)
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
@@ -448,11 +505,16 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_depth_begin = f_begin
 			env.fog_depth_end = f_end
 
-	var wb := get_parent()
 	if wb != null:
 		var rp := wb.get("_reflection_probe") as ReflectionProbe
 		if is_instance_valid(rp):
 			rp.intensity = 1.0 - ug_t
+		var ocean_mat := wb.get("_ocean_mat") as ShaderMaterial
+		if is_instance_valid(ocean_mat):
+			var sun_y_now := get_sun_y()
+			var day_w_now := clampf((sun_y_now + 0.02) / 0.26, 0.0, 1.0)
+			var ov_now := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
+			ocean_mat.set_shader_parameter("day_k", lerpf(0.16, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
 		if player_node != null and wb.has_method("set_underground_cull"):
 			var want_cull := _ext_culled
 			if player_node.global_position.y < -8.8:

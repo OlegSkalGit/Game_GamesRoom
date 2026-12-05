@@ -5,6 +5,7 @@ const RaceTrackScript := preload("res://scripts/world/race_track.gd")
 const FerrisWheelScript := preload("res://scripts/world/ferris_wheel.gd")
 const BasementLabyrinthScript := preload("res://scripts/world/basement_labyrinth.gd")
 const LavaRealmScript := preload("res://scripts/world/lava_realm.gd")
+const AsteroidRealmScript := preload("res://scripts/world/asteroid_realm.gd")
 const SkyCloudsScript := preload("res://scripts/world/sky_clouds.gd")
 
 const WATER_LEVEL := 1.6
@@ -19,6 +20,7 @@ var wildlife: WildlifeController
 var casino_room: CasinoRoom
 var labyrinth
 var lava_realm
+var asteroid_realm
 var race_track
 var ferris_wheel
 var sky_clouds
@@ -42,6 +44,8 @@ var _tree_sprite_mms: Array[MultiMeshInstance3D] = []
 var _tree_shadow_mms: Array[MultiMeshInstance3D] = []
 var _weather_orb: MeshInstance3D
 var _desert_horizon: MeshInstance3D
+var _ocean_horizon: MeshInstance3D
+var _ocean_mat: ShaderMaterial
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
 var _trail_clear_pts: PackedVector2Array = PackedVector2Array()
@@ -55,6 +59,7 @@ var _underground_culled: bool = false
 var _basement_ext_culled: bool = false
 var _labyrinth_visible: bool = true
 var _lava_visible: bool = false
+var _asteroid_visible: bool = false
 var _casino_culled_in_maze: bool = false
 var _sg_singleton: Node
 var _peak_sky_y: float = 0.0
@@ -121,6 +126,11 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	add_child(lava_realm)
 	lava_realm.prepare_lazy(player)
 
+	asteroid_realm = AsteroidRealmScript.new()
+	asteroid_realm.name = "AsteroidRealm"
+	add_child(asteroid_realm)
+	asteroid_realm.prepare_lazy(player, casino_room)
+
 	weather = WeatherController.new()
 	weather.name = "WeatherController"
 	add_child(weather)
@@ -144,6 +154,7 @@ func _exit_tree() -> void:
 	_t3d_tex_mem.clear()
 	_foliage_mats.clear()
 	_t3d_noise_tex = null
+	_ocean_mat = null
 
 
 func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
@@ -174,15 +185,35 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 
 
 func update_zone_visibility(p_pos: Vector3) -> void:
+	# -1. Cosmic Asteroid Zone (Y >= 2600m): toggle 10 km AsteroidRealm and cull Earth surface/interior
+	var in_asteroid := p_pos.y >= PlayerController.ASTEROID_MIN_Y
+	if is_instance_valid(asteroid_realm) and (in_asteroid != _asteroid_visible or asteroid_realm.visible != in_asteroid):
+		_asteroid_visible = in_asteroid
+		asteroid_realm.set_zone_active(in_asteroid)
+		if terrain:
+			terrain.visible = not in_asteroid
+		for ch in get_children():
+			if ch == labyrinth or ch == lava_realm or ch == asteroid_realm or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
+				continue
+			if ch is Node3D:
+				(ch as Node3D).visible = (not in_asteroid) and (not _underground_culled)
+		_set_exterior_heavy_nodes((not in_asteroid) and (not _underground_culled) and (not _basement_ext_culled))
+		if in_asteroid and is_instance_valid(casino_room):
+			casino_room.visible = false
+			casino_room.set_process(false)
+		elif not in_asteroid and is_instance_valid(casino_room) and not _casino_culled_in_maze:
+			casino_room.visible = true
+			casino_room.set_process(true)
+
 	# 0. Show Volcanic Lava dimension ONLY below -36m and disable it completely everywhere else
-	var in_lava := p_pos.y < -36.0
+	var in_lava := (not in_asteroid) and p_pos.y < -36.0
 	if is_instance_valid(lava_realm) and (in_lava != _lava_visible or lava_realm.visible != in_lava):
 		_lava_visible = in_lava
 		lava_realm.set_zone_active(in_lava)
 
-	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it or near East Basement tunnel mouth (never inside Lava!)
-	var in_lab_or_shaft := (not in_lava) and (p_pos.y < -1.5)
-	var near_lab_stairs := (not in_lava) and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
+	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it or near East Basement tunnel mouth (never inside Lava/Asteroid!)
+	var in_lab_or_shaft := (not in_asteroid) and (not in_lava) and (p_pos.y < -1.5)
+	var near_lab_stairs := (not in_asteroid) and (not in_lava) and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
 	var want_lab := in_lab_or_shaft or near_lab_stairs
 	if is_instance_valid(labyrinth) and (want_lab != _labyrinth_visible or labyrinth.visible != want_lab):
 		if want_lab and labyrinth.has_method("ensure_built"):
@@ -199,7 +230,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	# 2. When deep inside dungeon past the stair tunnel bend (or inside Lava), hide CasinoRoom so ONLY active zone renders
 	#    LabStairTunnel remains visible independently so looking toward exit NEVER shows a black square!
 	var want_casino_cull := _casino_culled_in_maze
-	if in_lava or (p_pos.y < -10.5 and (p_pos.z < -30.5 or absf(p_pos.x - 14.5) > 6.5)):
+	if in_asteroid or in_lava or (p_pos.y < -10.5 and (p_pos.z < -30.5 or absf(p_pos.x - 14.5) > 6.5)):
 		want_casino_cull = true
 	elif p_pos.y > -9.2 or (p_pos.z >= -23.5 and absf(p_pos.x - 14.5) <= 5.0):
 		want_casino_cull = false
@@ -211,7 +242,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	# 3. Inside windowless Casino Basement (Y < 3.65), hide heavy outdoor trees/foliage/track/sun-shadows
 	#    while keeping Terrain3D/LakesWater/Sky3D flags intact for underground exit checks!
 	var want_bsm_cull := _basement_ext_culled
-	if not _underground_culled:
+	if not _underground_culled and not in_asteroid:
 		if p_pos.y < 3.65 and absf(p_pos.x) < 22.0 and absf(p_pos.z) < 29.0:
 			want_bsm_cull = true
 		elif p_pos.y > 4.35:
@@ -220,24 +251,25 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 			_set_basement_heavy_cull(want_bsm_cull)
 
 	# 4. Snap Terrain3D clipmap back to high-detail LOD0 when descending from sky onto ground,
-	#    and adjust camera far plane dynamically by zone, view distance, and sky/comet altitude.
-	_peak_sky_y = maxf(_peak_sky_y, p_pos.y)
-	if p_pos.y < 34.0 and _peak_sky_y >= 46.0 and not _underground_culled and not _basement_ext_culled:
-		_peak_sky_y = p_pos.y
-		if terrain and terrain.has_method(&"snap"):
-			terrain.call(&"snap")
+	#    and adjust camera far plane dynamically by zone, view distance, and sky/comet/asteroid altitude.
+	if not in_asteroid:
+		_peak_sky_y = maxf(_peak_sky_y, p_pos.y)
+		if p_pos.y < 34.0 and _peak_sky_y >= 46.0 and not _underground_culled and not _basement_ext_culled:
+			_peak_sky_y = p_pos.y
+			if terrain and terrain.has_method(&"snap"):
+				terrain.call(&"snap")
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 		var sky_far := compute_outdoor_far(cam.global_position.y, dist_scale)
-		var target_far := 92.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far)
+		var target_far := 14500.0 if in_asteroid else (92.0 if in_lava else (76.0 if (_underground_culled or _basement_ext_culled) else sky_far))
 		if absf(cam.far - target_far) > 1.0:
 			cam.far = target_far
 
 
 static func compute_outdoor_far(altitude_y: float, dist_scale: float) -> float:
-	var alt_bonus := clampf((altitude_y - 22.0) * 8.5, 0.0, 3600.0)
-	return minf(5600.0, maxf(1150.0, 1850.0 * dist_scale) + alt_bonus)
+	var alt_bonus := clampf((altitude_y - 22.0) * 18.0, 0.0, 7800.0)
+	return minf(11500.0, maxf(1400.0, 2200.0 * dist_scale) + alt_bonus)
 
 
 func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
@@ -255,6 +287,8 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 		_weather_orb.visible = ext_vis
 	if is_instance_valid(_desert_horizon):
 		_desert_horizon.visible = ext_vis
+	if is_instance_valid(_ocean_horizon):
+		_ocean_horizon.visible = ext_vis
 	if is_instance_valid(_reflection_probe):
 		_reflection_probe.visible = ext_vis
 	if is_instance_valid(race_track):
@@ -295,7 +329,7 @@ func set_underground_cull(culled: bool) -> void:
 	if culled:
 		_basement_ext_culled = false
 	for ch in get_children():
-		if ch == labyrinth or ch == lava_realm or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
+		if ch == labyrinth or ch == lava_realm or ch == asteroid_realm or ch == casino_room or ch == weather or ch == sky3d or ch == _reflection_probe:
 			continue
 		if is_instance_valid(casino_room) and ch == casino_room.get_lab_stair_tunnel():
 			continue
@@ -561,10 +595,10 @@ func _build_sky3d() -> void:
 		sky3d.sky.atm_sun_intensity = 24.0
 		sky3d.sky.atm_day_tint = Color(0.56, 0.82, 1.0)
 		sky3d.sky.atm_thickness = 0.62
-		sky3d.sky.ground_color = Color(0.84, 0.74, 0.58)
+		sky3d.sky.ground_color = Color(0.20, 0.54, 0.88)
 		sky3d.sky.fog_sea_level = WATER_LEVEL
 		sky3d.sky.fog_start = 260.0
-		sky3d.sky.fog_end = 4200.0
+		sky3d.sky.fog_end = 7500.0
 		sky3d.sky.fog_density = 0.00004
 		sky3d.sky.fog_visible = false
 		sky3d.sky.cumulus_coverage = 0.40
@@ -805,13 +839,18 @@ func _build_terrain3d(player: Node3D) -> void:
 	_apply_terrain_track_cleanup(res, sand_pair, floor_pair)
 
 
+static func _desert_coast_radius(dir: Vector2) -> float:
+	var ang := atan2(dir.y, dir.x)
+	return 2260.0 + sin(ang * 3.0 + 0.65) * 195.0 + cos(ang * 5.0 - 1.1) * 115.0 + sin(ang * 7.0 + 2.2) * 58.0
+
+
 func _build_desert_horizon() -> void:
-	# Vast rolling desert dunes & distant sandstone mesas stretching beyond far clip to the horizon.
+	# Vast rolling desert dunes & mesas sloping down to sandy beaches surrounded by an endless blue ocean.
 	const ANG_SEGS := 128
-	const RAD_RINGS := 34
+	const RAD_RINGS := 36
 	const INNER_HALF := 250.5
 	const EDGE_HALF := 255.2
-	const OUTER_R := 9600.0
+	const OUTER_R := 3400.0
 	var ctr := Vector2(-0.5, -0.5)
 
 	var n_basin := FastNoiseLite.new()
@@ -831,7 +870,7 @@ func _build_desert_horizon() -> void:
 
 	for ri in range(RAD_RINGS):
 		var u := float(ri - 1) / float(RAD_RINGS - 2) if ri >= 2 else 0.0
-		var r_frac := pow(u, 2.15)
+		var r_frac := pow(u, 1.65)
 		for ai in range(ANG_SEGS):
 			var ang := float(ai) / float(ANG_SEGS) * TAU
 			var dir := Vector2(cos(ang), sin(ang))
@@ -860,17 +899,23 @@ func _build_desert_horizon() -> void:
 				var ph2 := wp.x * -0.0055 + wp.y * 0.0135 - warp * 1.25
 				var ridge2 := pow(maxf(0.0, 1.0 - absf(sin(ph2))), 1.75) * 10.5
 				var erg := n_basin.get_noise_2d(wp.x * 0.42 + 120.0, wp.y * 0.42 - 80.0) * 14.0
-				var mesa_band := smoothstep(520.0, 820.0, r) * (1.0 - smoothstep(2600.0, 4400.0, r))
+				var coast_r := _desert_coast_radius(dir)
+				var mesa_band := smoothstep(460.0, 760.0, r) * (1.0 - smoothstep(coast_r - 780.0, coast_r - 400.0, r))
 				var mesa_t := smoothstep(0.16, 0.33, n_mesa.get_noise_2d(wp.x, wp.y)) * mesa_band
-				var far_flat := smoothstep(2800.0, 7200.0, r)
-				var h_desert := 12.0 + erg * lerpf(1.0, 0.35, far_flat) + (ridge1 + ridge2) * dune_mask * lerpf(1.0, 0.40, far_flat) + mesa_t * 48.0
+				var dune_fade := 1.0 - smoothstep(coast_r - 480.0, coast_r - 60.0, r)
+				var h_inland := maxf(5.5, 13.0 + (erg * 0.65 + (ridge1 + ridge2) * dune_mask) * dune_fade + mesa_t * 46.0)
+				var shore_t := smoothstep(coast_r - 220.0, coast_r + 160.0, r)
+				var h_desert := lerpf(h_inland, -5.5, shore_t)
 				h = lerpf(h_desert, edge_h, foot_w)
 
 				var crest_t := clampf((ridge1 + ridge2) / 28.0, 0.0, 1.0)
-				var col_sand := Color(0.84, 0.67, 0.46).lerp(Color(1.00, 0.87, 0.62), crest_t)
+				var col_sand := Color(0.84, 0.67, 0.46).lerp(Color(1.00, 0.87, 0.62), crest_t * dune_fade)
 				col = Color(0.55, 0.52, 0.44).lerp(col_sand, dune_mask)
 				col = col.lerp(Color(0.77, 0.53, 0.38), mesa_t * 0.85)
-				col = col.lerp(Color(0.88, 0.77, 0.60), far_flat * 0.65)
+				var beach_t := smoothstep(coast_r - 260.0, coast_r - 20.0, r)
+				col = col.lerp(Color(0.95, 0.87, 0.68), beach_t * 0.80)
+				var wet_t := smoothstep(coast_r - 20.0, coast_r + 110.0, r)
+				col = col.lerp(Color(0.64, 0.56, 0.42), wet_t)
 
 			st.set_uv(Vector2(wp.x * 0.035, wp.y * 0.035))
 			st.set_color(col)
@@ -915,6 +960,101 @@ func _build_desert_horizon() -> void:
 	_desert_horizon.mesh = mesh
 	_desert_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_desert_horizon)
+
+	_build_ocean_horizon(ctr)
+
+
+func _build_ocean_horizon(ctr: Vector2) -> void:
+	const ANG_SEGS := 128
+	const RAD_RINGS := 28
+	const OCEAN_INNER_R := 1720.0
+	const OCEAN_OUTER_R := 18000.0
+	const OCEAN_Y := 0.25
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for ri in range(RAD_RINGS):
+		var u := float(ri) / float(RAD_RINGS - 1)
+		var r := lerpf(OCEAN_INNER_R, OCEAN_OUTER_R, pow(u, 2.25))
+		for ai in range(ANG_SEGS):
+			var ang := float(ai) / float(ANG_SEGS) * TAU
+			var dir := Vector2(cos(ang), sin(ang))
+			var wp := ctr + dir * r
+			var coast_r := _desert_coast_radius(dir)
+			var offshore_t := clampf((r - coast_r) / 480.0, 0.0, 1.0)
+			var foam_t := clampf(1.0 - absf(r - coast_r) / 55.0, 0.0, 1.0)
+			st.set_uv(Vector2(wp.x * 0.01, wp.y * 0.01))
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(offshore_t, foam_t, 0.0, 1.0))
+			st.add_vertex(Vector3(wp.x, OCEAN_Y, wp.y))
+
+	for ri in range(RAD_RINGS - 1):
+		var row0 := ri * ANG_SEGS
+		var row1 := (ri + 1) * ANG_SEGS
+		for ai in range(ANG_SEGS):
+			var ai_next := (ai + 1) % ANG_SEGS
+			var i00 := row0 + ai
+			var i01 := row1 + ai
+			var i10 := row0 + ai_next
+			var i11 := row1 + ai_next
+			st.add_index(i00)
+			st.add_index(i01)
+			st.add_index(i10)
+			st.add_index(i01)
+			st.add_index(i11)
+			st.add_index(i10)
+
+	var shader := Shader.new()
+	shader.code = """shader_type spatial;
+uniform float day_k = 1.0;
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float dist = length(world_pos.xz);
+	float near_detail = 1.0 - smoothstep(1900.0, 6200.0, dist);
+	vec2 p = world_pos.xz;
+	float w1 = sin(p.x * 0.055 + p.y * 0.032 + TIME * 1.15);
+	float w2 = cos(p.x * -0.042 + p.y * 0.068 - TIME * 0.92);
+	float w3 = sin(p.x * 0.14 - p.y * 0.11 + TIME * 1.75) * 0.45;
+	vec3 wave_n = normalize(vec3((w1 + w3) * 0.065 * near_detail, 1.0, (w2 - w3) * 0.065 * near_detail));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wave_n, 0.0)).xyz);
+
+	float offshore = clamp(COLOR.r, 0.0, 1.0);
+	float shore_foam = clamp(COLOR.g, 0.0, 1.0);
+	float wave_crest = smoothstep(0.65, 1.25, w1 + w2) * 0.18 * near_detail;
+
+	vec3 col_shallow = vec3(0.14, 0.64, 0.78);
+	vec3 col_mid = vec3(0.05, 0.38, 0.76);
+	vec3 col_deep = vec3(0.03, 0.24, 0.62);
+	vec3 base_col = mix(col_shallow, col_mid, smoothstep(0.0, 0.55, offshore));
+	base_col = mix(base_col, col_deep, smoothstep(0.45, 1.0, offshore));
+	base_col += vec3(0.18, 0.28, 0.34) * (wave_crest + shore_foam * 0.65);
+
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.4);
+	vec3 sky_sheen = vec3(0.40, 0.72, 0.98);
+	vec3 final_col = mix(base_col, sky_sheen, fresnel * 0.72);
+	float light_k = mix(0.14, 1.0, clamp(day_k, 0.0, 1.0));
+	ALBEDO = final_col * light_k;
+	ROUGHNESS = mix(0.24, 0.08, offshore);
+	SPECULAR = 0.62 * light_k;
+}
+"""
+	_ocean_mat = ShaderMaterial.new()
+	_ocean_mat.shader = shader
+	var mesh := st.commit()
+	if mesh and mesh.get_surface_count() > 0:
+		mesh.surface_set_material(0, _ocean_mat)
+
+	_ocean_horizon = MeshInstance3D.new()
+	_ocean_horizon.name = "OceanHorizon"
+	_ocean_horizon.mesh = mesh
+	_ocean_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_ocean_horizon)
 
 
 func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: Image, res: int) -> void:

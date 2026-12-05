@@ -930,6 +930,11 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 			if not _check(lcfg.has_section_key("strings", ek), "Language '%s' missing key '%s'" % [code_s, ek]): return
 		var note_val := str(lcfg.get_value("strings", "gfx_compat_note", ""))
 		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [code_s, note_val]): return
+		if code_s != "en":
+			for req_tr_key: String in ["prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title"]:
+				var tr_v := str(lcfg.get_value("strings", req_tr_key, ""))
+				var en_v := str(en_lang_cfg.get_value("strings", req_tr_key, ""))
+				if not _check(tr_v != "" and tr_v != en_v, "Language '%s' left '%s' untranslated ('%s')" % [code_s, req_tr_key, tr_v]): return
 	ConfigManager.set_language("uk", true)
 	await get_tree().process_frame
 	if not _check(main._menu._btn_game.text == "Гра" and main._status_lbl.text.contains("Погода:") and ConfigManager.t("gfx_compat_note") == "Режим OpenGL. Деякі налаштування неактивні.", "Live language switch or Ukrainian OpenGL note mismatch"): return
@@ -1606,9 +1611,10 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	world.weather.sync_visuals_now(true)
 	var sky_env: Environment = world.sky3d.environment
 	var desert_aabb: AABB = world._desert_horizon.get_aabb()
+	var ocean_aabb: AABB = world._ocean_horizon.get_aabb()
 	var high_far := player.get_camera().far
-	if not _check(desert_aabb.size.x >= 18000.0 and high_far >= 3000.0 and high_far < desert_aabb.size.x * 0.45 and sky_env.fog_depth_end < high_far, "Endless DesertHorizon must span well beyond high-altitude camera far plane (size=%.0f far=%.0f fog_end=%.0f)" % [desert_aabb.size.x, high_far, sky_env.fog_depth_end]): return
-	if not _check(sky_env.fog_enabled and sky_env.fog_mode == Environment.FOG_MODE_DEPTH and sky_env.fog_depth_end > sky_env.fog_depth_begin and world.sky3d.sky.ground_color.r > 0.65, "High-altitude outdoor depth fog & warm horizon ground invalid (mode=%d begin=%.1f end=%.1f far=%.1f)" % [sky_env.fog_mode, sky_env.fog_depth_begin, sky_env.fog_depth_end, high_far]): return
+	if not _check(desert_aabb.size.x >= 5600.0 and is_instance_valid(world._ocean_horizon) and ocean_aabb.size.x >= 32000.0 and high_far >= 4500.0 and high_far < ocean_aabb.size.x * 0.45 and sky_env.fog_depth_end < high_far, "Endless OceanHorizon must surround desert continent well beyond high-altitude camera far plane (desert=%.0f ocean=%.0f far=%.0f fog_end=%.0f)" % [desert_aabb.size.x, ocean_aabb.size.x, high_far, sky_env.fog_depth_end]): return
+	if not _check(sky_env.fog_enabled and sky_env.fog_mode == Environment.FOG_MODE_DEPTH and sky_env.fog_depth_end > sky_env.fog_depth_begin and world.sky3d.sky.ground_color.b > world.sky3d.sky.ground_color.r, "High-altitude outdoor depth fog & blue ocean horizon ground invalid (mode=%d begin=%.1f end=%.1f far=%.1f)" % [sky_env.fog_mode, sky_env.fog_depth_begin, sky_env.fog_depth_end, high_far]): return
 
 	# Verify animated body rig (feet walk cycle, E/click hand reach-out, landing ring, air glide)
 	var rig = player.get_body_rig()
@@ -1868,7 +1874,8 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 
 	var measured_blue_vy := 0.0
 	var measured_red_vy := 0.0
-	for test_comet_pair: Array in [[blue_comet_i, player.JUMP_VELOCITY, 1.4], [red_comet_i, player.CLOUD_JUMP_VELOCITY * sqrt(2.0), 1.8]]:
+	var measured_comet_fall_g := 0.0
+	for test_comet_pair: Array in [[blue_comet_i, player.JUMP_VELOCITY * player.COMET_JUMP_MULT, 1.8], [red_comet_i, player.CLOUD_JUMP_VELOCITY * sqrt(2.0) * player.COMET_JUMP_MULT, 2.5]]:
 		var cti := int(test_comet_pair[0])
 		var exp_vy := float(test_comet_pair[1])
 		var tol_vy := float(test_comet_pair[2])
@@ -1889,10 +1896,64 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		var rel_vy: float = player.velocity.y - plat_vy
 		if cti == blue_comet_i:
 			measured_blue_vy = rel_vy
+			var vy_start := player.velocity.y
+			for _cf_g in range(12):
+				await get_tree().physics_frame
+			measured_comet_fall_g = (vy_start - player.velocity.y) / (12.0 / 60.0)
 		else:
 			measured_red_vy = rel_vy
-		if not _check(absf(rel_vy - exp_vy) <= tol_vy, "Comet jump vy mismatch for ci=%d (vy=%.2f plat_vy=%.2f rel=%.2f expected=%.2f)" % [cti, player.velocity.y, plat_vy, rel_vy, exp_vy]): return
+		if not _check(absf(rel_vy - exp_vy) <= tol_vy, "Comet 1.5x jump vy mismatch for ci=%d (vy=%.2f plat_vy=%.2f rel=%.2f expected=%.2f)" % [cti, player.velocity.y, plat_vy, rel_vy, exp_vy]): return
 	if not _check(measured_red_vy >= measured_blue_vy * 3.0, "Red comet jump must vastly exceed blue comet jump (red=%.2f blue=%.2f)" % [measured_red_vy, measured_blue_vy]): return
+	if not _check(absf(measured_comet_fall_g - (player.GRAVITY / player.COMET_GRAVITY_DIV)) <= 1.6, "Comet gravity must be 1.5x smoother (~10.0), got %.2f" % measured_comet_fall_g): return
+
+	# Verify 50 evenly distributed Balloon Artifacts launching random casino minigames & Highest Comet UFO -> 10 km Asteroid
+	if not _check(sc_node.get_artifact_count() == 50, "Expected exactly 50 sky balloon artifacts, got %d" % sc_node.get_artifact_count()): return
+	var art_min_y := 1e9
+	var art_max_y := -1e9
+	for art_d: Dictionary in sc_node._artifacts:
+		var ay := float((art_d["pos"] as Vector3).y)
+		art_min_y = minf(art_min_y, ay)
+		art_max_y = maxf(art_max_y, ay)
+	if not _check(art_min_y < 95.0 and art_max_y > 240.0, "50 Balloon Artifacts must distribute evenly from low to high balloons (min_y=%.1f max_y=%.1f)" % [art_min_y, art_max_y]): return
+	var art_res: Dictionary = sc_node.activate_sky_prop("balloon_artifact_0", player)
+	if not _check(str(art_res.get("kind", "")) == "artifact_game" and not world.casino_room.get_painting_by_id(str(art_res.get("game_id", ""))).is_empty(), "Balloon artifact must pick a valid random casino game: %s" % str(art_res)): return
+	if not _check(sc_node.get_highest_comet_index() >= 0 and sc_node.get_node_or_null("HighestCometUFO") != null, "Highest comet & Flying Saucer (UFO) missing"): return
+
+	main._enter_asteroid_from_ufo()
+	for _af in range(4):
+		await get_tree().physics_frame
+	var ast = world.asteroid_realm
+	if not _check(ast != null and ast.visible and player.is_on_asteroid() and not world.terrain.visible and not world.casino_room.visible, "UFO boarding must activate 10 km AsteroidRealm and hide valley surface"): return
+	if not _check(player.get_camera().far >= 14000.0 and world.sky3d.environment.background_mode == Environment.BG_COLOR, "Asteroid camera far plane or deep cosmic sky mode invalid"): return
+	if not _check(ast._macro_mesh_inst.get_aabb().size.x >= 18000.0 and ast.get_tunnels_count() >= 8 and ast.get_craters_count() >= 20 and ast.get_chasms_count() >= 5, "10 km Asteroid geometry (diameter >= 18km, tunnels, craters, chasms) invalid"): return
+	if not _check(ast.get_game_stations_count() == 42, "Asteroid must distribute all 42 minigames in oval wall frames (got %d)" % ast.get_game_stations_count()): return
+	var m_st: Dictionary = ast.get_game_station("mario")
+	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and (m_st["label"] as Label3D).text != "", "Asteroid oval wall game station 'mario' invalid"): return
+	if not _check(ast.sample_local_height(0.0, 0.0) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 400.0, "Asteroid must have flat landing basin and high Summit Peak (+400m+)"): return
+	player.set_controls_active(true)
+	for _af_g in range(18):
+		await get_tree().physics_frame
+		if player.is_on_floor():
+			break
+	if not _check(player.is_on_floor(), "Player did not stand solidly on Asteroid arrival plaza collider"): return
+	Input.parse_input_event(func_make_key(KEY_SPACE, true)); Input.flush_buffered_events()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, false)); Input.flush_buffered_events()
+	var ast_jump_vy := player.velocity.y
+	if not _check(ast_jump_vy >= player.JUMP_VELOCITY * 2.8, "Asteroid jump must be 3x larger than surface (got %.2f vs surface %.2f)" % [ast_jump_vy, player.JUMP_VELOCITY]): return
+	for _af_pk in range(120):
+		await get_tree().physics_frame
+		if player.velocity.y < -0.5:
+			break
+	var ast_vy0 := player.velocity.y
+	for _af_fl in range(12):
+		await get_tree().physics_frame
+	var ast_fall_g := (ast_vy0 - player.velocity.y) / (12.0 / 60.0)
+	if not _check(absf(ast_fall_g - (player.GRAVITY / player.ASTEROID_FALL_DIV)) <= 1.4, "Asteroid fall gravity must be 3x smaller than surface (~5.0), got %.2f" % ast_fall_g): return
+	main._exit_asteroid_to_comet()
+	for _rf in range(3):
+		await get_tree().physics_frame
+	if not _check(not player.is_on_asteroid() and world.terrain.visible and not ast.visible and world.sky3d.environment.background_mode == Environment.BG_SKY, "Return UFO from Asteroid failed to restore Comet/Earth state"): return
 	# Landing back down from high altitude must reset _peak_sky_y & snap Terrain3D detail cleanly
 	player.global_position = Vector3(-56.0, world.sample_height(-56.0, 32.0) + 0.05, 32.0)
 	player.ground_landed.emit()

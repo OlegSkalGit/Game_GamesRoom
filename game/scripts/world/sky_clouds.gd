@@ -39,6 +39,7 @@ const COMET_PALETTES: Array[Color] = [
 ]
 const COMET_TAIL_SHADER_PATH := "res://shaders/comet_tail.gdshader"
 const COMET_MIST_POOL_COUNT := 240
+const ARTIFACT_COUNT := 50
 
 # Primary & secondary vibrant luna-park balloon palette pairs [primary, secondary]
 const BALLOON_PALETTES: Array[Array] = [
@@ -120,6 +121,13 @@ var _bell_nodes: Array[Dictionary] = []
 var _beacon_nodes: Dictionary = {} # balloon_idx -> basket props + flag_mat
 var _top_beacon_nodes: Dictionary = {} # balloon_idx -> top observation deck props + flag_mat_top
 var _lang_entries: Array[Dictionary] = [] # {"node": Node, "key": String, "is_label": bool}
+var _highest_comet_idx: int = -1
+var _comet_ufo_root: Node3D
+var _artifacts: Array[Dictionary] = []
+var _collected_artifacts: Dictionary = {}
+var _last_artifact_game_id: String = ""
+var _artifact_prism_mm: MultiMeshInstance3D
+var _artifact_ring_mm: MultiMeshInstance3D
 
 
 func _reg_lang_prop(node: Node, key: String, is_label: bool = false) -> void:
@@ -602,6 +610,20 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 		clouds.append(c_dict)
 		spine_idxs.append(comet_idx)
 		prev_anchor = comet_idx
+
+	_highest_comet_idx = -1
+	var peak_comet_y := -1e9
+	for ci_h: int in spine_idxs:
+		var cy := float(clouds[ci_h]["base_pos"].y)
+		if cy > peak_comet_y:
+			peak_comet_y = cy
+			_highest_comet_idx = ci_h
+	if _highest_comet_idx >= 0:
+		clouds[_highest_comet_idx]["radius"] = 4.5
+		var h_orb := _eval_comet_orbit(clouds[_highest_comet_idx], 0.0)
+		clouds[_highest_comet_idx]["pos"] = h_orb["pos"]
+		clouds[_highest_comet_idx]["vel"] = h_orb["vel"]
+		clouds[_highest_comet_idx]["accel"] = h_orb["accel"]
 
 
 func _connect_and_bridge_balloons(rng: RandomNumberGenerator) -> void:
@@ -1390,8 +1412,10 @@ void fragment() {
 	for c_idx: int in _comet_indices:
 		_apply_comet_instance_transform(c_idx)
 
-	# 6. Neon Sky Accelerator Hoops, Sky Bells, Ground Kiosk & Particle Pools
+	# 6. Neon Sky Accelerator Hoops, Sky Bells, 50 Random-Game Artifacts, Highest-Comet UFO, Ground Kiosk & Particle Pools
 	_build_hoops_and_bells()
+	_build_balloon_artifacts()
+	_build_highest_comet_ufo()
 	_build_ground_return_kiosk(ferris_pos)
 	_build_particle_pools()
 	_static_tfs_built = true
@@ -1720,6 +1744,191 @@ func _emit_burst_at(pos: Vector3, is_firework: bool = false) -> void:
 	gp.emitting = true
 
 
+func _build_balloon_artifacts() -> void:
+	_artifacts.clear()
+	if _balloon_indices.is_empty():
+		return
+	var sorted_b: Array[int] = _balloon_indices.duplicate()
+	sorted_b.sort_custom(func(a: int, b: int) -> bool:
+		return float(clouds[a]["base_pos"].y) < float(clouds[b]["base_pos"].y)
+	)
+	var n_b := sorted_b.size()
+	var cnt := mini(ARTIFACT_COUNT, n_b)
+
+	var prism_mat := StandardMaterial3D.new()
+	prism_mat.albedo_color = Color.WHITE
+	prism_mat.emission_enabled = true
+	prism_mat.emission = Color(0.55, 0.28, 1.0)
+	prism_mat.emission_energy_multiplier = 2.0
+	prism_mat.roughness = 0.22
+	prism_mat.metallic = 0.28
+	prism_mat.vertex_color_use_as_albedo = true
+	var prism_m := SphereMesh.new()
+	prism_m.radius = 0.42; prism_m.height = 1.08; prism_m.radial_segments = 4; prism_m.rings = 2
+	prism_m.material = prism_mat
+	var p_mm := MultiMesh.new()
+	p_mm.transform_format = MultiMesh.TRANSFORM_3D
+	p_mm.use_colors = true
+	p_mm.mesh = prism_m
+	p_mm.instance_count = cnt
+	_artifact_prism_mm = MultiMeshInstance3D.new()
+	_artifact_prism_mm.name = "BalloonArtifactsMultiMesh"
+	_artifact_prism_mm.multimesh = p_mm
+	_artifact_prism_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_artifact_prism_mm)
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color.WHITE
+	ring_mat.emission_enabled = true
+	ring_mat.emission = Color(1.0, 0.82, 0.26)
+	ring_mat.emission_energy_multiplier = 1.8
+	ring_mat.vertex_color_use_as_albedo = true
+	var ring_m := TorusMesh.new()
+	ring_m.inner_radius = 0.56; ring_m.outer_radius = 0.68; ring_m.rings = 16; ring_m.ring_segments = 6
+	ring_m.material = ring_mat
+	var r_mm := MultiMesh.new()
+	r_mm.transform_format = MultiMesh.TRANSFORM_3D
+	r_mm.use_colors = true
+	r_mm.mesh = ring_m
+	r_mm.instance_count = cnt
+	_artifact_ring_mm = MultiMeshInstance3D.new()
+	_artifact_ring_mm.name = "BalloonArtifactRingsMultiMesh"
+	_artifact_ring_mm.multimesh = r_mm
+	_artifact_ring_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_artifact_ring_mm)
+
+	for k: int in range(cnt):
+		var bi := sorted_b[int(floor((float(k) + 0.5) * float(n_b) / float(cnt)))]
+		var b_c: Dictionary = clouds[bi]
+		var rad := float(b_c["radius"])
+		var ang := float(k) * 2.399963
+		var r_off := minf(rad * 0.42, 1.55)
+		var off := Vector3(cos(ang) * r_off, 0.92, sin(ang) * r_off)
+		var pos := (b_c["pos"] as Vector3) + off
+
+		var ab := StaticBody3D.new()
+		ab.name = "BalloonArtifact_%d" % k
+		ab.collision_layer = 2
+		ab.collision_mask = 0
+		ab.position = pos
+		var acs := CollisionShape3D.new()
+		var asp := SphereShape3D.new()
+		asp.radius = 1.45
+		acs.shape = asp
+		ab.add_child(acs)
+		ab.set_meta("interact_id", "balloon_artifact_%d" % k)
+		ab.set_meta("interact_title", ConfigManager.t("prop_balloon_artifact"))
+		_reg_lang_prop(ab, "prop_balloon_artifact")
+		add_child(ab)
+
+		_artifacts.append({"idx": k, "balloon_idx": bi, "offset": off, "pos": pos, "body": ab})
+		_apply_artifact_instance(k)
+
+
+func _apply_artifact_instance(k: int) -> void:
+	if k < 0 or k >= _artifacts.size():
+		return
+	var a: Dictionary = _artifacts[k]
+	var pos: Vector3 = a["pos"]
+	var collected := _collected_artifacts.has(k)
+	var bob := sin(_anim_t * 2.6 + float(k) * 0.7) * 0.16
+	var rot_p := Basis(Vector3.UP, _anim_t * 1.9 + float(k))
+	if _artifact_prism_mm and _artifact_prism_mm.multimesh:
+		_artifact_prism_mm.multimesh.set_instance_transform(k, Transform3D(rot_p, pos + Vector3(0.0, bob, 0.0)))
+		_artifact_prism_mm.multimesh.set_instance_color(k, Color(0.26, 0.98, 0.62) if collected else Color(0.74, 0.36, 1.0))
+	if _artifact_ring_mm and _artifact_ring_mm.multimesh:
+		var rot_r := Basis(Vector3.UP, -_anim_t * 1.3 + float(k)) * Basis(Vector3.RIGHT, 0.55)
+		_artifact_ring_mm.multimesh.set_instance_transform(k, Transform3D(rot_r, pos + Vector3(0.0, bob, 0.0)))
+		_artifact_ring_mm.multimesh.set_instance_color(k, Color(0.45, 1.0, 0.75) if collected else Color(1.0, 0.84, 0.24))
+
+
+func _build_highest_comet_ufo() -> void:
+	if _highest_comet_idx < 0 or _highest_comet_idx >= clouds.size():
+		return
+	var cpos := clouds[_highest_comet_idx]["pos"] as Vector3
+	_comet_ufo_root = Node3D.new()
+	_comet_ufo_root.name = "HighestCometUFO"
+	_comet_ufo_root.position = cpos
+	add_child(_comet_ufo_root)
+
+	# Solid UFO landing platform ring flush atop highest comet + hovering Flying Saucer overhead
+	var deck := StaticBody3D.new()
+	deck.collision_layer = 1; deck.collision_mask = 0
+	var d_cs := CollisionShape3D.new(); var d_cyl := CylinderShape3D.new(); d_cyl.radius = 4.6; d_cyl.height = 0.55; d_cs.shape = d_cyl
+	d_cs.position = Vector3(0.0, -0.25, 0.0)
+	deck.add_child(d_cs)
+	deck.set_meta("sky_cloud_idx", _highest_comet_idx)
+	deck.set_meta("sky_is_comet", true)
+	if clouds[_highest_comet_idx].has("jump_vy"):
+		deck.set_meta("sky_jump_velocity", float(clouds[_highest_comet_idx]["jump_vy"]))
+	_comet_ufo_root.add_child(deck)
+
+	var saucer := Node3D.new()
+	saucer.name = "SaucerMeshRoot"
+	saucer.position = Vector3(0.0, 2.35, 0.0)
+	_comet_ufo_root.add_child(saucer)
+
+	var hull_mat := StandardMaterial3D.new()
+	hull_mat.albedo_color = Color(0.72, 0.78, 0.88)
+	hull_mat.metallic = 0.88; hull_mat.roughness = 0.20
+	var hull := MeshInstance3D.new()
+	var hm := SphereMesh.new(); hm.radius = 3.2; hm.height = 1.15; hm.radial_segments = 24; hm.rings = 10; hm.material = hull_mat
+	hull.mesh = hm; saucer.add_child(hull)
+
+	var dome_mat := StandardMaterial3D.new()
+	dome_mat.albedo_color = Color(0.24, 0.94, 1.0, 0.82)
+	dome_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dome_mat.emission_enabled = true; dome_mat.emission = Color(0.22, 0.90, 1.0); dome_mat.emission_energy_multiplier = 2.4
+	var dome := MeshInstance3D.new()
+	var dm := SphereMesh.new(); dm.radius = 1.42; dm.height = 1.42; dm.radial_segments = 18; dm.rings = 8; dm.material = dome_mat
+	dome.mesh = dm; dome.position = Vector3(0.0, 0.50, 0.0); saucer.add_child(dome)
+
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.32, 1.0, 0.62)
+	rim_mat.emission_enabled = true; rim_mat.emission = Color(0.28, 1.0, 0.58); rim_mat.emission_energy_multiplier = 3.2
+	var rim_m := SphereMesh.new(); rim_m.radius = 0.20; rim_m.height = 0.36; rim_m.material = rim_mat
+	for k: int in range(12):
+		var a := float(k) * TAU / 12.0
+		var rm := MeshInstance3D.new(); rm.mesh = rim_m; rm.position = Vector3(cos(a) * 3.05, 0.0, sin(a) * 3.05)
+		saucer.add_child(rm)
+
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = Color(0.28, 0.96, 0.82, 0.24)
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var beam := MeshInstance3D.new()
+	var bm := CylinderMesh.new(); bm.top_radius = 1.1; bm.bottom_radius = 2.4; bm.height = 3.2; bm.material = beam_mat
+	beam.mesh = bm; beam.position = Vector3(0.0, 1.35, 0.0)
+	_comet_ufo_root.add_child(beam)
+
+	var sky_beam := MeshInstance3D.new()
+	var sbm := CylinderMesh.new(); sbm.top_radius = 0.14; sbm.bottom_radius = 0.65; sbm.height = 48.0; sbm.material = beam_mat
+	sky_beam.mesh = sbm; sky_beam.position = Vector3(0.0, 25.0, 0.0)
+	_comet_ufo_root.add_child(sky_beam)
+
+	var u_lbl := Label3D.new()
+	u_lbl.font = ConfigManager.get_ui_font()
+	u_lbl.text = ConfigManager.t("ufo_comet_sign")
+	u_lbl.position = Vector3(0.0, 4.4, 0.0)
+	u_lbl.pixel_size = 0.0058
+	u_lbl.font_size = 34
+	u_lbl.modulate = Color(0.45, 0.98, 1.0)
+	u_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_reg_lang_prop(u_lbl, "ufo_comet_sign", true)
+	_comet_ufo_root.add_child(u_lbl)
+
+	var ub := StaticBody3D.new()
+	ub.collision_layer = 2; ub.collision_mask = 0
+	ub.position = Vector3(0.0, 1.65, 0.0)
+	var ucs := CollisionShape3D.new(); var usp := SphereShape3D.new(); usp.radius = 3.6; ucs.shape = usp
+	ub.add_child(ucs)
+	ub.set_meta("interact_id", "comet_ufo_board")
+	ub.set_meta("interact_title", ConfigManager.t("prop_comet_ufo_board"))
+	_reg_lang_prop(ub, "prop_comet_ufo_board")
+	_comet_ufo_root.add_child(ub)
+
+
 func _build_comet_tail_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1952,7 +2161,7 @@ func _sync_dynamic_balloons(delta: float) -> void:
 	_sync_comet_collider_pool(ref_pos, near_comets, false)
 	_update_comet_mist_trail(delta, ref_pos, near_comets)
 
-	# Keep bells anchored to drifting balloons synced
+	# Keep bells & 50 artifacts anchored to drifting balloons synced
 	for bell_i: int in range(bells.size()):
 		var b_info: Dictionary = bells[bell_i]
 		var parent_bi := int(b_info.get("balloon_idx", -1))
@@ -1962,6 +2171,21 @@ func _sync_dynamic_balloons(delta: float) -> void:
 			var br := _bell_nodes[bell_i]["root"] as Node3D
 			if is_instance_valid(br):
 				br.position = np
+
+	for art: Dictionary in _artifacts:
+		var bi_a := int(art["balloon_idx"])
+		var np_a := (clouds[bi_a]["pos"] as Vector3) + (art["offset"] as Vector3)
+		art["pos"] = np_a
+		var ab_n := art.get("body") as StaticBody3D
+		if is_instance_valid(ab_n):
+			ab_n.position = np_a
+		_apply_artifact_instance(int(art["idx"]))
+
+	if is_instance_valid(_comet_ufo_root) and _highest_comet_idx >= 0 and _highest_comet_idx < clouds.size():
+		_comet_ufo_root.position = clouds[_highest_comet_idx]["pos"] as Vector3
+		var u_mesh := _comet_ufo_root.get_node_or_null("SaucerMeshRoot") as Node3D
+		if u_mesh:
+			u_mesh.rotation.y = _anim_t * 0.85
 
 
 func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: bool) -> void:
@@ -1981,8 +2205,15 @@ func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: 
 	var max_d2 := 72.0 * 72.0
 	for ci: int in near_comets:
 		var d2 := (clouds[ci]["pos"] as Vector3).distance_squared_to(ref_pos)
-		if d2 <= max_d2:
+		if d2 <= max_d2 or ci == _highest_comet_idx:
 			cands.append({"ci": ci, "d2": d2})
+	if _highest_comet_idx >= 0 and absf(float(clouds[_highest_comet_idx]["base_pos"].y) - ref_pos.y) <= 120.0:
+		var has_hi := false
+		for item: Dictionary in cands:
+			if int(item["ci"]) == _highest_comet_idx:
+				has_hi = true; break
+		if not has_hi:
+			cands.append({"ci": _highest_comet_idx, "d2": (clouds[_highest_comet_idx]["pos"] as Vector3).distance_squared_to(ref_pos)})
 	if cands.size() > COMET_COL_POOL_COUNT:
 		cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d2"]) < float(b["d2"]))
 		cands.resize(COMET_COL_POOL_COUNT)
@@ -2020,6 +2251,7 @@ func _sync_comet_collider_pool(ref_pos: Vector3, near_comets: Array[int], snap: 
 			var cyl_n := sl_new["cyl"] as CylinderShape3D
 			cyl_n.radius = float(c["radius"]) * 0.96
 			sb_n.set_meta("sky_cloud_idx", ci)
+			sb_n.set_meta("sky_is_comet", true)
 			if c.has("jump_vy"):
 				sb_n.set_meta("sky_jump_velocity", float(c["jump_vy"]))
 			sb_n.collision_layer = 1
@@ -2344,6 +2576,21 @@ func activate_sky_prop(prop_id: String, p_player: Node3D) -> Dictionary:
 			_emit_burst_at((clouds[f_idx]["pos"] as Vector3) + Vector3(0.0, 5.5, 0.0), true)
 			beacon_activated.emit(f_idx, "firework", fw_bonus)
 			return {"kind": "firework", "idx": f_idx, "bonus": fw_bonus}
+	elif prop_id.begins_with("balloon_artifact_"):
+		var a_idx := int(prop_id.trim_prefix("balloon_artifact_"))
+		if a_idx >= 0 and a_idx < _artifacts.size():
+			var first_art := not _collected_artifacts.has(a_idx)
+			_collected_artifacts[a_idx] = true
+			_apply_artifact_instance(a_idx)
+			var specs := CasinoRoom.PAINTING_SPECS
+			var pick_spec: Dictionary = specs[randi() % specs.size()]
+			if specs.size() > 1 and str(pick_spec["id"]) == _last_artifact_game_id:
+				pick_spec = specs[(specs.find(pick_spec) + 1 + (randi() % (specs.size() - 1))) % specs.size()]
+			_last_artifact_game_id = str(pick_spec["id"])
+			var bonus := 100 if first_art else 15
+			AudioSfx.play_powerup()
+			_emit_burst_at(_artifacts[a_idx]["pos"] as Vector3, true)
+			return {"kind": "artifact_game", "idx": a_idx, "first": first_art, "bonus": bonus, "game_id": _last_artifact_game_id, "raw_title": str(pick_spec["title"])}
 	elif prop_id == "balloon_kiosk":
 		if is_instance_valid(p_player):
 			var target_bi := -1
@@ -2438,7 +2685,37 @@ func _sync_all_saved_positions() -> void:
 			if is_instance_valid(br):
 				br.position = np
 				br.reset_physics_interpolation()
+	for art: Dictionary in _artifacts:
+		var bi_a := int(art["balloon_idx"])
+		var np_a := (clouds[bi_a]["pos"] as Vector3) + (art["offset"] as Vector3)
+		art["pos"] = np_a
+		var ab_n := art.get("body") as StaticBody3D
+		if is_instance_valid(ab_n):
+			ab_n.position = np_a
+			ab_n.reset_physics_interpolation()
+		_apply_artifact_instance(int(art["idx"]))
+	if is_instance_valid(_comet_ufo_root) and _highest_comet_idx >= 0 and _highest_comet_idx < clouds.size():
+		_comet_ufo_root.position = clouds[_highest_comet_idx]["pos"] as Vector3
+		_comet_ufo_root.reset_physics_interpolation()
 	_sync_beacons()
+
+
+func get_highest_comet_index() -> int:
+	return _highest_comet_idx
+
+
+func get_highest_comet_pos() -> Vector3:
+	if _highest_comet_idx >= 0 and _highest_comet_idx < clouds.size():
+		return clouds[_highest_comet_idx]["pos"] as Vector3
+	return Vector3(0.0, 350.0, 0.0)
+
+
+func get_artifact_count() -> int:
+	return _artifacts.size()
+
+
+func get_collected_artifact_count() -> int:
+	return _collected_artifacts.size()
 
 
 func reset_state() -> void:
@@ -2450,6 +2727,8 @@ func reset_state() -> void:
 	_unlocked_checkpoints.clear()
 	_fired_beacons.clear()
 	_bells_rung.clear()
+	_collected_artifacts.clear()
+	_last_artifact_game_id = ""
 	_hoop_cd.clear()
 	_crown_claimed = false
 	_anim_t = 0.0
@@ -2491,6 +2770,10 @@ func get_save_state() -> Dictionary:
 	for k in _bells_rung.keys():
 		bl_arr.append(int(k))
 	bl_arr.sort()
+	var art_arr: Array[int] = []
+	for k in _collected_artifacts.keys():
+		art_arr.append(int(k))
+	art_arr.sort()
 	var lifts_sv: Dictionary = {}
 	for k in _burner_lift_t.keys():
 		lifts_sv[str(k)] = float(_burner_lift_t[k])
@@ -2506,6 +2789,7 @@ func get_save_state() -> Dictionary:
 		"checkpoints": cp_arr,
 		"fired_beacons": fw_arr,
 		"bells_rung": bl_arr,
+		"artifacts": art_arr,
 		"anim_t": _anim_t,
 		"combo_streak": _combo_streak,
 		"burner_lifts": lifts_sv,
@@ -2565,6 +2849,13 @@ func apply_save_state(st: Dictionary) -> void:
 	if bl_arr is Array:
 		for v in (bl_arr as Array):
 			_bells_rung[int(v)] = true
+	var art_arr: Variant = st.get("artifacts", [])
+	if art_arr is Array:
+		for v in (art_arr as Array):
+			var ai := int(v)
+			if ai >= 0 and ai < _artifacts.size():
+				_collected_artifacts[ai] = true
+				_apply_artifact_instance(ai)
 	_sync_all_saved_positions()
 	for ci: int in _comet_indices:
 		var orb := _eval_comet_orbit(clouds[ci], _anim_t)
