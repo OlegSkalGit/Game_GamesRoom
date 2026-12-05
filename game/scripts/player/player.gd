@@ -397,9 +397,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		if not on_floor:
 			velocity.y -= GRAVITY * delta
-			if not deep_underground and (_sky_airborne or global_position.y > 18.0) and velocity.y < -0.7 and Input.is_physical_key_pressed(KEY_SPACE):
+			if not deep_underground and _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
 				_is_gliding = true
-				velocity.y = maxf(velocity.y, lerpf(velocity.y, -2.1, clampf(delta * 11.5, 0.0, 1.0)))
+				var glide_cap := -7.5
+				if velocity.y < glide_cap:
+					velocity.y = lerpf(velocity.y, glide_cap, clampf(delta * 3.4, 0.0, 1.0))
+				else:
+					velocity.y += GRAVITY * 0.45 * delta
 				if not was_gliding and _glide_sfx_cd <= 0.0:
 					_glide_sfx_cd = 0.8
 					AudioSfx.play_boost_whoosh()
@@ -433,7 +437,7 @@ func _physics_process(delta: float) -> void:
 	var is_sprinting := Input.is_physical_key_pressed(KEY_SHIFT)
 	var spd := SPRINT_SPEED if is_sprinting else WALK_SPEED
 	if _is_gliding:
-		spd *= 1.42
+		spd *= 1.22
 	if _speed_boost_t > 0.0:
 		spd *= 1.42
 	if in_water_zone:

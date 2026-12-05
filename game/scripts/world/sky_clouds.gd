@@ -555,10 +555,10 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 		d_ax2 = (d_ax2 + Vector3(0.0, rng.randf_range(-0.11, 0.11), 0.0)).normalized()
 		d_ax2 = (d_ax2 - d_ax1 * d_ax2.dot(d_ax1)).normalized()
 
-		# Each comet gets a unique elliptical orbit size & linear speed from player walk to sprint speed
+		# Each comet gets a unique elliptical orbit size & individual speed (1.3-2.0x slower than walk..sprint)
 		var orbit_rx := rng.randf_range(6.8, 16.5)
 		var orbit_rz := orbit_rx * rng.randf_range(0.54, 0.86)
-		var orbit_lin_spd := rng.randf_range(PlayerController.WALK_SPEED, PlayerController.SPRINT_SPEED)
+		var orbit_lin_spd := rng.randf_range(PlayerController.WALK_SPEED, PlayerController.SPRINT_SPEED) / rng.randf_range(1.3, 2.0)
 		var eff_r := sqrt((orbit_rx * orbit_rx + orbit_rz * orbit_rz) * 0.5)
 		var ang_spd := orbit_lin_spd / maxf(eff_r, 0.5)
 		var orbit_dir := -1.0 if rng.randf() < 0.5 else 1.0

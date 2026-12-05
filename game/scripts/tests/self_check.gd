@@ -1673,6 +1673,24 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	var reg_gain: float = peak_cloud_y - c0_p.y
 	if not _check(reg_gain >= 7.0, "Balloon/cloud jump peak height too low: %.2f m" % reg_gain): return
 
+	# Verify gentle sky-airborne glide (NOT on non-balloon hills above 18m, and smoothly eases toward ~-7.5 m/s without hover-slam!)
+	player.global_position = Vector3(0.0, 26.0, 0.0)
+	player._sky_airborne = false
+	player.velocity = Vector3(0.0, -14.0, 0.0)
+	player.reset_physics_interpolation()
+	Input.parse_input_event(func_make_key(KEY_SPACE, true)); Input.flush_buffered_events()
+	await get_tree().physics_frame
+	if not _check(not player.is_gliding() and player.velocity.y <= -14.0, "Normal hill fall must NOT trigger sky glide (gliding=%s vy=%.2f)" % [str(player.is_gliding()), player.velocity.y]): return
+	player.global_position = Vector3(0.0, 120.0, 0.0)
+	player._sky_airborne = true
+	player.velocity = Vector3(0.0, -20.0, 0.0)
+	player.reset_physics_interpolation()
+	for _gf in range(18):
+		await get_tree().physics_frame
+	var g_vy := player.velocity.y
+	Input.parse_input_event(func_make_key(KEY_SPACE, false)); Input.flush_buffered_events()
+	if not _check(player.is_gliding() and g_vy > -18.0 and g_vy < -6.5, "Sky-airborne glide must gently cushion fall without abrupt hover lock (gliding=%s vy=%.2f)" % [str(player.is_gliding()), g_vy]): return
+
 	# Verify every 20th balloon has a Red Top instead of standard crown circle ring
 	var super_idxs: Array[int] = sc_node.get_super_bounce_indices()
 	if not _check(super_idxs.size() == int(bal_cnt / 20) and sc_node._super_cap_mm != null and sc_node._super_cap_mm.multimesh.instance_count == super_idxs.size(), "Expected every 20th balloon (%d/%d) to have Red Top cap" % [super_idxs.size(), bal_cnt]): return
@@ -1766,12 +1784,14 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	var super_gain: float = peak_super_y - sb_pos.y
 	if not _check(super_gain >= reg_gain * 1.80, "Red-top balloon bounce height must be ~2x regular (super=%.2f vs reg=%.2f)" % [super_gain, reg_gain]): return
 
-	# Verify 1000 Comets: elliptical orbits (walk..sprint speed), color-scaled jump (casino 5.4 .. red-balloon ~22.34), long shader tails & mist!
+	# Verify 1000 Comets: elliptical orbits with per-comet varied speeds (1.3-2x slower than walk..sprint), color-scaled jump & shader tails!
 	var first_comet_i := int(sc_node._comet_indices[0])
 	var c_info: Dictionary = sc_node.clouds[first_comet_i]
 	if not _check(float(c_info.get("base_pos", Vector3.ZERO).y) > float(sc_node.clouds[beacon_i]["base_pos"].y), "Comet belt must start above balloons"): return
 	var rx_seen_min := 1e9
 	var rx_seen_max := 0.0
+	var ls_seen_min := 1e9
+	var ls_seen_max := 0.0
 	var blue_comet_i := -1
 	var red_comet_i := -1
 	for ci_chk: int in sc_node._comet_indices:
@@ -1781,12 +1801,14 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		var ls_c := float(cd.get("orbit_lin_spd", 0.0))
 		rx_seen_min = minf(rx_seen_min, rx_c)
 		rx_seen_max = maxf(rx_seen_max, rx_c)
-		if not _check(rx_c >= 6.0 and rz_c > 2.5 and rz_c < rx_c and ls_c >= player.WALK_SPEED - 0.05 and ls_c <= player.SPRINT_SPEED + 0.05, "Comet %d invalid elliptical orbit rx=%.2f rz=%.2f spd=%.2f" % [ci_chk, rx_c, rz_c, ls_c]): return
+		ls_seen_min = minf(ls_seen_min, ls_c)
+		ls_seen_max = maxf(ls_seen_max, ls_c)
+		if not _check(rx_c >= 6.0 and rz_c > 2.5 and rz_c < rx_c and ls_c >= (player.WALK_SPEED / 2.0) - 0.05 and ls_c <= (player.SPRINT_SPEED / 1.3) + 0.05, "Comet %d invalid elliptical orbit rx=%.2f rz=%.2f spd=%.2f" % [ci_chk, rx_c, rz_c, ls_c]): return
 		if int(cd.get("pal_idx", -1)) == 0 and blue_comet_i < 0:
 			blue_comet_i = ci_chk
 		elif int(cd.get("pal_idx", -1)) == sc_node.COMET_PALETTES.size() - 1 and red_comet_i < 0:
 			red_comet_i = ci_chk
-	if not _check(rx_seen_max - rx_seen_min >= 4.0 and blue_comet_i >= 0 and red_comet_i >= 0, "Comets must vary orbit sizes and cover min-to-max color jump tiers"): return
+	if not _check(rx_seen_max - rx_seen_min >= 4.0 and ls_seen_max - ls_seen_min >= 2.5 and blue_comet_i >= 0 and red_comet_i >= 0, "Comets must vary orbit sizes, individual speeds, and cover min-to-max color jump tiers"): return
 	if not _check(sc_node._comet_tail_mm != null and sc_node._comet_tail_mat is ShaderMaterial and sc_node._comet_mist_mm != null, "Comet shader tails or mist trail MultiMesh missing"): return
 	# Smooth motion check (no sharp velocity reversals along elliptical orbit)
 	var orb_prev: Vector3 = sc_node._eval_comet_orbit(sc_node.clouds[first_comet_i], sc_node._anim_t)["vel"]

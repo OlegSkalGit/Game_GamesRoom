@@ -778,14 +778,14 @@ func _process(delta: float) -> void:
 		AudioSfx.set_ambient_state(_world.weather.get_rain_amount(), _world.weather.get_wind_strength(), indoors, water_prox, roulette_prox)
 		if not _is_driving:
 			if _sky_hud_panel and _sky_hud_lbl:
-				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (_player.global_position.y >= 20.0 or _player.is_sky_airborne())
+				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (_player.is_sky_airborne() or _player.global_position.y >= 34.0)
 				_sky_hud_panel.visible = show_sky
 				if show_sky and _world.sky_clouds:
 					var alt_m := int(round(_player.global_position.y))
 					var combo_m: int = _world.sky_clouds.get_combo_multiplier()
 					var streak_n: int = _world.sky_clouds.get_streak_count()
 					var zone_s := (ConfigManager.t("hud_zone_comets") % _world.sky_clouds.get_comet_count()) if _player.global_position.y >= 332.0 else (ConfigManager.t("hud_zone_balloons") % _world.sky_clouds.get_balloon_count())
-					var glide_s := ConfigManager.t("hud_gliding_active") if _player.is_gliding() else (ConfigManager.t("hud_glide_ready") if not _player.is_on_floor() else zone_s)
+					var glide_s := ConfigManager.t("hud_gliding_active") if _player.is_gliding() else (ConfigManager.t("hud_glide_ready") if (_player.is_sky_airborne() and not _player.is_on_floor()) else zone_s)
 					_sky_hud_lbl.text = ConfigManager.t("hud_sky_combo") % [alt_m, combo_m, streak_n, glide_s]
 					if _quest_hud_lbl and _quests and not _quests.is_completed("sky_luna_park"):
 						_quest_hud_lbl.text = _quests.get_hud_summary("sky_luna_park")
