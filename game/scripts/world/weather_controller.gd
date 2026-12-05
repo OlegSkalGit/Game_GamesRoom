@@ -488,7 +488,7 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_aerial_perspective = 0.0
 			env.fog_sky_affect = 0.0
-			env.fog_density = 0.0125 if in_lava else lerpf(0.002, 0.016, ug_t)
+			env.fog_density = 0.0052 if in_lava else lerpf(0.002, 0.016, ug_t)
 		else:
 			env.fog_mode = Environment.FOG_MODE_DEPTH
 			env.fog_sky_affect = 0.0

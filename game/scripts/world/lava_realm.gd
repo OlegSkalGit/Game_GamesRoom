@@ -1,11 +1,12 @@
 extends Node3D
 
-# Volcanic Mountain Cavern Dungeon (Y ≈ -62 .. -30m), strictly culled unless player warps into Lava (y < -36m):
-# - 10 Entry Stone Terraces reached randomly from the 20 crimson Labyrinth Portals
-# - Carved basalt ridges, rough stone bridges & cliff steps supported by rock pillars reaching down into the magma sea
-# - Multi-level mountain canyon terrain with irregular cavern walls, domed ceiling, 78 rock columns, 145 stalactites & embers
-# - 260 bubbling magma spheres & 40 flying jagged volcanic magma boulders over chasms
-# - 10 Ancient Stone Archway Exit Portals returning player to random open spots inside the Labyrinth
+# Grand Subterranean Volcanic Fortress & Magma Catacomb Dungeon (Y ≈ -62 .. -22m, ~400m Cavern Span):
+# - Strictly culled unless player warps into Lava (y < -36m)
+# - 10 Entry Crypts & Citadel Chambers reached randomly from the 20 crimson Labyrinth Portals
+# - Vaulted stone-brick corridors with lancet magma-view windows, overhead arches, corner keep towers,
+#   sunken lava crypts (-58.2m), chasm viaducts, towering magma cascades (-30m -> -61.8m), and high battlements (-41m)
+# - Giant cavernous dome (-20..-30m) with 115 basalt pillars, 220 stalactites, 360 rising magma bubbles & 65+ hazards
+# - 10 Outer Bastion Exit Sanctuaries returning the player to random open spots inside BasementLabyrinth
 
 signal lava_hazard_hit(reason: String)
 signal exit_to_dungeon_requested
@@ -13,10 +14,13 @@ signal exit_to_dungeon_requested
 const LAVA_SEA_Y := -61.8
 const LAVA_DEATH_Y := -59.1
 const START_Y := -55.0
+const CAVERN_RADIUS := 196.0
 
 var _player: Node3D
 var _entry_spots: Array[Vector3] = []
-var _active_entry_pos: Vector3 = Vector3(18.0, START_Y + 0.15, 0.0)
+var _entry_yaws: Array[float] = []
+var _active_entry_pos: Vector3 = Vector3(25.0, START_Y + 0.16, 0.0)
+var _active_entry_yaw: float = 0.0
 var _exit_portals: Array[Dictionary] = [] # {"pos": Vector3, "ring": Node3D}
 var _elev_bounds: Vector2 = Vector2(START_Y, START_Y)
 var _bubbles: Array[Dictionary] = []
@@ -27,6 +31,7 @@ var _hazard_mm: MultiMeshInstance3D
 var _embers_particles: GPUParticles3D
 var _lava_mat: ShaderMaterial
 var _rock_mat: StandardMaterial3D
+var _dungeon_mat: StandardMaterial3D
 var _light_pool: Array[OmniLight3D] = []
 var _portal_lights: Array[Dictionary] = []
 var _exit_spinners: Array[Node3D] = []
@@ -62,8 +67,9 @@ func build_lava_realm(p_player: Node3D) -> void:
 	_built = true
 	_player = p_player
 	_rock_mat = _make_basalt_rock_material()
+	_dungeon_mat = _make_dungeon_masonry_material()
 	_build_cavern_shell_and_sea()
-	_build_courses_bridges_and_portals()
+	_build_dungeon_fortress_and_portals()
 	_build_mountain_formations()
 	_build_rising_bubbles()
 	_build_flying_hazards()
@@ -72,6 +78,10 @@ func build_lava_realm(p_player: Node3D) -> void:
 	visible = false
 	set_process(false)
 	set_physics_process(false)
+
+
+func get_cavern_radius() -> float:
+	return CAVERN_RADIUS
 
 
 func get_entry_spots() -> Array[Vector3]:
@@ -131,7 +141,8 @@ func pick_random_entry_pos(rng_seed_offset: int = -1) -> Vector3:
 	if _entry_spots.is_empty():
 		return _active_entry_pos
 	var idx := (rng_seed_offset % _entry_spots.size()) if rng_seed_offset >= 0 else (randi() % _entry_spots.size())
-	_active_entry_pos = _entry_spots[idx] + Vector3(0.0, 0.16, 0.0)
+	_active_entry_pos = _entry_spots[idx] + Vector3(0.0, 0.18, 0.0)
+	_active_entry_yaw = _entry_yaws[idx] if idx < _entry_yaws.size() else atan2(-_active_entry_pos.x, -_active_entry_pos.z)
 	return _active_entry_pos
 
 
@@ -148,9 +159,8 @@ func enter_from_portal(p_player: Node3D) -> Vector3:
 			p_player.set("velocity", Vector3.ZERO)
 		if p_player.has_method("reset_physics_interpolation"):
 			p_player.call("reset_physics_interpolation")
-		var out_ang := atan2(-dest.x, -dest.z)
 		if p_player.has_method("set_view_angles"):
-			p_player.call("set_view_angles", out_ang, -0.10)
+			p_player.call("set_view_angles", _active_entry_yaw, -0.06)
 	set_zone_active(true)
 	return dest
 
@@ -160,10 +170,9 @@ func _respawn_at_lava_start(reason: String) -> void:
 		return
 	_hit_cooldown = 1.05
 	_player.global_position = _active_entry_pos
-	if "velocity" in _player:
-		p_set_vel(Vector3.ZERO)
+	p_set_vel(Vector3.ZERO)
 	if _player.has_method("set_view_angles"):
-		_player.call("set_view_angles", atan2(-_active_entry_pos.x, -_active_entry_pos.z), -0.10)
+		_player.call("set_view_angles", _active_entry_yaw, -0.06)
 	if _player.has_method("reset_physics_interpolation"):
 		_player.call("reset_physics_interpolation")
 	AudioSfx.play_horror_scare()
@@ -199,27 +208,79 @@ func _make_basalt_rock_material() -> StandardMaterial3D:
 	mat.albedo_texture = tex
 	mat.albedo_color = Color.WHITE
 	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.86
-	mat.metallic = 0.05
+	mat.roughness = 0.88
+	mat.metallic = 0.04
 	return mat
 
 
-func _tri_uv(v: Vector3) -> Vector2:
-	return Vector2((v.x + v.z) * 0.14, v.y * 0.18 + (v.x - v.z) * 0.04)
+func _make_dungeon_masonry_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	var brick_tex := load("res://assets/textures/python3d/stone_brick.png") as Texture2D
+	if brick_tex != null:
+		mat.albedo_texture = brick_tex
+	else:
+		mat.albedo_texture = _rock_mat.albedo_texture
+	mat.albedo_color = Color.WHITE
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.82
+	mat.metallic = 0.08
+	return mat
 
 
-func _emit_shaded_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col_a: Color, col_b: Color, col_c: Color) -> void:
-	st.set_color(col_a); st.set_uv(_tri_uv(a)); st.add_vertex(a)
-	st.set_color(col_b); st.set_uv(_tri_uv(b)); st.add_vertex(b)
-	st.set_color(col_c); st.set_uv(_tri_uv(c)); st.add_vertex(c)
+func _tri_uv(v: Vector3, scale_uv: float = 0.16) -> Vector2:
+	return Vector2((v.x + v.z) * scale_uv, v.y * (scale_uv * 1.25) + (v.x - v.z) * (scale_uv * 0.28))
+
+
+func _emit_shaded_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col_a: Color, col_b: Color, col_c: Color, scale_uv: float = 0.16) -> void:
+	st.set_color(col_a); st.set_uv(_tri_uv(a, scale_uv)); st.add_vertex(a)
+	st.set_color(col_b); st.set_uv(_tri_uv(b, scale_uv)); st.add_vertex(b)
+	st.set_color(col_c); st.set_uv(_tri_uv(c, scale_uv)); st.add_vertex(c)
 
 
 func _rock_shade_at(p: Vector3, top_bias: float = 0.0) -> Color:
-	# Textured volcanic mountain basalt + warm upward magma glow near sea level
-	var heat := clampf((LAVA_SEA_Y + 9.5 - p.y) / 9.5, 0.0, 1.0)
-	var base := Color(0.32, 0.28, 0.29).lerp(Color(0.50, 0.44, 0.41), clampf(top_bias, 0.0, 1.0))
-	var glow := Color(0.84, 0.28, 0.09)
-	return base.lerp(glow, heat * heat * 0.78)
+	var heat := clampf((LAVA_SEA_Y + 10.5 - p.y) / 10.5, 0.0, 1.0)
+	var base := Color(0.28, 0.24, 0.26).lerp(Color(0.46, 0.40, 0.38), clampf(top_bias, 0.0, 1.0))
+	var glow := Color(0.86, 0.28, 0.09)
+	return base.lerp(glow, heat * heat * 0.72)
+
+
+func _dungeon_shade_at(p: Vector3, top_bias: float = 0.0) -> Color:
+	# Ancient blackened dungeon stone blocks lit by warm magma bounce near the floor
+	var heat := clampf((LAVA_SEA_Y + 9.0 - p.y) / 9.0, 0.0, 1.0)
+	var base := Color(0.26, 0.24, 0.27).lerp(Color(0.52, 0.47, 0.45), clampf(top_bias, 0.0, 1.0))
+	var glow := Color(0.76, 0.30, 0.12)
+	return base.lerp(glow, heat * heat * 0.54)
+
+
+func _emit_box(st: SurfaceTool, col_body: StaticBody3D, center: Vector3, sz: Vector3, rot_basis: Basis = Basis.IDENTITY, make_col: bool = true, tint_top: float = 0.45, use_dungeon_col: bool = false, uv_scale: float = 0.24) -> void:
+	if make_col and col_body != null:
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = sz
+		cs.shape = bx
+		cs.transform = Transform3D(rot_basis, center)
+		col_body.add_child(cs)
+	if st == null:
+		return
+	var h := sz * 0.5
+	var pts := [
+		center + rot_basis * Vector3(-h.x, -h.y, -h.z), center + rot_basis * Vector3(h.x, -h.y, -h.z),
+		center + rot_basis * Vector3(h.x, h.y, -h.z), center + rot_basis * Vector3(-h.x, h.y, -h.z),
+		center + rot_basis * Vector3(-h.x, -h.y, h.z), center + rot_basis * Vector3(h.x, -h.y, h.z),
+		center + rot_basis * Vector3(h.x, h.y, h.z), center + rot_basis * Vector3(-h.x, h.y, h.z),
+	]
+	var faces := [[3, 2, 1, 0], [4, 5, 6, 7], [0, 3, 7, 4], [5, 6, 2, 1], [3, 2, 6, 7], [0, 4, 5, 1]]
+	for fi: int in range(faces.size()):
+		var f: Array = faces[fi]
+		var is_top := (fi == 4)
+		var shade_b := tint_top if is_top else (tint_top * 0.34)
+		var a: Vector3 = pts[f[0]]; var b: Vector3 = pts[f[1]]; var c: Vector3 = pts[f[2]]; var d: Vector3 = pts[f[3]]
+		var ca := _dungeon_shade_at(a, shade_b) if use_dungeon_col else _rock_shade_at(a, shade_b)
+		var cb := _dungeon_shade_at(b, shade_b) if use_dungeon_col else _rock_shade_at(b, shade_b)
+		var cc := _dungeon_shade_at(c, shade_b) if use_dungeon_col else _rock_shade_at(c, shade_b)
+		var cd := _dungeon_shade_at(d, shade_b) if use_dungeon_col else _rock_shade_at(d, shade_b)
+		_emit_shaded_tri(st, a, b, d, ca, cb, cd, uv_scale)
+		_emit_shaded_tri(st, b, c, d, cb, cc, cd, uv_scale)
 
 
 func _build_cavern_shell_and_sea() -> void:
@@ -229,15 +290,15 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 void fragment() {
-	vec2 uv = UV * 52.0;
-	float t = TIME * 0.30;
+	vec2 uv = UV * 92.0;
+	float t = TIME * 0.34;
 	float w1 = sin(uv.x * 1.45 + t + cos(uv.y * 1.25 - t * 0.72));
 	float w2 = cos(uv.y * 1.85 - t * 0.95 + sin(uv.x * 0.98 + t * 0.8));
 	float w3 = sin((uv.x - uv.y) * 2.9 + t * 0.55);
 	float crack = smoothstep(0.32, 0.90, 0.38 + 0.36 * sin((w1 + w2) * 2.2) + 0.26 * w3);
-	vec3 crust = vec3(0.10, 0.025, 0.018);
-	vec3 magma = vec3(0.90, 0.24, 0.03) * (0.95 + 0.55 * crack);
-	vec3 hot_core = vec3(1.0, 0.64, 0.14) * pow(crack, 3.8) * 0.85;
+	vec3 crust = vec3(0.09, 0.022, 0.015);
+	vec3 magma = vec3(0.92, 0.24, 0.03) * (0.95 + 0.58 * crack);
+	vec3 hot_core = vec3(1.0, 0.66, 0.16) * pow(crack, 3.6) * 0.88;
 	ALBEDO = mix(crust, magma, crack) + hot_core;
 }
 """
@@ -247,7 +308,7 @@ void fragment() {
 	var sea := MeshInstance3D.new()
 	sea.name = "LavaSeaFloor"
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(280.0, 280.0)
+	pm.size = Vector2(460.0, 460.0)
 	sea.mesh = pm
 	sea.material_override = _lava_mat
 	sea.position = Vector3(0.0, LAVA_SEA_Y, 0.0)
@@ -256,14 +317,14 @@ void fragment() {
 
 	var cav_noise := FastNoiseLite.new()
 	cav_noise.seed = 55109
-	cav_noise.frequency = 0.048
+	cav_noise.frequency = 0.032
 	cav_noise.fractal_octaves = 3
 
-	# Rugged Mountain Cavern Ceiling Vault (-37.5m ridges up to -27.5m cavernous domes)
+	# Monumental Vaulted Cavern Ceiling Dome (-31m rim soaring up to -19.5m zenith)
 	var ceil_st := SurfaceTool.new()
 	ceil_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const GRID_C := 26
-	const SPAN_C := 240.0
+	const GRID_C := 32
+	const SPAN_C := 430.0
 	var c_pts: Array[Array] = []
 	for iz: int in range(GRID_C + 1):
 		var row: Array[Vector3] = []
@@ -271,21 +332,19 @@ void fragment() {
 		for ix: int in range(GRID_C + 1):
 			var vx := (float(ix) / float(GRID_C) - 0.5) * SPAN_C
 			var rr := Vector2(vx, vz).length()
-			var dome := lerpf(-28.5, -36.5, clampf(rr / 112.0, 0.0, 1.0))
-			var ridge := cav_noise.get_noise_2d(vx * 0.85, vz * 0.85) * 4.2
-			var cy := clampf(dome + ridge, -38.4, -26.8)
+			var dome := lerpf(-20.0, -32.5, clampf(rr / (CAVERN_RADIUS + 8.0), 0.0, 1.0))
+			var ridge := cav_noise.get_noise_2d(vx * 0.72, vz * 0.72) * 5.2
+			var cy := clampf(dome + ridge, -35.0, -18.5)
 			row.append(Vector3(vx, cy, vz))
 		c_pts.append(row)
 	for iz: int in range(GRID_C):
 		for ix: int in range(GRID_C):
-			var p00: Vector3 = c_pts[iz][ix]
-			var p10: Vector3 = c_pts[iz][ix + 1]
-			var p01: Vector3 = c_pts[iz + 1][ix]
-			var p11: Vector3 = c_pts[iz + 1][ix + 1]
-			var ca := Color(0.28, 0.21, 0.22)
-			var cb := Color(0.36, 0.25, 0.23)
-			_emit_shaded_tri(ceil_st, p00, p01, p10, ca, ca, cb)
-			_emit_shaded_tri(ceil_st, p10, p01, p11, cb, ca, ca)
+			var a: Vector3 = c_pts[iz][ix]
+			var b: Vector3 = c_pts[iz][ix + 1]
+			var c: Vector3 = c_pts[iz + 1][ix]
+			var d: Vector3 = c_pts[iz + 1][ix + 1]
+			_emit_shaded_tri(ceil_st, a, b, c, _rock_shade_at(a), _rock_shade_at(b), _rock_shade_at(c))
+			_emit_shaded_tri(ceil_st, b, d, c, _rock_shade_at(b), _rock_shade_at(d), _rock_shade_at(c))
 	ceil_st.generate_normals()
 	var ceil_mi := MeshInstance3D.new()
 	ceil_mi.name = "LavaCavernCeiling"
@@ -294,23 +353,23 @@ void fragment() {
 	ceil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ceil_mi)
 
-	# Jagged Perimeter Mountain Cliffs (36 segments x 8 vertical rock strata rings)
+	# Massive Craggy Cavern Perimeter Walls (~196m radius = ~392m across)
 	var rim_st := SurfaceTool.new()
 	rim_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SEGS := 36
-	const RINGS := 8
+	const SEGS := 56
+	const RINGS := 6
 	var w_rings: Array[Array] = []
 	for ri: int in range(RINGS + 1):
 		var v := float(ri) / float(RINGS)
-		var wy := lerpf(LAVA_SEA_Y - 1.5, -28.0, v)
+		var wy := lerpf(LAVA_SEA_Y - 1.5, -26.5, v)
 		var ring: Array[Vector3] = []
 		for si: int in range(SEGS):
 			var a := float(si) / float(SEGS) * TAU
 			var ca := cos(a)
 			var sa := sin(a)
-			var shelf := sin(v * PI * 3.0 + a * 2.0) * 3.2
-			var n_off := cav_noise.get_noise_3d(ca * 32.0, wy * 1.4, sa * 32.0) * 11.5
-			var rad := clampf(106.0 + n_off + shelf - v * 6.5, 93.0, 124.0)
+			var shelf := sin(v * PI * 3.0 + a * 3.0) * 4.5
+			var n_off := cav_noise.get_noise_3d(ca * 42.0, wy * 1.1, sa * 42.0) * 16.0
+			var rad := clampf(CAVERN_RADIUS + n_off + shelf - v * 9.0, 178.0, 218.0)
 			ring.append(Vector3(ca * rad, wy, sa * rad))
 		w_rings.append(ring)
 	for ri: int in range(RINGS):
@@ -357,89 +416,302 @@ func _add_rough_rock_prism(st: SurfaceTool, center: Vector3, r_bot: float, r_top
 			_emit_shaded_tri(st, ring_t[si], ring_t[s1], top_c, _rock_shade_at(ring_t[si], top_lit), _rock_shade_at(ring_t[s1], top_lit), _rock_shade_at(top_c, top_lit))
 
 
-func _build_courses_bridges_and_portals() -> void:
+func _add_lava_cascade(st_casc: SurfaceTool, pos_top: Vector3, y_bot: float, width: float) -> void:
+	# Glowing vertical magma waterfall ribbon (two crossed curved sheets for rich 3D parallax)
+	var hw := width * 0.5
+	var segs := 6
+	for pass_i: int in range(2):
+		var right := Vector3.RIGHT if pass_i == 0 else Vector3.FORWARD
+		for si: int in range(segs):
+			var v0 := float(si) / float(segs)
+			var v1 := float(si + 1) / float(segs)
+			var y0 := lerpf(pos_top.y, y_bot, v0)
+			var y1 := lerpf(pos_top.y, y_bot, v1)
+			var bulge0 := sin(v0 * PI) * 0.65
+			var bulge1 := sin(v1 * PI) * 0.65
+			var a := Vector3(pos_top.x, y0, pos_top.z) - right * hw + Vector3(bulge0, 0.0, 0.0)
+			var b := Vector3(pos_top.x, y0, pos_top.z) + right * hw + Vector3(bulge0, 0.0, 0.0)
+			var c := Vector3(pos_top.x, y1, pos_top.z) + right * hw + Vector3(bulge1, 0.0, 0.0)
+			var d := Vector3(pos_top.x, y1, pos_top.z) - right * hw + Vector3(bulge1, 0.0, 0.0)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v0 * 2.2)); st_casc.add_vertex(a)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v0 * 2.2)); st_casc.add_vertex(b)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1 * 2.2)); st_casc.add_vertex(d)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v0 * 2.2)); st_casc.add_vertex(b)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v1 * 2.2)); st_casc.add_vertex(c)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1 * 2.2)); st_casc.add_vertex(d)
+
+
+func _build_dungeon_fortress_and_portals() -> void:
 	_entry_spots.clear()
+	_entry_yaws.clear()
 	_exit_portals.clear()
 	_portal_lights.clear()
 	_exit_spinners.clear()
 	_protected_spans.clear()
 
 	var body := StaticBody3D.new()
-	body.name = "LavaBridgesCollider"
+	body.name = "LavaDungeonCollider"
 	body.collision_layer = 1
 	body.collision_mask = 0
 	add_child(body)
 
 	var st_stone := SurfaceTool.new()
 	st_stone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_rock := SurfaceTool.new()
+	st_rock.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_casc := SurfaceTool.new()
+	st_casc.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var add_box := func(col_body: StaticBody3D, center: Vector3, sz: Vector3, rot_basis: Basis = Basis.IDENTITY, make_col: bool = true, tint_top: float = 0.45) -> void:
-		if make_col and col_body != null:
-			var cs := CollisionShape3D.new()
-			var bx := BoxShape3D.new()
-			bx.size = sz
-			cs.shape = bx
-			cs.transform = Transform3D(rot_basis, center)
-			col_body.add_child(cs)
-		var h := sz * 0.5
-		var pts := [
-			center + rot_basis * Vector3(-h.x, -h.y, -h.z), center + rot_basis * Vector3(h.x, -h.y, -h.z),
-			center + rot_basis * Vector3(h.x, h.y, -h.z), center + rot_basis * Vector3(-h.x, h.y, -h.z),
-			center + rot_basis * Vector3(-h.x, -h.y, h.z), center + rot_basis * Vector3(h.x, -h.y, h.z),
-			center + rot_basis * Vector3(h.x, h.y, h.z), center + rot_basis * Vector3(-h.x, h.y, h.z),
-		]
-		var faces := [[3, 2, 1, 0], [4, 5, 6, 7], [0, 3, 7, 4], [5, 6, 2, 1], [3, 2, 6, 7], [0, 4, 5, 1]]
-		for fi: int in range(faces.size()):
-			var f: Array = faces[fi]
-			var is_top := (fi == 4)
-			var shade_b := tint_top if is_top else (tint_top * 0.25)
-			var a: Vector3 = pts[f[0]]; var b: Vector3 = pts[f[1]]; var c: Vector3 = pts[f[2]]; var d: Vector3 = pts[f[3]]
-			var ca := _rock_shade_at(a, shade_b); var cb := _rock_shade_at(b, shade_b)
-			var cc := _rock_shade_at(c, shade_b); var cd := _rock_shade_at(d, shade_b)
-			_emit_shaded_tri(st_stone, a, b, d, ca, cb, cd)
-			_emit_shaded_tri(st_stone, b, c, d, cb, cc, cd)
-
-	var add_cliff_pillar := func(top_pos: Vector3, top_rad: float, bot_rad: float, seed_v: int) -> void:
-		var h := (top_pos.y - 0.15) - (LAVA_SEA_Y - 1.5)
+	var add_foundation_pillar := func(top_pos: Vector3, top_rad: float, bot_rad: float, seed_v: int) -> void:
+		var h := (top_pos.y - 0.35) - (LAVA_SEA_Y - 1.5)
 		if h <= 1.0:
 			return
 		var mid := Vector3(top_pos.x, (LAVA_SEA_Y - 1.5) + h * 0.5, top_pos.z)
-		_add_rough_rock_prism(st_stone, mid, bot_rad, top_rad, h, 8, seed_v, 0.25)
+		_add_rough_rock_prism(st_rock, mid, bot_rad, top_rad, h, 8, seed_v, 0.28)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77791
 
-	var add_bridge_span := func(p0: Vector3, p1: Vector3, width: float, with_steps: bool = false) -> void:
-		_protected_spans.append({"a": p0, "b": p1, "r": width + 2.8})
+	var brazier_spots: Array[Vector3] = []
+	var wall_torches: Array[Vector3] = []
+	var chambers: Array[Dictionary] = []
+	var edge_hazards_meta: Array[Dictionary] = []
+
+	_elev_bounds = Vector2(START_Y, START_Y)
+	var track_y := func(y_val: float) -> void:
+		_elev_bounds.x = minf(_elev_bounds.x, y_val)
+		_elev_bounds.y = maxf(_elev_bounds.y, y_val)
+
+	# Helper: build a vaulted stone-brick Dungeon Chamber (square floor + tapered crag base +
+	# 4 corner masonry piers + overhead coffered stone vault canopy + corner torches)
+	var build_chamber := func(pos: Vector3, half_w: float, roof_h: float, style: String, seed_v: int) -> void:
+		track_y.call(pos.y)
+		_protected_spans.append({"a": pos, "b": pos, "r": half_w + 3.2})
+		# Thick dungeon floor flagstone slab + dark bevel trim underneath
+		_emit_box(st_stone, body, pos - Vector3(0.0, 0.32, 0.0), Vector3(half_w * 2.0, 0.64, half_w * 2.0), Basis.IDENTITY, true, 0.68, true, 0.22)
+		_emit_box(st_stone, null, pos - Vector3(0.0, 0.85, 0.0), Vector3(half_w * 1.65, 0.48, half_w * 1.65), Basis.IDENTITY, false, 0.22, true, 0.18)
+		add_foundation_pillar.call(pos, half_w * 0.72, half_w * 1.15, seed_v)
+
+		var yaw_c := float(seed_v % 4) * (PI * 0.25) if style == "bastion" else 0.0
+		var b_rot := Basis(Vector3.UP, yaw_c)
+		var corner_off := half_w - 0.68
+		var corners := [
+			Vector3(-corner_off, 0.0, -corner_off), Vector3(corner_off, 0.0, -corner_off),
+			Vector3(-corner_off, 0.0, corner_off), Vector3(corner_off, 0.0, corner_off),
+		]
+		# 4 massive corner stone-brick columns supporting vaulted overhead ceiling dome
+		var pier_w := 1.05 if half_w >= 4.2 else 0.82
+		for ci: int in range(4):
+			var cp := pos + b_rot * (corners[ci] as Vector3)
+			_emit_box(st_stone, body, cp + Vector3(0.0, roof_h * 0.5, 0.0), Vector3(pier_w, roof_h, pier_w), b_rot, true, 0.42, true, 0.25)
+			_emit_box(st_stone, null, cp + Vector3(0.0, 0.38, 0.0), Vector3(pier_w + 0.32, 0.76, pier_w + 0.32), b_rot, false, 0.48, true, 0.25)
+			_emit_box(st_stone, null, cp + Vector3(0.0, roof_h - 0.35, 0.0), Vector3(pier_w + 0.35, 0.70, pier_w + 0.35), b_rot, false, 0.35, true, 0.25)
+			if style == "crypt" or style == "citadel" or (ci % 2 == 0):
+				var in_dir := -((b_rot * (corners[ci] as Vector3)).normalized())
+				brazier_spots.append(cp + in_dir * 0.95)
+			else:
+				var in_w := -((b_rot * (corners[ci] as Vector3)).normalized())
+				wall_torches.append(cp + in_w * (pier_w * 0.58) + Vector3(0.0, 2.35, 0.0))
+
+		# Vaulted Stone Ceiling Ribbing & Roof Canopy (clear headroom = roof_h >= 4.2m)
+		if style != "open_tower":
+			_emit_box(st_stone, null, pos + Vector3(0.0, roof_h + 0.24, 0.0), Vector3(half_w * 2.05, 0.48, half_w * 2.05), b_rot, false, 0.28, true, 0.20)
+			# Cross stone vault beams underneath ceiling
+			_emit_box(st_stone, null, pos + Vector3(0.0, roof_h - 0.26, 0.0), Vector3(half_w * 1.92, 0.52, 0.85), b_rot, false, 0.25, true, 0.24)
+			_emit_box(st_stone, null, pos + Vector3(0.0, roof_h - 0.26, 0.0), Vector3(0.85, 0.52, half_w * 1.92), b_rot, false, 0.25, true, 0.24)
+		else:
+			# Battlemented stone keep roof frame (open central skyward vault view)
+			for side_s: Vector3 in [Vector3(0.0, 0.0, -corner_off), Vector3(0.0, 0.0, corner_off)]:
+				_emit_box(st_stone, null, pos + b_rot * side_s + Vector3(0.0, roof_h + 0.20, 0.0), Vector3(half_w * 2.0, 0.50, 0.82), b_rot, false, 0.34, true, 0.22)
+			for side_x: Vector3 in [Vector3(-corner_off, 0.0, 0.0), Vector3(corner_off, 0.0, 0.0)]:
+				_emit_box(st_stone, null, pos + b_rot * side_x + Vector3(0.0, roof_h + 0.20, 0.0), Vector3(0.82, 0.50, half_w * 2.0), b_rot, false, 0.34, true, 0.22)
+
+		if half_w >= 4.2:
+			_portal_lights.append({
+				"pos": pos + Vector3(0.0, minf(roof_h - 0.8, 3.2), 0.0),
+				"col": Color(1.0, 0.46, 0.16) if style != "crypt" else Color(1.0, 0.32, 0.10),
+				"energy": 3.4,
+			})
+
+	# Helper: build a Dungeon Passage / Viaduct connecting Chamber i0 -> Chamber i1
+	# mode = "corridor" (arched stone-brick corridor walls + lancet windows + overhead vault ribs & ceiling),
+	#      = "gallery"  (colonnaded arched bridge with stone roof arcade),
+	#      = "viaduct"  (narrow weathered stone bridge with low battlements + open magma chasm hazards)
+	var connect_chambers := func(i0: int, i1: int, mode: String, has_hazard: bool = false) -> void:
+		var c0: Dictionary = chambers[i0]
+		var c1: Dictionary = chambers[i1]
+		var p0_c: Vector3 = c0["pos"]
+		var p1_c: Vector3 = c1["pos"]
+		var flat_d := Vector3(p1_c.x - p0_c.x, 0.0, p1_c.z - p0_c.z)
+		var flat_len := flat_d.length()
+		if flat_len < 3.0:
+			return
+		var fwd_flat := flat_d / flat_len
+		var trim0 := float(c0["half_w"]) - 0.45
+		var trim1 := float(c1["half_w"]) - 0.45
+		var p0 := p0_c + fwd_flat * trim0
+		var p1 := p1_c - fwd_flat * trim1
 		var dv := p1 - p0
 		var span_len := dv.length()
-		if span_len < 0.4:
+		if span_len < 1.2:
 			return
-		var mid := (p0 + p1) * 0.5
+
+		var width := 3.4 if mode == "corridor" else (2.9 if mode == "gallery" else 2.25)
+		_protected_spans.append({"a": p0, "b": p1, "r": width + 3.2})
+
 		var fwd := dv / span_len
-		var right := fwd.cross(Vector3.UP).normalized() if absf(fwd.y) < 0.96 else Vector3.RIGHT
+		var right := fwd.cross(Vector3.UP).normalized()
 		var up := right.cross(fwd).normalized()
 		var basis_r := Basis(right, up, -fwd)
-		# Main solid walkable rock deck & rough tapered stone keel underneath
-		add_box.call(body, mid - up * 0.22, Vector3(width, 0.44, span_len), basis_r, true, 0.65)
-		add_box.call(null, mid - up * 0.58, Vector3(width * 0.68, 0.42, span_len * 0.96), basis_r, false, 0.18)
-		# Broken weathered stone curb stones along intermittent edges (looks carved into cliffside)
-		var curb_n := maxi(2, int(span_len / 2.2))
-		for ci: int in range(curb_n):
-			if rng.randf() < 0.42:
-				var cu := (float(ci) + 0.5) / float(curb_n)
-				var side := -1.0 if (ci % 2 == 0) else 1.0
-				var cp := p0.lerp(p1, cu) + right * (side * (width * 0.5 - 0.06)) + up * 0.08
-				add_box.call(null, cp, Vector3(0.14, rng.randf_range(0.14, 0.28), rng.randf_range(0.65, 1.35)), basis_r, false, 0.45)
-		if with_steps:
-			var n_steps := clampi(int(round(span_len / 0.72)), 4, 14)
+		var mid := (p0 + p1) * 0.5
+
+		# Solid walkable dungeon deck + underside masonry arch keel
+		_emit_box(st_stone, body, mid - up * 0.28, Vector3(width, 0.56, span_len + 0.6), basis_r, true, 0.68, true, 0.24)
+		_emit_box(st_stone, null, mid - up * 0.78, Vector3(width * 0.72, 0.52, span_len * 0.96), basis_r, false, 0.20, true, 0.20)
+
+		# Carved stone stairs whenever height changes cleanly (> 0.6m vertical change)
+		var dy_abs := absf(p1.y - p0.y)
+		if dy_abs > 0.65:
+			var n_steps := clampi(int(round(dy_abs / 0.26)), 5, 24)
 			var step_b := Basis(Vector3.UP, atan2(fwd.x, fwd.z))
+			var step_d := (span_len / float(n_steps)) * 1.15
 			for si: int in range(n_steps):
 				var u := (float(si) + 0.5) / float(n_steps)
 				var sp := p0.lerp(p1, u)
-				add_box.call(null, sp - Vector3(0.0, 0.06, 0.0), Vector3(width * 0.96, 0.18, (span_len / float(n_steps)) * 1.12), step_b, false, 0.72)
+				_emit_box(st_stone, null, sp - Vector3(0.0, 0.04, 0.0), Vector3(width * 0.92, 0.20, step_d), step_b, false, 0.72, true, 0.26)
 
-	# Portal materials for 10 Ancient Stone Archways with Emerald-Cyan Dungeon Exits
+		var bay_len := 5.2
+		var n_bays := maxi(1, int(floor(span_len / bay_len)))
+		var step_z := span_len / float(n_bays)
+		var side_off := width * 0.5 - 0.22
+
+		if mode == "corridor" or mode == "gallery":
+			var wall_h := 3.95
+			# Low continuous parapet curbs along both sides so enclosed dungeon passages guide cleanly without clipping camera
+			for sgn: float in [-1.0, 1.0]:
+				var curb_p := mid + right * (sgn * side_off) + up * 0.48
+				_emit_box(st_stone, body, curb_p, Vector3(0.42, 0.96, span_len), basis_r, true, 0.45, true, 0.25)
+
+			# Overhead vault roof & cornice lintels framing arched lancet windows over the magma chasm
+			var roof_sz := Vector3(width + 0.35, 0.44, span_len + 0.4) if mode == "corridor" else Vector3(width * 0.72, 0.36, span_len)
+			_emit_box(st_stone, null, mid + up * (wall_h + 0.22), roof_sz, basis_r, false, 0.28, true, 0.20)
+
+			for bi: int in range(n_bays + 1):
+				var u := float(bi) / float(n_bays)
+				var bp := p0.lerp(p1, u)
+				# Masonry pilaster columns & overhead arched vault rib every ~5.2m
+				for sgn: float in [-1.0, 1.0]:
+					var col_p := bp + right * (sgn * side_off) + up * (wall_h * 0.5)
+					_emit_box(st_stone, body if (bi > 0 and bi < n_bays) else null, col_p, Vector3(0.58, wall_h, 0.76), basis_r, bi > 0 and bi < n_bays, 0.38, true, 0.26)
+				_emit_box(st_stone, null, bp + up * (wall_h - 0.14), Vector3(width + 0.18, 0.46, 0.68), basis_r, false, 0.26, true, 0.24)
+				if bi < n_bays:
+					var bay_mid := p0.lerp(p1, (float(bi) + 0.5) / float(n_bays))
+					# Top window lintels on both walls & central vaulted beam
+					for sgn: float in [-1.0, 1.0]:
+						if mode == "corridor":
+							_emit_box(st_stone, null, bay_mid + right * (sgn * side_off) + up * (wall_h - 0.52), Vector3(0.40, 0.95, step_z - 0.62), basis_r, false, 0.32, true, 0.26)
+						if (bi + (1 if sgn > 0.0 else 0)) % 2 == 0:
+							wall_torches.append(bay_mid + right * (sgn * (side_off - 0.35)) + up * 2.25)
+			if span_len >= 18.0:
+				_portal_lights.append({"pos": mid + up * 2.6, "col": Color(1.0, 0.48, 0.18), "energy": 2.9})
+		else:
+			# Dramatic Chasm Viaduct: weathered stone battlement teeth + underside stone support piers
+			for bi: int in range(n_bays):
+				var cu := (float(bi) + 0.5) / float(n_bays)
+				var bp := p0.lerp(p1, cu)
+				if bi % 2 == 0:
+					for sgn: float in [-1.0, 1.0]:
+						_emit_box(st_stone, null, bp + right * (sgn * (width * 0.5 - 0.10)) + up * 0.28, Vector3(0.24, 0.56, 1.15), basis_r, false, 0.52, true, 0.26)
+				if bi == n_bays / 2 and span_len >= 16.0:
+					add_foundation_pillar.call(bp - up * 0.5, 1.15, 2.35, 5100 + i0 * 31 + i1)
+
+		if has_hazard and span_len >= 14.0:
+			var n_haz := 2 if span_len >= 28.0 else 1
+			for hi: int in range(n_haz):
+				var hu := 0.34 + float(hi) * 0.32 if n_haz == 2 else 0.5
+				var hp := p0.lerp(p1, hu) + up * 1.25
+				edge_hazards_meta.append({
+					"anchor": hp,
+					"axis": right if ((i0 + i1 + hi) % 2 == 0) else (right * 0.8 + fwd * 0.6).normalized(),
+					"kind": "pendulum" if ((i0 + hi) % 2 == 0) else "drifter",
+					"amp": rng.randf_range(3.2, 4.6),
+					"spd": rng.randf_range(1.9, 2.55),
+					"rad": rng.randf_range(0.76, 0.92),
+				})
+
+	# === LAYOUT THE 30-CHAMBER SUBTERRANEAN FORTRESS GRAPH (Diameter ~300m, Y = -58.2m .. -41.0m) ===
+	# Ring 0 (indices 0..7): Inner Citadel Octagon (r = 25m, Y alternating -55.0 & -49.2)
+	const INNER_N := 8
+	for k: int in range(INNER_N):
+		var a := float(k) * (TAU / float(INNER_N))
+		var pos := Vector3(cos(a) * 25.0, START_Y if (k % 2 == 0) else -49.2, sin(a) * 25.0)
+		chambers.append({"pos": pos, "half_w": 4.6, "style": "citadel"})
+		build_chamber.call(pos, 4.6, 5.2, "citadel", 1100 + k)
+
+	# Ring 1 (indices 8..19): 12 Mid-Dungeon Crypts & Crossroad Halls (r = 68..92m, Y = -58.2 .. -46.8)
+	const MID_N := 12
+	var mid_heights: Array[float] = [-58.2, -52.5, -47.0, -56.4, -50.8, -58.0, -46.8, -53.8, -57.9, -49.5, -55.4, -48.2]
+	var mid_radii: Array[float] = [74.0, 86.0, 72.0, 90.0, 78.0, 84.0, 70.0, 88.0, 75.0, 91.0, 73.0, 85.0]
+	for k: int in range(MID_N):
+		var a := float(k) * (TAU / float(MID_N)) + (0.14 if k % 2 == 1 else -0.09)
+		var r_m: float = mid_radii[k]
+		var y_m: float = mid_heights[k]
+		var style_m := "crypt" if y_m <= -56.0 else "vault"
+		var pos := Vector3(cos(a) * r_m, y_m, sin(a) * r_m)
+		chambers.append({"pos": pos, "half_w": 5.4, "style": style_m})
+		build_chamber.call(pos, 5.4, 5.0, style_m, 2200 + k)
+
+	# Ring 2 (indices 20..29): 10 Outer Fortress Bastion Sanctuaries (r = 124..148m, Y = -57.6 .. -41.0)
+	const OUTER_N := 10
+	var outer_heights: Array[float] = [-41.2, -57.2, -45.5, -54.0, -41.0, -57.6, -44.2, -51.5, -42.0, -56.2]
+	var outer_radii: Array[float] = [138.0, 128.0, 146.0, 132.0, 142.0, 126.0, 145.0, 134.0, 140.0, 130.0]
+	for k: int in range(OUTER_N):
+		var a := float(k) * (TAU / float(OUTER_N)) + 0.08 * sin(float(k) * 1.7)
+		var r_o: float = outer_radii[k]
+		var y_o: float = outer_heights[k]
+		var style_o := "open_tower" if y_o >= -46.0 else "bastion"
+		var pos := Vector3(cos(a) * r_o, y_o, sin(a) * r_o)
+		chambers.append({"pos": pos, "half_w": 5.8, "style": style_o})
+		build_chamber.call(pos, 5.8, 5.4, style_o, 3300 + k)
+
+	# Connect Inner Citadel Ring around the glowing Central Caldera
+	for k: int in range(INNER_N):
+		var k_next := (k + 1) % INNER_N
+		connect_chambers.call(k, k_next, "corridor", false)
+
+	# Connect Inner Citadel -> Mid Dungeon Wings (enclosed vaulted corridors + galleries)
+	for m: int in range(MID_N):
+		var mid_idx := INNER_N + m
+		var inner_idx := int(round(float(m) * float(INNER_N) / float(MID_N))) % INNER_N
+		var passage_mode := "corridor" if (m % 2 == 0) else "gallery"
+		connect_chambers.call(inner_idx, mid_idx, passage_mode, m % 3 == 1)
+		# Mid-ring lateral dungeon passages linking neighboring crypts/halls into true maze loops
+		var m_next := INNER_N + ((m + 1) % MID_N)
+		var loop_mode := "corridor" if (m % 3 != 2) else "viaduct"
+		connect_chambers.call(mid_idx, m_next, loop_mode, loop_mode == "viaduct")
+
+	# Connect Mid Dungeon -> 10 Outer Fortress Bastion Exit Sanctuaries (+ outer ring bridges)
+	for o: int in range(OUTER_N):
+		var out_idx := INNER_N + MID_N + o
+		var m_primary := INNER_N + int(round(float(o) * float(MID_N) / float(OUTER_N))) % MID_N
+		var m_alt := INNER_N + ((int(round(float(o) * float(MID_N) / float(OUTER_N))) + 1) % MID_N)
+		connect_chambers.call(m_primary, out_idx, "corridor" if (o % 2 == 0) else "viaduct", true)
+		connect_chambers.call(m_alt, out_idx, "viaduct" if (o % 2 == 0) else "gallery", true)
+		if o % 2 == 0:
+			var o_next := INNER_N + MID_N + ((o + 1) % OUTER_N)
+			connect_chambers.call(out_idx, o_next, "viaduct", true)
+
+	# Populate 10 diverse Spawn Entry Alcoves across Inner Citadel & Mid Sunken Crypts (all Y < -45.0)
+	var entry_indices: Array[int] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]
+	for ei: int in range(entry_indices.size()):
+		var ch_i: int = entry_indices[ei]
+		var ep: Vector3 = chambers[ch_i]["pos"]
+		_entry_spots.append(ep)
+		# Face outward toward the mid/outer dungeon wings so the player immediately sees the grand halls!
+		var look_out := atan2(-ep.x, -ep.z)
+		_entry_yaws.append(look_out)
+
+	# Populate 10 Ornate Ancient Stone Sanctuary Exit Portals on Outer Fortress Bastions (r = 126..146m)
 	var exit_arch_mat := StandardMaterial3D.new()
 	exit_arch_mat.albedo_color = Color(0.16, 0.88, 0.78, 0.66)
 	exit_arch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -454,167 +726,125 @@ func _build_courses_bridges_and_portals() -> void:
 	exit_ring_mat.emission = Color(0.32, 0.94, 0.68)
 	exit_ring_mat.emission_energy_multiplier = 2.4
 
-	const SPOKE_COUNT := 10
-	var mid_hubs: Array[Vector3] = []
-	var brazier_spots: Array[Vector3] = []
-	_elev_bounds = Vector2(START_Y, START_Y)
-	var track_y := func(v: Vector3) -> void:
-		_elev_bounds.x = minf(_elev_bounds.x, v.y)
-		_elev_bounds.y = maxf(_elev_bounds.y, v.y)
-
-	for k: int in range(SPOKE_COUNT):
-		var ang := float(k) * (TAU / float(SPOKE_COUNT))
-		var r_dir := Vector3(cos(ang), 0.0, sin(ang))
-		var side_dir := Vector3(-sin(ang), 0.0, cos(ang))
-		var go_high_first := (k % 2 == 1)
-
-		# 1) Entry Basalt Cliff Terrace + stone pillar foundation into magma
-		var entry_c := r_dir * 16.5 + Vector3(0.0, START_Y, 0.0)
-		add_box.call(body, entry_c - Vector3(0.0, 0.24, 0.0), Vector3(4.2, 0.48, 4.2), Basis.IDENTITY, true, 0.68)
-		add_cliff_pillar.call(entry_c, 2.35, 3.65, 1100 + k)
-		_protected_spans.append({"a": entry_c, "b": entry_c, "r": 5.2})
-		_entry_spots.append(entry_c)
-		track_y.call(entry_c)
-		brazier_spots.append(entry_c + side_dir * 1.65 - r_dir * 1.45)
-		_portal_lights.append({"pos": entry_c + Vector3(0.0, 2.0, 0.0), "col": Color(1.0, 0.44, 0.14), "energy": 3.4})
-
-		# 2) Multi-Level Mountain Trench (-58.4m) vs High Cliff Ridge (-42.5m)
-		var a0 := entry_c + r_dir * 2.1
-		var y_a1 := (START_Y + 5.4) if go_high_first else (START_Y - 3.4)
-		var a1 := a0 + r_dir * 7.6 + Vector3(0.0, y_a1 - START_Y, 0.0)
-		add_bridge_span.call(a0, a1, 1.24, go_high_first)
-		track_y.call(a1)
-
-		var b0 := a1 + r_dir * 2.15
-		var b1_dy := 6.6 if go_high_first else 5.2
-		var b1 := b0 + r_dir * 8.2 + Vector3(0.0, b1_dy, 0.0)
-		add_bridge_span.call(b0, b1, 1.18, true)
-		track_y.call(b1)
-
-		# Mid Hub Cliff Pinnacle grounded onto magma floor
-		var pad_c := b1 + r_dir * 2.10 + side_dir * rng.randf_range(-1.8, 1.8)
-		add_box.call(body, pad_c - Vector3(0.0, 0.22, 0.0), Vector3(1.75, 0.44, 1.75), Basis.IDENTITY, true, 0.70)
-		add_cliff_pillar.call(pad_c, 1.15, 2.25, 2200 + k)
-		_protected_spans.append({"a": pad_c, "b": pad_c, "r": 4.0})
-		mid_hubs.append(pad_c)
-		brazier_spots.append(pad_c + side_dir * 0.68)
-
-		# Segment D: Steep switchback chute & cliff stairs
-		var d0 := pad_c + r_dir * 0.80
-		var d1_dy := -7.2 if go_high_first else 4.8
-		var d1 := d0 + r_dir * 9.8 + side_dir * rng.randf_range(-3.6, 3.6) + Vector3(0.0, d1_dy, 0.0)
-		add_bridge_span.call(d0, d1, 1.06, not go_high_first)
-		track_y.call(d1)
-
-		var e0 := d1 + r_dir * 2.15
-		var e1_dy := -7.8 if go_high_first else 5.8
-		var e1 := e0 + r_dir * 8.8 + Vector3(0.0, e1_dy, 0.0)
-		add_bridge_span.call(e0, e1, 1.14, not go_high_first)
-		track_y.call(e1)
-
-		# Segment E: Stepping rock pinnacle -> Final carved stairs to Exit Sanctuary Archway
-		var st_pad := e1 + r_dir * 2.10
-		add_box.call(body, st_pad - Vector3(0.0, 0.22, 0.0), Vector3(1.62, 0.44, 1.62), Basis.IDENTITY, true, 0.70)
-		add_cliff_pillar.call(st_pad, 1.05, 1.95, 3300 + k)
-		_protected_spans.append({"a": st_pad, "b": st_pad, "r": 3.8})
-
-		var f0 := st_pad + r_dir * 2.05 + Vector3(0.0, 0.10, 0.0)
-		var f1_dy := 1.4 if go_high_first else -0.4
-		var f1 := f0 + r_dir * 6.4 + Vector3(0.0, f1_dy, 0.0)
-		add_bridge_span.call(f0, f1, 1.16, true)
-		track_y.call(f1)
-
-		# 3) Exit Crag Island with Ancient Carved Stone Gate Arch
-		var exit_c := f1 + r_dir * 2.05
-		add_box.call(body, exit_c - Vector3(0.0, 0.26, 0.0), Vector3(3.9, 0.52, 3.9), Basis.IDENTITY, true, 0.70)
-		add_cliff_pillar.call(exit_c, 2.25, 3.45, 4400 + k)
-		_protected_spans.append({"a": exit_c, "b": exit_c, "r": 5.2})
-		track_y.call(exit_c)
-		# Carved stone portal piers + lintel framing the emerald exit (no physics needed outside pad)
+	for o: int in range(OUTER_N):
+		var out_idx := INNER_N + MID_N + o
+		var exit_c: Vector3 = chambers[out_idx]["pos"]
+		var r_dir := Vector3(exit_c.x, 0.0, exit_c.z).normalized()
+		var side_dir := Vector3(-r_dir.z, 0.0, r_dir.x)
+		var arch_pos := exit_c + r_dir * 2.2
 		var arch_basis := Basis(Vector3.UP, atan2(side_dir.x, side_dir.z))
-		add_box.call(null, exit_c + side_dir * 1.45 + Vector3(0.0, 1.65, 0.0), Vector3(0.56, 3.3, 0.62), arch_basis, false, 0.35)
-		add_box.call(null, exit_c - side_dir * 1.45 + Vector3(0.0, 1.65, 0.0), Vector3(0.56, 3.3, 0.62), arch_basis, false, 0.35)
-		add_box.call(null, exit_c + Vector3(0.0, 3.42, 0.0), Vector3(3.65, 0.58, 0.72), arch_basis, false, 0.42)
-		_build_exit_portal(k, exit_c, exit_arch_mat, exit_ring_mat)
-		_portal_lights.append({"pos": exit_c + Vector3(0.0, 2.2, 0.0), "col": Color(0.24, 1.0, 0.84), "energy": 4.2})
+		_emit_box(st_stone, null, arch_pos + side_dir * 1.55 + Vector3(0.0, 1.85, 0.0), Vector3(0.68, 3.7, 0.76), arch_basis, false, 0.35, true, 0.25)
+		_emit_box(st_stone, null, arch_pos - side_dir * 1.55 + Vector3(0.0, 1.85, 0.0), Vector3(0.68, 3.7, 0.76), arch_basis, false, 0.35, true, 0.25)
+		_emit_box(st_stone, null, arch_pos + Vector3(0.0, 3.85, 0.0), Vector3(4.1, 0.72, 0.92), arch_basis, false, 0.42, true, 0.24)
+		_build_exit_portal(o, arch_pos, arch_basis, exit_arch_mat, exit_ring_mat)
+		_portal_lights.append({"pos": arch_pos + Vector3(0.0, 2.4, 0.0), "col": Color(0.24, 1.0, 0.84), "energy": 4.4})
 
-	# Cross-Bridges & Diagonal Mountain Stairs connecting adjacent spokes
-	for k: int in range(SPOKE_COUNT):
-		var m0: Vector3 = mid_hubs[k]
-		var m_next: Vector3 = mid_hubs[(k + 2) % SPOKE_COUNT]
-		var span_v := m_next - m0
-		var d_tot := span_v.length()
-		if d_tot > 8.0:
-			var dn := span_v / d_tot
-			var c_mid0 := m0 + dn * 2.2
-			var c_mid1 := m_next - dn * 2.2
-			var bridge_a := c_mid0.lerp(c_mid1, 0.43)
-			var bridge_b := c_mid0.lerp(c_mid1, 0.57)
-			add_bridge_span.call(c_mid0, bridge_a, 1.08, false)
-			add_bridge_span.call(bridge_b, c_mid1, 1.08, false)
-		if k % 2 == 0:
-			var lo_p: Vector3 = mid_hubs[k]
-			var hi_p: Vector3 = mid_hubs[(k + 1) % SPOKE_COUNT]
-			var sv := hi_p - lo_p
-			var dl := sv.length()
-			if dl > 6.0:
-				var dn := sv / dl
-				add_bridge_span.call(lo_p + dn * 1.4, hi_p - dn * 1.4, 1.12, true)
+	# Central Erupting Obsidian Caldera Peak (r <= 11m) + 8 Dramatic Overhead Lava Aqueduct Waterfalls!
+	_add_rough_rock_prism(st_rock, Vector3(0.0, -47.0, 0.0), 10.5, 4.8, 33.0, 10, 9901, 0.30)
+	_add_rough_rock_prism(st_rock, Vector3(4.2, -52.5, -3.5), 6.2, 2.8, 22.0, 7, 9902, 0.25)
+	_add_rough_rock_prism(st_rock, Vector3(-4.6, -54.0, 3.2), 5.8, 2.4, 19.0, 7, 9903, 0.25)
 
-	# Central Magma Crater Massif inside the empty inner ring (R <= 10.5m)
-	_add_rough_rock_prism(st_stone, Vector3(0.0, -48.5, 0.0), 8.2, 4.6, 29.0, 10, 9901, 0.30)
-	_add_rough_rock_prism(st_stone, Vector3(2.8, -54.0, -2.4), 5.2, 2.4, 18.0, 7, 9902, 0.25)
-	_add_rough_rock_prism(st_stone, Vector3(-3.2, -55.5, 2.1), 4.8, 2.0, 15.0, 7, 9903, 0.25)
+	var cascade_angles: Array[float] = [0.4, 1.2, 2.0, 2.8, 3.6, 4.4, 5.1, 5.9]
+	for ci: int in range(cascade_angles.size()):
+		var ca: float = cascade_angles[ci]
+		var r_ca := 112.0 if (ci % 2 == 0) else 54.0
+		var y_ca := -31.5 if (ci % 2 == 0) else -33.5
+		var sp_p := Vector3(cos(ca) * r_ca, y_ca, sin(ca) * r_ca)
+		var out_dir := Vector3(cos(ca), 0.0, sin(ca))
+		var b_sp := Basis(Vector3.UP, atan2(out_dir.x, out_dir.z))
+		# Stone-brick aqueduct spout framing each glowing magma fall
+		_emit_box(st_stone, null, sp_p - out_dir * 2.2 + Vector3(0.0, 0.9, 0.0), Vector3(3.2, 2.2, 5.8), b_sp, false, 0.34, true, 0.22)
+		_add_lava_cascade(st_casc, sp_p, LAVA_SEA_Y - 0.5, 2.4)
+		_portal_lights.append({"pos": Vector3(sp_p.x, -53.0, sp_p.z), "col": Color(1.0, 0.38, 0.08), "energy": 3.8})
+
+	# Store hazards generated along chasm viaducts
+	_hazards.clear()
+	for hm: Dictionary in edge_hazards_meta:
+		var anc: Vector3 = hm["anchor"]
+		_hazards.append({
+			"kind": hm["kind"],
+			"anchor": anc,
+			"axis": hm["axis"],
+			"amp": float(hm["amp"]),
+			"spd": float(hm["spd"]),
+			"phase": rng.randf() * TAU,
+			"rad": float(hm["rad"]),
+			"pos": anc,
+		})
+
+	for tp_s: Vector3 in wall_torches:
+		_emit_box(st_stone, null, tp_s - Vector3(0.0, 0.24, 0.0), Vector3(0.24, 0.44, 0.24), Basis.IDENTITY, false, 0.25, true, 0.30)
 
 	st_stone.generate_normals()
-	var br_mi := MeshInstance3D.new()
-	br_mi.name = "LavaBridgesMesh"
-	br_mi.mesh = st_stone.commit()
-	br_mi.material_override = _rock_mat
-	br_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(br_mi)
+	var masonry_mi := MeshInstance3D.new()
+	masonry_mi.name = "LavaDungeonMasonryMesh"
+	masonry_mi.mesh = st_stone.commit()
+	masonry_mi.material_override = _dungeon_mat
+	masonry_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(masonry_mi)
 
-	# Dungeon Stone Fire Braziers along entry terraces & mountain landings
+	st_rock.generate_normals()
+	var rock_sub_mi := MeshInstance3D.new()
+	rock_sub_mi.name = "LavaFoundationRocksMesh"
+	rock_sub_mi.mesh = st_rock.commit()
+	rock_sub_mi.material_override = _rock_mat
+	rock_sub_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rock_sub_mi)
+
+	var casc_mesh := st_casc.commit()
+	if casc_mesh and casc_mesh.get_surface_count() > 0:
+		var casc_mi := MeshInstance3D.new()
+		casc_mi.name = "LavaCascadesMesh"
+		casc_mi.mesh = casc_mesh
+		casc_mi.material_override = _lava_mat
+		casc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(casc_mi)
+
+	# Dungeon Stone Fire Braziers & Glowing Wall Torches
 	if not brazier_spots.is_empty():
 		var br_base_m := CylinderMesh.new()
-		br_base_m.top_radius = 0.34; br_base_m.bottom_radius = 0.24; br_base_m.height = 0.65; br_base_m.radial_segments = 7
-		br_base_m.material = _rock_mat
+		br_base_m.top_radius = 0.38; br_base_m.bottom_radius = 0.26; br_base_m.height = 0.72; br_base_m.radial_segments = 7
+		br_base_m.material = _dungeon_mat
 		var br_mm := MultiMesh.new()
 		br_mm.transform_format = MultiMesh.TRANSFORM_3D
 		br_mm.mesh = br_base_m
 		br_mm.instance_count = brazier_spots.size()
 
 		var ember_mat := StandardMaterial3D.new()
-		ember_mat.albedo_color = Color(1.0, 0.48, 0.12)
-		ember_mat.emission_enabled = true; ember_mat.emission = Color(1.0, 0.38, 0.08); ember_mat.emission_energy_multiplier = 2.6
-		var em_m := SphereMesh.new(); em_m.radius = 0.24; em_m.height = 0.22; em_m.radial_segments = 8; em_m.rings = 4
+		ember_mat.albedo_color = Color(1.0, 0.50, 0.14)
+		ember_mat.emission_enabled = true; ember_mat.emission = Color(1.0, 0.40, 0.08); ember_mat.emission_energy_multiplier = 2.8
+		var em_m := SphereMesh.new(); em_m.radius = 0.26; em_m.height = 0.24; em_m.radial_segments = 8; em_m.rings = 4
 		em_m.material = ember_mat
 		var em_mm := MultiMesh.new()
 		em_mm.transform_format = MultiMesh.TRANSFORM_3D
 		em_mm.mesh = em_m
-		em_mm.instance_count = brazier_spots.size()
+		em_mm.instance_count = brazier_spots.size() + wall_torches.size()
 
 		for bi: int in range(brazier_spots.size()):
 			var bp := brazier_spots[bi]
-			br_mm.set_instance_transform(bi, Transform3D(Basis.IDENTITY, bp + Vector3(0.0, 0.32, 0.0)))
-			em_mm.set_instance_transform(bi, Transform3D(Basis.IDENTITY, bp + Vector3(0.0, 0.68, 0.0)))
+			br_mm.set_instance_transform(bi, Transform3D(Basis.IDENTITY, bp + Vector3(0.0, 0.36, 0.0)))
+			em_mm.set_instance_transform(bi, Transform3D(Basis.IDENTITY, bp + Vector3(0.0, 0.76, 0.0)))
+		for ti: int in range(wall_torches.size()):
+			var tp := wall_torches[ti]
+			em_mm.set_instance_transform(brazier_spots.size() + ti, Transform3D(Basis.IDENTITY.scaled(Vector3(0.58, 1.10, 0.58)), tp))
 
 		var br_mmi := MultiMeshInstance3D.new()
 		br_mmi.name = "LavaBraziersMultiMesh"
 		br_mmi.multimesh = br_mm
-		br_mmi.visibility_range_end = 85.0
+		br_mmi.visibility_range_end = 195.0
 		br_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(br_mmi)
+
 		var em_mmi := MultiMeshInstance3D.new()
 		em_mmi.name = "LavaBrazierCoalsMultiMesh"
 		em_mmi.multimesh = em_mm
-		em_mmi.visibility_range_end = 85.0
+		em_mmi.visibility_range_end = 195.0
 		em_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(em_mmi)
 
 
 func _is_clear_of_bridges(xz: Vector2, min_margin: float) -> bool:
-	if xz.length() < 11.5:
+	if xz.length() < 13.0:
 		return false
 	for sp: Dictionary in _protected_spans:
 		var a3: Vector3 = sp["a"]
@@ -671,25 +901,25 @@ func _build_mountain_formations() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 661133
 
-	# 1. Massive Basalt Crag Pillars rising out of the Magma Sea between mountain bridges (78 columns/spires)
+	# 1. Towering Basalt Crag Pillars rising out of the Magma Sea between fortress wings (115 spires)
 	var spire_tfs: Array[Transform3D] = []
-	for pi: int in range(180):
-		if spire_tfs.size() >= 78:
+	for pi: int in range(360):
+		if spire_tfs.size() >= 115:
 			break
 		var a := rng.randf() * TAU
-		var rr := rng.randf_range(20.0, 92.0)
+		var rr := rng.randf_range(28.0, CAVERN_RADIUS - 16.0)
 		var p2 := Vector2(cos(a) * rr, sin(a) * rr)
-		var rad := rng.randf_range(1.8, 4.4)
-		if not _is_clear_of_bridges(p2, rad + 0.8):
+		var rad := rng.randf_range(2.2, 5.8)
+		if not _is_clear_of_bridges(p2, rad + 1.2):
 			continue
-		var tall := rng.randf() < 0.42
-		var h := rng.randf_range(24.0, 32.0) if tall else rng.randf_range(8.5, 19.5)
+		var tall := rng.randf() < 0.46
+		var h := rng.randf_range(26.0, 39.0) if tall else rng.randf_range(10.0, 22.0)
 		var y_c := (LAVA_SEA_Y - 1.0) + h * 0.5
 		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rad, h, rad * rng.randf_range(0.75, 1.2)))
 		spire_tfs.append(Transform3D(b, Vector3(p2.x, y_c, p2.y)))
 
 	if not spire_tfs.is_empty():
-		var spire_mesh := _build_jagged_spire_mesh(1.0, 0.42, 7, 1077, false)
+		var spire_mesh := _build_jagged_spire_mesh(1.0, 0.40, 7, 1077, false)
 		spire_mesh.surface_set_material(0, _rock_mat)
 		var sm_mm := MultiMesh.new()
 		sm_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -703,19 +933,18 @@ func _build_mountain_formations() -> void:
 		sp_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sp_mmi)
 
-	# 2. Hanging Mountain Cavern Stalactites descending from the vaulted ceiling (145 formations)
+	# 2. Hanging Mountain Cavern Stalactites descending from the vaulted ceiling (220 formations)
 	var stal_tfs: Array[Transform3D] = []
-	for si: int in range(145):
+	for si: int in range(220):
 		var a := rng.randf() * TAU
-		var rr := sqrt(rng.randf()) * 98.0
+		var rr := sqrt(rng.randf()) * (CAVERN_RADIUS - 10.0)
 		var vx := cos(a) * rr
 		var vz := sin(a) * rr
-		var ceil_y := lerpf(-28.8, -36.0, clampf(rr / 112.0, 0.0, 1.0))
-		var len_h := rng.randf_range(3.5, 9.2)
-		# Keep ceiling stalactites comfortably above high cliff walkways (max bridge Y = -42.5)
-		if ceil_y - len_h < -40.2:
-			len_h = maxf(2.4, ceil_y + 40.2)
-		var rad := rng.randf_range(0.55, 1.75)
+		var ceil_y := lerpf(-20.5, -31.5, clampf(rr / (CAVERN_RADIUS + 8.0), 0.0, 1.0))
+		var len_h := rng.randf_range(4.2, 11.5)
+		if ceil_y - len_h < -35.8:
+			len_h = maxf(2.6, ceil_y + 35.8)
+		var rad := rng.randf_range(0.65, 2.25)
 		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rad, len_h, rad * rng.randf_range(0.78, 1.22)))
 		stal_tfs.append(Transform3D(b, Vector3(vx, ceil_y - len_h * 0.45, vz)))
 
@@ -735,37 +964,38 @@ func _build_mountain_formations() -> void:
 		add_child(st_mmi)
 
 
-func _build_exit_portal(idx: int, pos: Vector3, arch_mat: Material, ring_mat: Material) -> void:
+func _build_exit_portal(idx: int, pos: Vector3, gate_basis: Basis, arch_mat: Material, ring_mat: Material) -> void:
 	var root := Node3D.new()
 	root.name = "LavaToDungeonExit_%d" % idx
 	root.position = pos
+	root.basis = gate_basis
 	add_child(root)
 
 	var disc := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
-	dm.top_radius = 1.22; dm.bottom_radius = 1.22; dm.height = 0.14; dm.radial_segments = 16
-	disc.mesh = dm; disc.material_override = arch_mat; disc.position = Vector3(0.0, 1.55, 0.0)
+	dm.top_radius = 1.28; dm.bottom_radius = 1.28; dm.height = 0.14; dm.radial_segments = 16
+	disc.mesh = dm; disc.material_override = arch_mat; disc.position = Vector3(0.0, 1.72, 0.0)
 	disc.rotation.x = PI * 0.5
-	disc.visibility_range_end = 86.0
+	disc.visibility_range_end = 210.0
 	root.add_child(disc)
 
 	var spinner := Node3D.new()
-	spinner.position = Vector3(0.0, 1.55, 0.0)
+	spinner.position = Vector3(0.0, 1.72, 0.0)
 	root.add_child(spinner)
-	var seg_m := PrismMesh.new(); seg_m.size = Vector3(0.24, 0.34, 0.10); seg_m.material = ring_mat
+	var seg_m := PrismMesh.new(); seg_m.size = Vector3(0.24, 0.36, 0.10); seg_m.material = ring_mat
 	for si: int in range(6):
 		var a := float(si) * (TAU / 6.0)
 		var smi := MeshInstance3D.new(); smi.mesh = seg_m
-		smi.position = Vector3(cos(a) * 1.32, sin(a) * 1.32, 0.0)
+		smi.position = Vector3(cos(a) * 1.38, sin(a) * 1.38, 0.0)
 		smi.rotation.z = a + PI * 0.5
-		smi.visibility_range_end = 86.0
+		smi.visibility_range_end = 210.0
 		spinner.add_child(smi)
 	_exit_spinners.append(spinner)
 
 	var trig := StaticBody3D.new()
 	trig.collision_layer = 2; trig.collision_mask = 0
-	trig.position = Vector3(0.0, 1.4, 0.0)
-	var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = 1.45; cs.shape = sp
+	trig.position = Vector3(0.0, 1.5, 0.0)
+	var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = 1.55; cs.shape = sp
 	trig.add_child(cs)
 	trig.set_meta("interact_id", "lava_exit_%d" % idx)
 	trig.set_meta("interact_title", ConfigManager.t("prop_lava_exit"))
@@ -778,29 +1008,29 @@ func _build_rising_bubbles() -> void:
 	_bubbles.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 445511
-	for bi: int in range(260):
+	for bi: int in range(360):
 		var p := Vector2.ZERO
-		for _t: int in range(8):
-			var cand := Vector2(rng.randf_range(-95.0, 95.0), rng.randf_range(-95.0, 95.0))
-			if cand.length() < 12.0 or cand.length() > 96.0:
+		for _t: int in range(10):
+			var cand := Vector2(rng.randf_range(-175.0, 175.0), rng.randf_range(-175.0, 175.0))
+			if cand.length() < 14.0 or cand.length() > 176.0:
 				continue
 			var safe_pad := true
 			for ep: Vector3 in _entry_spots:
-				if cand.distance_to(Vector2(ep.x, ep.z)) < 3.6:
+				if cand.distance_to(Vector2(ep.x, ep.z)) < 5.5:
 					safe_pad = false; break
 			if safe_pad:
 				for xp: Dictionary in _exit_portals:
 					var xpv: Vector3 = xp["pos"]
-					if cand.distance_to(Vector2(xpv.x, xpv.z)) < 2.6:
+					if cand.distance_to(Vector2(xpv.x, xpv.z)) < 4.5:
 						safe_pad = false; break
 			if safe_pad:
 				p = cand; break
 		_bubbles.append({
 			"x": p.x,
 			"z": p.y,
-			"rad": rng.randf_range(0.28, 0.64),
-			"spd": rng.randf_range(4.2, 8.2),
-			"y_max": rng.randf_range(-56.8, -46.8),
+			"rad": rng.randf_range(0.30, 0.72),
+			"spd": rng.randf_range(4.4, 8.8),
+			"y_max": rng.randf_range(-56.5, -45.5),
 			"phase": rng.randf_range(0.0, 18.0),
 			"y": LAVA_SEA_Y,
 		})
@@ -815,7 +1045,7 @@ func _build_rising_bubbles() -> void:
 	_bubble_mm = MultiMeshInstance3D.new()
 	_bubble_mm.name = "LavaBubblesMultiMesh"
 	_bubble_mm.multimesh = mm
-	_bubble_mm.visibility_range_end = 88.0
+	_bubble_mm.visibility_range_end = 195.0
 	_bubble_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bubble_mm)
 
@@ -868,35 +1098,10 @@ func _build_magma_boulder_mesh() -> ArrayMesh:
 
 
 func _build_flying_hazards() -> void:
-	_hazards.clear()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 88991
-	for k: int in range(10):
-		var ang := float(k) * (TAU / 10.0)
-		var r_dir := Vector3(cos(ang), 0.0, sin(ang))
-		var side_dir := Vector3(-sin(ang), 0.0, cos(ang))
-		var y_tier := -45.0 if (k % 2 == 1) else -56.2
-		var y_tier2 := -55.8 if (k % 2 == 1) else -44.2
-		for seg: Dictionary in [
-			{"r": 27.5, "y": START_Y + (3.6 if k % 2 == 1 else -2.2), "kind": "pendulum", "amp": 4.2, "spd": 2.1, "rad": 0.92},
-			{"r": 42.5, "y": y_tier, "kind": "drifter", "amp": 5.0, "spd": 2.45, "rad": 0.85},
-			{"r": 56.5, "y": y_tier2, "kind": "pendulum", "amp": 4.6, "spd": 2.3, "rad": 0.96},
-			{"r": 67.5, "y": (-55.8 if k % 2 == 1 else -43.2), "kind": "drifter", "amp": 3.8, "spd": 2.65, "rad": 0.82},
-		]:
-			var anc := r_dir * float(seg["r"]) + Vector3(0.0, float(seg["y"]), 0.0)
-			_hazards.append({
-				"kind": seg["kind"],
-				"anchor": anc,
-				"axis": side_dir if seg["kind"] == "pendulum" else (side_dir * 0.85 + r_dir * 0.5).normalized(),
-				"amp": float(seg["amp"]),
-				"spd": float(seg["spd"]) * rng.randf_range(0.88, 1.15),
-				"phase": rng.randf() * TAU,
-				"rad": float(seg["rad"]),
-				"pos": anc,
-			})
-
+	if _hazards.is_empty():
+		return
 	var hm := _build_magma_boulder_mesh()
-	hm.surface_set_material(0, _make_magma_rock_material(1.65))
+	hm.surface_set_material(0, _make_magma_rock_material(1.70))
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -905,7 +1110,7 @@ func _build_flying_hazards() -> void:
 	_hazard_mm = MultiMeshInstance3D.new()
 	_hazard_mm.name = "LavaHazardsMultiMesh"
 	_hazard_mm.multimesh = mm
-	_hazard_mm.visibility_range_end = 88.0
+	_hazard_mm.visibility_range_end = 195.0
 	_hazard_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_hazard_mm)
 
@@ -913,25 +1118,25 @@ func _build_flying_hazards() -> void:
 func _build_embers_particles() -> void:
 	_embers_particles = GPUParticles3D.new()
 	_embers_particles.name = "LavaEmbersParticles"
-	_embers_particles.amount = 180
-	_embers_particles.lifetime = 4.6
-	_embers_particles.preprocess = 1.8
+	_embers_particles.amount = 420
+	_embers_particles.lifetime = 5.2
+	_embers_particles.preprocess = 2.0
 	_embers_particles.position = Vector3(0.0, LAVA_SEA_Y + 2.0, 0.0)
-	_embers_particles.visibility_aabb = AABB(Vector3(-90.0, -2.0, -90.0), Vector3(180.0, 32.0, 180.0))
+	_embers_particles.visibility_aabb = AABB(Vector3(-175.0, -4.0, -175.0), Vector3(350.0, 44.0, 350.0))
 	_embers_particles.emitting = false
 	_embers_particles.visible = false
 
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(68.0, 1.0, 68.0)
+	pm.emission_box_extents = Vector3(145.0, 1.5, 145.0)
 	pm.direction = Vector3(0.0, 1.0, 0.0)
-	pm.spread = 22.0
-	pm.initial_velocity_min = 2.4
-	pm.initial_velocity_max = 5.4
-	pm.gravity = Vector3(0.0, 0.35, 0.0)
+	pm.spread = 24.0
+	pm.initial_velocity_min = 2.6
+	pm.initial_velocity_max = 6.0
+	pm.gravity = Vector3(0.0, 0.4, 0.0)
 	_embers_particles.process_material = pm
 
-	var em := BoxMesh.new(); em.size = Vector3(0.11, 0.16, 0.11)
+	var em := BoxMesh.new(); em.size = Vector3(0.13, 0.19, 0.13)
 	var e_mat := StandardMaterial3D.new()
 	e_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	e_mat.albedo_color = Color(1.0, 0.56, 0.16)
@@ -941,7 +1146,6 @@ func _build_embers_particles() -> void:
 
 
 func _build_light_pool() -> void:
-	# Unshadowed cavern directional lighting: warm upward magma sea bounce + cool dungeon rim fill
 	var up_magma := DirectionalLight3D.new()
 	up_magma.name = "LavaMagmaUpLight"
 	up_magma.rotation_degrees = Vector3(58.0, -35.0, 0.0)
@@ -953,18 +1157,18 @@ func _build_light_pool() -> void:
 	var top_fill := DirectionalLight3D.new()
 	top_fill.name = "LavaCavernTopFill"
 	top_fill.rotation_degrees = Vector3(-68.0, 145.0, 0.0)
-	top_fill.light_color = Color(0.58, 0.64, 0.78)
-	top_fill.light_energy = 0.58
+	top_fill.light_color = Color(0.55, 0.62, 0.78)
+	top_fill.light_energy = 0.62
 	top_fill.shadow_enabled = false
 	add_child(top_fill)
 
 	_light_pool.clear()
-	for i: int in range(4):
+	for i: int in range(8):
 		var ol := OmniLight3D.new()
 		ol.name = "LavaLight_%d" % i
 		ol.light_color = Color(1.0, 0.45, 0.15)
 		ol.light_energy = 0.0
-		ol.omni_range = 28.0 if i == 0 else 24.0
+		ol.omni_range = 32.0 if i == 0 else 28.0
 		ol.shadow_enabled = false
 		add_child(ol)
 		_light_pool.append(ol)
@@ -1024,15 +1228,18 @@ func _physics_process(delta: float) -> void:
 				exit_to_dungeon_requested.emit()
 				return
 
-	# Slot 0 carries warm player torchlight; slots 1..3 dynamically track nearest portals/braziers
+	# Slot 0 carries warm player torchlight; slots 1..7 track nearest halls, cascades & portals
 	if not _light_pool.is_empty():
 		var p_light := _light_pool[0]
 		p_light.global_position = p_pos + Vector3(0.0, 2.4, 0.0)
 		p_light.light_color = Color(1.0, 0.58, 0.28)
-		p_light.light_energy = 1.55
+		p_light.light_energy = 1.85
 	var slots := maxi(0, _light_pool.size() - 1)
-	var best_d: Array[float] = [1e9, 1e9, 1e9]
-	var best_i: Array[int] = [-1, -1, -1]
+	var best_d: Array[float] = []
+	var best_i: Array[int] = []
+	best_d.resize(slots); best_i.resize(slots)
+	for s_i: int in range(slots):
+		best_d[s_i] = 1e9; best_i[s_i] = -1
 	for pi: int in range(_portal_lights.size()):
 		var d2 := (_portal_lights[pi]["pos"] as Vector3).distance_squared_to(p_pos)
 		for k: int in range(slots):

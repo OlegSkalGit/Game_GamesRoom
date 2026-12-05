@@ -1501,6 +1501,11 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
 	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
 	if not _check(lava.get_node_or_null("LavaRockPillarsMultiMesh") != null and lava.get_node_or_null("LavaStalactitesMultiMesh") != null and lava.get_node_or_null("LavaBraziersMultiMesh") != null and lava.get_node_or_null("LavaEmbersParticles") != null, "Mountain cavern formations (pillars/stalactites/braziers/embers) missing in LavaRealm"): return
+	var lava_exit_max_r := 0.0
+	for lep: Dictionary in lava.get_exit_portals():
+		var ep3: Vector3 = lep["pos"]
+		lava_exit_max_r = maxf(lava_exit_max_r, Vector2(ep3.x, ep3.z).length())
+	if not _check(lava.get_node_or_null("LavaDungeonMasonryMesh") != null and lava.get_node_or_null("LavaCascadesMesh") != null and lava_exit_max_r >= 120.0 and player.get_camera().far >= 240.0, "Expanded Volcanic Fortress Dungeon masonry/cascades/scale missing (max_exit_r=%.1f far=%.1f)" % [lava_exit_max_r, player.get_camera().far]): return
 	var lava_eb: Vector2 = lava.get_elevation_bounds()
 	if not _check(lava_eb.x <= -57.5 and lava_eb.y >= -44.0, "Lava realm must span multiple vertical levels down & up (bounds=%s)" % str(lava_eb)): return
 	if not _check(is_equal_approx(player.JUMP_VELOCITY, 5.4) and player.global_position.y < -6.0, "Player in Lava must keep normal jump physics"): return
@@ -1867,6 +1872,38 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 			red_comet_i = ci_chk
 	if not _check(rx_seen_max - rx_seen_min >= 4.0 and ls_seen_max - ls_seen_min >= 2.5 and blue_comet_i >= 0 and red_comet_i >= 0, "Comets must vary orbit sizes, individual speeds, and cover min-to-max color jump tiers"): return
 	if not _check(sc_node._comet_tail_mm != null and sc_node._comet_tail_mat is ShaderMaterial and sc_node._comet_mist_mm != null, "Comet shader tails or mist trail MultiMesh missing"): return
+	# Verify outer comet orbits sit strictly inside the expanded comet-altitude boundary (no mid-air 180 turnaround at +/-224m)
+	var max_comet_extent := 0.0
+	var outermost_ci := first_comet_i
+	for ci_b: int in sc_node._comet_indices:
+		var cdb: Dictionary = sc_node.clouds[ci_b]
+		var bp_b: Vector3 = cdb["base_pos"]
+		var ext_b := maxf(absf(bp_b.x), absf(bp_b.z)) + float(cdb.get("orbit_rx", 0.0)) + float(cdb.get("radius", 3.0))
+		if ext_b > max_comet_extent:
+			max_comet_extent = ext_b
+			outermost_ci = ci_b
+	if not _check(max_comet_extent > 250.0 and max_comet_extent + 30.0 < player.COMET_BOUND_TRIGGER, "Comet-altitude boundary (%.1fm) must strictly enclose outermost comet orbit (%.1fm)" % [player.COMET_BOUND_TRIGGER, max_comet_extent]): return
+	var prev_ctrl := player.controls_enabled
+	player._boundary_cd = 0.0
+	player._boundary_turn_t = 0.0
+	player._yaw = -PI * 0.5
+	player.velocity = Vector3.ZERO
+	player.global_position = sc_node.clouds[outermost_ci]["pos"] + Vector3(0.0, 0.25, 0.0)
+	player.set_controls_active(true)
+	for _obf in range(6):
+		await get_tree().physics_frame
+	if not _check(player._boundary_turn_t <= 0.0 and absf(player.global_position.x) <= player.COMET_BOUND_TRIGGER and (absf(player.global_position.x) > 240.0 or absf(player.global_position.z) > 240.0), "Outer comet flight must NOT trigger ground 224m turnaround or clamp to 236m (pos=%s turn_t=%.2f)" % [str(player.global_position), player._boundary_turn_t]): return
+	player._boundary_cd = 0.0
+	player._boundary_turn_t = 0.0
+	player._yaw = -PI * 0.5
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(player.COMET_BOUND_TRIGGER + 2.0, 520.0, 0.0)
+	for _cbf2 in range(45):
+		await get_tree().physics_frame
+	if not _check(player.global_position.x < player.COMET_BOUND_TRIGGER - 1.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Comet-altitude outer boundary (~520m) 180° turnaround failed: x=%.2f yaw=%.2f" % [player.global_position.x, player._yaw]): return
+	player._boundary_cd = 0.0
+	player._boundary_turn_t = 0.0
+	player.set_controls_active(prev_ctrl)
 	# Smooth motion check (no sharp velocity reversals along elliptical orbit)
 	var orb_prev: Vector3 = sc_node._eval_comet_orbit(sc_node.clouds[first_comet_i], sc_node._anim_t)["vel"]
 	var orb_next: Vector3 = sc_node._eval_comet_orbit(sc_node.clouds[first_comet_i], sc_node._anim_t + 0.016)["vel"]

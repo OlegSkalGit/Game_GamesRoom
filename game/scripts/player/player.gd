@@ -22,6 +22,10 @@ const GRAVITY := 15.0
 const EYE_HEIGHT := 1.68
 const ASTEROID_MIN_Y := 2600.0
 const ASTEROID_BOUND_R := 9940.0
+const VALLEY_BOUND_TRIGGER := 224.0
+const VALLEY_BOUND_CLAMP := 236.0
+const COMET_BOUND_TRIGGER := 520.0
+const COMET_BOUND_CLAMP := 534.0
 const COMET_GRAVITY_DIV := 1.5
 const COMET_JUMP_MULT := 1.5
 const ASTEROID_JUMP_MULT := 3.0
@@ -161,6 +165,17 @@ func is_on_asteroid() -> bool:
 
 func is_in_comet_zone() -> bool:
 	return (not is_on_asteroid()) and (global_position.y >= 332.0 or _on_comet_airborne)
+
+
+func _get_world_horiz_bounds() -> Vector2:
+	# Keep ground valley & lower balloon park within +/-224m (+/-236m clamp).
+	# Above Y = 120..300m, expand smoothly to +/-520m (+/-534m clamp) so the border clears
+	# all comet bases (+/-420m) and orbits (+/-16.5m) with generous jump margin.
+	var t := clampf((global_position.y - 120.0) / (300.0 - 120.0), 0.0, 1.0)
+	return Vector2(
+		lerpf(VALLEY_BOUND_TRIGGER, COMET_BOUND_TRIGGER, t),
+		lerpf(VALLEY_BOUND_CLAMP, COMET_BOUND_CLAMP, t)
+	)
 
 
 func get_body_rig() -> Node3D:
@@ -338,14 +353,24 @@ func _physics_process(delta: float) -> void:
 		_pitch = lerpf(_pitch, -0.05, clampf(delta * 5.5, 0.0, 1.0))
 		rotation = Vector3.ZERO
 		_camera.rotation = Vector3(_pitch, _yaw, 0.0)
+		var on_ast_turn := is_on_asteroid()
 		if not is_on_floor():
-			velocity.y -= GRAVITY * delta
+			var turn_g := (GRAVITY / ASTEROID_FALL_DIV) if on_ast_turn else ((GRAVITY / COMET_GRAVITY_DIV) if is_in_comet_zone() else GRAVITY)
+			velocity.y -= turn_g * delta
 		var push_spd := lerpf(13.0, 5.5, smooth_u)
 		velocity.x = _boundary_push_dir.x * push_spd
 		velocity.z = _boundary_push_dir.z * push_spd
 		move_and_slide()
-		global_position.x = clampf(global_position.x, -236.0, 236.0)
-		global_position.z = clampf(global_position.z, -236.0, 236.0)
+		if on_ast_turn:
+			var ar_t := Vector2(global_position.x, global_position.z).length()
+			if ar_t > ASTEROID_BOUND_R:
+				var sc_t := ASTEROID_BOUND_R / ar_t
+				global_position.x *= sc_t
+				global_position.z *= sc_t
+		else:
+			var turn_clamp := _get_world_horiz_bounds().y
+			global_position.x = clampf(global_position.x, -turn_clamp, turn_clamp)
+			global_position.z = clampf(global_position.z, -turn_clamp, turn_clamp)
 		_prev_phys_pos = global_position
 		_has_prev_phys_pos = true
 		return
@@ -512,12 +537,15 @@ func _physics_process(delta: float) -> void:
 	_pre_move_vy = velocity.y
 	move_and_slide()
 
-	# Smooth 180-degree turnaround & pushback when approaching valley outer border (-224..224)
-	if not deep_underground and not on_asteroid and _boundary_cd <= 0.0 and (absf(global_position.x) >= 224.0 or absf(global_position.z) >= 224.0):
+	var horiz_bounds := _get_world_horiz_bounds()
+	var bound_trigger := horiz_bounds.x
+	var bound_clamp := horiz_bounds.y
+	# Smooth 180-degree turnaround & pushback when approaching outer border (valley +/-224m, comets +/-520m)
+	if not deep_underground and not on_asteroid and _boundary_cd <= 0.0 and (absf(global_position.x) >= bound_trigger or absf(global_position.z) >= bound_trigger):
 		var wall_in := Vector3(
-			-signf(global_position.x) if absf(global_position.x) >= 224.0 else 0.0,
+			-signf(global_position.x) if absf(global_position.x) >= bound_trigger else 0.0,
 			0.0,
-			-signf(global_position.z) if absf(global_position.z) >= 224.0 else 0.0
+			-signf(global_position.z) if absf(global_position.z) >= bound_trigger else 0.0
 		)
 		if wall_in.length_squared() < 0.01:
 			wall_in = Vector3(-global_position.x, 0.0, -global_position.z)
@@ -540,8 +568,8 @@ func _physics_process(delta: float) -> void:
 			global_position.x *= sc
 			global_position.z *= sc
 	else:
-		global_position.x = clampf(global_position.x, -236.0, 236.0)
-		global_position.z = clampf(global_position.z, -236.0, 236.0)
+		global_position.x = clampf(global_position.x, -bound_clamp, bound_clamp)
+		global_position.z = clampf(global_position.z, -bound_clamp, bound_clamp)
 
 	var sg_singleton := get_node_or_null("/root/SimpleGrass")
 	if sg_singleton and not deep_underground:
