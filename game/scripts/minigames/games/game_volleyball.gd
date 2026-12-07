@@ -1,0 +1,691 @@
+extends MinigameBase
+
+# Пляжний волейбол «Blobby Volley» (1-на-1 проти комп'ютера):
+# - Керування незалежно від мови й регістру: фізичні A / D / W або стрілки ◀ / ▶ / ▲
+# - Класичні правила волейболу: 1–3 дотики на сторону (4-й дотик = фол!), до 15 очок (перевага ≥ 2)
+# - Хто виграв розіграш, той отримує очко й подає наступним.
+
+const FLOOR_Y := 352.0
+const NET_X := 320.0
+const NET_TOP_Y := 234.0
+const NET_HALF_W := 5.5
+
+const BLOB_BOT_R := 22.0
+const BLOB_BOT_DY := -20.0
+const BLOB_TOP_R := 14.5
+const BLOB_TOP_DY := -44.0
+const BALL_R := 16.0
+
+const BLOB_SPEED := 272.0
+const BLOB_JUMP_VY := -480.0
+const BLOB_GRAV := 1050.0
+const BALL_GRAV := 600.0
+const MAX_BALL_SPD := 660.0
+const WIN_POINTS := 15
+const MAX_TOUCHES := 3
+
+const DIFF_NAMES_KEYS := ["mg_vb_d1", "mg_vb_d2", "mg_vb_d3"]
+const DIFF_DEFAULTS := ["Любитель", "Профі", "Чемпіон"]
+const BTN_DIFF := Rect2(246.0, 6.0, 148.0, 24.0)
+
+var _diff_idx: int = 1 # 0=Easy, 1=Normal, 2=Pro
+var _p_pos := Vector2(150.0, FLOOR_Y)
+var _p_vel := Vector2.ZERO
+var _ai_pos := Vector2(490.0, FLOOR_Y)
+var _ai_vel := Vector2.ZERO
+var _p_squash := 0.0
+var _ai_squash := 0.0
+
+var _ball_pos := Vector2(150.0, 204.0)
+var _ball_vel := Vector2.ZERO
+var _ball_rot := 0.0
+
+var _score_l := 0
+var _score_r := 0
+var _touches_l := 0
+var _touches_r := 0
+var _serve_side := 0 # 0=Player (Left), 1=AI (Right)
+var _serving := true
+var _point_pause := 0.0
+var _ai_serve_t := 0.0
+var _hit_cd_l := 0.0
+var _hit_cd_r := 0.0
+var _net_cd := 0.0
+
+var _banner_msg := ""
+var _banner_t := 0.0
+var _banner_col := Color.WHITE
+var _anim_t := 0.0
+var _hit_flash := 0.0
+var _hit_flash_pos := Vector2.ZERO
+var _sand_puff_t := 0.0
+var _sand_puff_x := 320.0
+var _winner := -1 # -1 ongoing, 0=Player won, 1=AI won
+
+
+func get_game_title() -> String:
+	return ConfigManager.t("g_volleyball", "Волейбол (Blobby)")
+
+
+func get_controls_hint() -> String:
+	return ConfigManager.t("mg_hint_volleyball", "A/D або ◀/▶ — рух | W або ▲ — стрибок | Пробіл — пас/подача | 1–3 дотики | PgUp/PgDn — складність")
+
+
+func reset_game() -> void:
+	_keys_held.clear()
+	_diff_idx = clampi(_diff_idx, 0, 2)
+	_score_l = 0
+	_score_r = 0
+	_serve_side = 0
+	_winner = -1
+	_banner_msg = ""
+	_banner_t = 0.0
+	_hit_flash = 0.0
+	_sand_puff_t = 0.0
+	_reset_rally(0)
+	AudioSfx.play_whistle()
+	super.reset_game()
+	_emit_status()
+
+
+func _on_state_restored() -> void:
+	_diff_idx = clampi(_diff_idx, 0, 2)
+	_keys_held.clear()
+	_emit_status()
+
+
+func _emit_status() -> void:
+	var d_lbl := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+	if _winner == 0:
+		status_changed.emit(ConfigManager.t("mg_vb_win", "ПЕРЕМОГА У МАТЧІ! %d:%d (%s) — [R] Реванш") % [_score_l, _score_r, d_lbl])
+	elif _winner == 1:
+		status_changed.emit(ConfigManager.t("mg_vb_lose", "ПОРАЗКА %d:%d (%s) — [R] Спробувати ще") % [_score_l, _score_r, d_lbl])
+	elif _score_l >= WIN_POINTS - 1 and _score_r >= WIN_POINTS - 1:
+		status_changed.emit(ConfigManager.t("mg_vb_deuce", "БОРОТЬБА ЗА ПЕРЕВАГУ (+2): %d:%d | %s") % [_score_l, _score_r, d_lbl])
+	else:
+		status_changed.emit(ConfigManager.t("mg_vb_play_to", "Гра до %d (різниця ≥2) | %d:%d | %s") % [WIN_POINTS, _score_l, _score_r, d_lbl])
+
+
+func _reset_rally(server: int) -> void:
+	_serve_side = server
+	_serving = true
+	_point_pause = 0.0
+	_ai_serve_t = 0.70
+	_touches_l = 0
+	_touches_r = 0
+	_hit_cd_l = 0.0
+	_hit_cd_r = 0.0
+	_net_cd = 0.0
+	_p_pos = Vector2(150.0, FLOOR_Y)
+	_p_vel = Vector2.ZERO
+	_ai_pos = Vector2(490.0, FLOOR_Y)
+	_ai_vel = Vector2.ZERO
+	_p_squash = 0.0
+	_ai_squash = 0.0
+	_ball_pos = Vector2(150.0, 202.0) if server == 0 else Vector2(490.0, 202.0)
+	_ball_vel = Vector2.ZERO
+	queue_redraw()
+
+
+func _cycle_diff(step_d: int) -> void:
+	_diff_idx = posmod(_diff_idx + step_d, 3)
+	AudioSfx.play_ui_click()
+	_emit_status()
+	queue_redraw()
+
+
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_DIFF.has_point(pos):
+		_cycle_diff(1)
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_PAGEDOWN or phys_key == KEY_TAB:
+		_cycle_diff(1)
+		return
+	elif phys_key == KEY_PAGEUP:
+		_cycle_diff(-1)
+		return
+	elif phys_key == KEY_1:
+		_diff_idx = 0; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+	elif phys_key == KEY_2:
+		_diff_idx = 1; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+	elif phys_key == KEY_3:
+		_diff_idx = 2; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+
+	if game_over:
+		return
+
+	if is_up_key(phys_key) and _p_pos.y >= FLOOR_Y - 1.5 and _point_pause <= 0.0:
+		_p_vel.y = BLOB_JUMP_VY
+		_p_squash = -0.22
+		AudioSfx.play_jump()
+
+	if is_action_key(phys_key) and _serving and _serve_side == 0 and _point_pause <= 0.0:
+		# Optional Space tap tosses / launches player serve cleanly upward-forward
+		_serving = false
+		_touches_l = 1
+		_hit_cd_l = 0.16
+		_ball_vel = Vector2(195.0, -390.0)
+		AudioSfx.play_kick()
+
+
+func _is_player_left() -> bool:
+	return is_left_held() or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+
+
+func _is_player_right() -> bool:
+	return is_right_held() or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+
+
+func _is_player_jump() -> bool:
+	return is_up_held() or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+
+
+func step_game(delta: float) -> void:
+	var dt := minf(delta, 0.05)
+	_anim_t += dt
+	_banner_t = maxf(0.0, _banner_t - dt)
+	_hit_flash = maxf(0.0, _hit_flash - dt * 3.8)
+	_sand_puff_t = maxf(0.0, _sand_puff_t - dt * 2.4)
+	_p_squash = move_toward(_p_squash, 0.0, dt * 1.9)
+	_ai_squash = move_toward(_ai_squash, 0.0, dt * 1.9)
+
+	if game_over:
+		queue_redraw()
+		return
+
+	if _point_pause > 0.0:
+		_point_pause -= dt
+		if _point_pause <= 0.0:
+			_reset_rally(_serve_side)
+		queue_redraw()
+		return
+
+	var sub_n := 3
+	var sub_dt := dt / float(sub_n)
+	for _s in range(sub_n):
+		if game_over or _point_pause > 0.0:
+			break
+		_step_sub(sub_dt)
+
+	queue_redraw()
+
+
+func _step_sub(dt: float) -> void:
+	_hit_cd_l = maxf(0.0, _hit_cd_l - dt)
+	_hit_cd_r = maxf(0.0, _hit_cd_r - dt)
+	_net_cd = maxf(0.0, _net_cd - dt)
+
+	# 1. Player blob movement (strictly physical keys A/D/W or Left/Right/Up)
+	var mv_x := 0.0
+	if _is_player_left():
+		mv_x -= 1.0
+	if _is_player_right():
+		mv_x += 1.0
+	_p_vel.x = mv_x * BLOB_SPEED
+	if _is_player_jump() and _p_pos.y >= FLOOR_Y - 1.5:
+		_p_vel.y = BLOB_JUMP_VY
+		_p_squash = -0.22
+		AudioSfx.play_jump()
+
+	var was_air_l := _p_pos.y < FLOOR_Y - 0.5
+	_p_vel.y += BLOB_GRAV * dt
+	_p_pos += _p_vel * dt
+	_p_pos.x = clampf(_p_pos.x, BLOB_BOT_R + 6.0, NET_X - NET_HALF_W - BLOB_BOT_R)
+	if _p_pos.y >= FLOOR_Y:
+		_p_pos.y = FLOOR_Y
+		_p_vel.y = 0.0
+		if was_air_l:
+			_p_squash = 0.20
+
+	# 2. Computer AI movement & 1-3 touch intelligence
+	_step_ai_blob(dt)
+
+	# 3. Ball physics
+	if _serving:
+		_ball_pos.y = 202.0 + sin(_anim_t * 4.2) * 5.0
+		_ball_rot += dt * 0.6
+	else:
+		_ball_vel.y += BALL_GRAV * dt
+		if _ball_vel.length() > MAX_BALL_SPD:
+			_ball_vel = _ball_vel.normalized() * MAX_BALL_SPD
+		_ball_pos += _ball_vel * dt
+		_ball_rot += (_ball_vel.x * 0.015 + _ball_vel.y * 0.004) * dt
+
+		# Side walls & top soft sky rebound
+		if _ball_pos.x < BALL_R + 4.0:
+			_ball_pos.x = BALL_R + 4.0
+			_ball_vel.x = absf(_ball_vel.x) * 0.88
+			AudioSfx.play_brick_bump()
+		elif _ball_pos.x > CANVAS_SIZE.x - BALL_R - 4.0:
+			_ball_pos.x = CANVAS_SIZE.x - BALL_R - 4.0
+			_ball_vel.x = -absf(_ball_vel.x) * 0.88
+			AudioSfx.play_brick_bump()
+		if _ball_pos.y < BALL_R + 36.0:
+			_ball_pos.y = BALL_R + 36.0
+			_ball_vel.y = absf(_ball_vel.y) * 0.65
+
+	# 4. Collide ball with Player Blob (Left) & AI Blob (Right)
+	_collide_blob(0, _p_pos, _p_vel)
+	if game_over or _point_pause > 0.0:
+		return
+	_collide_blob(1, _ai_pos, _ai_vel)
+	if game_over or _point_pause > 0.0:
+		return
+
+	# 5. Collide ball with Central Net & Top Cap (when in rally)
+	if not _serving:
+		_collide_net()
+		# Check sand floor landing (Volleyball Point Rule!)
+		if _ball_pos.y >= FLOOR_Y - BALL_R:
+			_ball_pos.y = FLOOR_Y - BALL_R
+			_ball_vel = Vector2.ZERO
+			_sand_puff_x = _ball_pos.x
+			_sand_puff_t = 1.0
+			if _ball_pos.x < NET_X:
+				_award_point(1, false)
+			else:
+				_award_point(0, false)
+
+
+func _predict_ball_x_at_y(target_y: float) -> float:
+	if _serving:
+		return _ball_pos.x
+	var p := _ball_pos
+	var v := _ball_vel
+	for _i in range(60):
+		v.y += BALL_GRAV * 0.025
+		p += v * 0.025
+		if p.x < BALL_R + 4.0:
+			p.x = BALL_R + 4.0; v.x = absf(v.x)
+		elif p.x > CANVAS_SIZE.x - BALL_R - 4.0:
+			p.x = CANVAS_SIZE.x - BALL_R - 4.0; v.x = -absf(v.x)
+		if v.y > 0.0 and p.y >= target_y:
+			return p.x
+	return p.x
+
+
+func _step_ai_blob(dt: float) -> void:
+	var spd_mult := 0.80 if _diff_idx == 0 else (1.0 if _diff_idx == 1 else 1.15)
+	var min_x := NET_X + NET_HALF_W + BLOB_BOT_R
+	var max_x := CANVAS_SIZE.x - BLOB_BOT_R - 6.0
+	var target_x := 490.0
+	var want_jump := false
+
+	if _serving:
+		if _serve_side == 1:
+			_ai_serve_t -= dt
+			var serve_offset := 8.0 if _diff_idx == 2 else 11.0
+			target_x = _ball_pos.x + serve_offset
+			if _ai_serve_t <= 0.0 and absf(_ai_pos.x - target_x) < 16.0:
+				want_jump = true
+		else:
+			target_x = 485.0
+	else:
+		var pred_x := _predict_ball_x_at_y(296.0)
+		var ball_coming := _ball_pos.x >= NET_X - 36.0 or _ball_vel.x > 16.0
+		if ball_coming:
+			# On touch 1 or 2, AI sets upward toward net; on touch 3 or spike setup, AI hits over the net
+			var offset := 10.0
+			if _touches_r >= 2:
+				offset = 14.0
+			elif _ball_pos.x > 520.0:
+				offset = 16.0
+			target_x = pred_x + offset
+			if _ball_pos.x > NET_X - 10.0 and _ball_pos.y > 155.0 and _ball_pos.y < 292.0 and absf(_ai_pos.x - _ball_pos.x - 8.0) < 42.0:
+				if _ball_vel.y > -75.0 or _touches_r >= 1:
+					if _diff_idx >= 1 or _ball_pos.y > 225.0:
+						want_jump = true
+			if _diff_idx == 0 and absf(_ai_pos.x - target_x) < 10.0:
+				want_jump = want_jump and (_touches_r >= 2 or _ball_pos.y > 235.0)
+		else:
+			# Anticipate across court based on player position
+			target_x = clampf(478.0 - (NET_X - _p_pos.x) * 0.14, 415.0, 540.0)
+
+	target_x = clampf(target_x, min_x, max_x)
+	var dx := target_x - _ai_pos.x
+	var max_step := BLOB_SPEED * spd_mult
+	if absf(dx) > 4.0:
+		_ai_vel.x = signf(dx) * minf(max_step, absf(dx) / maxf(dt, 0.008))
+	else:
+		_ai_vel.x = 0.0
+
+	if want_jump and _ai_pos.y >= FLOOR_Y - 1.5:
+		_ai_vel.y = BLOB_JUMP_VY
+		_ai_squash = -0.22
+		AudioSfx.play_jump()
+
+	var was_air_r := _ai_pos.y < FLOOR_Y - 0.5
+	_ai_vel.y += BLOB_GRAV * dt
+	_ai_pos += _ai_vel * dt
+	_ai_pos.x = clampf(_ai_pos.x, min_x, max_x)
+	if _ai_pos.y >= FLOOR_Y:
+		_ai_pos.y = FLOOR_Y
+		_ai_vel.y = 0.0
+		if was_air_r:
+			_ai_squash = 0.20
+
+
+func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
+	var c_bot := bpos + Vector2(0.0, BLOB_BOT_DY)
+	var c_top := bpos + Vector2(0.0, BLOB_TOP_DY)
+	var hit_n := Vector2.ZERO
+	var hit_center := Vector2.ZERO
+	var hit_rad := 0.0
+	var max_pen := -1.0
+
+	for spec: Array in [[c_top, BLOB_TOP_R], [c_bot, BLOB_BOT_R]]:
+		var cc := spec[0] as Vector2
+		var cr := float(spec[1])
+		var d_vec := _ball_pos - cc
+		var dist := d_vec.length()
+		var pen := (cr + BALL_R) - dist
+		if pen > 0.0 and pen > max_pen:
+			max_pen = pen
+			hit_center = cc
+			hit_rad = cr
+			hit_n = (d_vec / dist) if dist > 0.001 else Vector2.UP
+
+	if max_pen <= 0.0:
+		return
+
+	_ball_pos = hit_center + hit_n * (hit_rad + BALL_R + 0.6)
+	var cd := _hit_cd_l if side == 0 else _hit_cd_r
+	if cd > 0.0:
+		# Still keep separating gently if already triggered touch this instant
+		_ball_vel = _ball_vel.bounce(hit_n) * 0.92
+		return
+
+	if _serving:
+		_serving = false
+
+	# Increment touch counter & enforce 1-3 touch volleyball rule
+	if side == 0:
+		_hit_cd_l = 0.13
+		_touches_r = 0
+		_touches_l += 1
+		if _touches_l > MAX_TOUCHES:
+			_award_point(1, true)
+			return
+	else:
+		_hit_cd_r = 0.13
+		_touches_l = 0
+		_touches_r += 1
+		if _touches_r > MAX_TOUCHES:
+			_award_point(0, true)
+			return
+
+	# Crisp arcade Blobby deflection vector from hit normal + blob momentum
+	var rel_v := _ball_vel - bvel * 0.65
+	var vn := rel_v.dot(hit_n)
+	var out_v := _ball_vel
+	if vn < 0.0:
+		out_v = rel_v - hit_n * (vn * 1.92) + bvel * 0.65
+	else:
+		out_v = hit_n * 380.0 + bvel * 0.55
+
+	# Keep hits responsive & prevent dead drops on straight chest contacts
+	var min_up := -355.0 if (hit_n.y < -0.15) else -250.0
+	if bvel.y < -60.0 and out_v.y > -280.0:
+		out_v.y = -345.0
+	elif out_v.y > min_up and absf(out_v.x) < 260.0:
+		out_v.y = min_up
+
+	# Help AI clear over the net on its 3rd touch so AI plays smart 1-3 touch volleyball
+	if side == 1 and _touches_r == MAX_TOUCHES:
+		out_v.x = minf(out_v.x, -210.0)
+		out_v.y = minf(out_v.y, -310.0)
+
+	var spd := out_v.length()
+	if spd < 290.0:
+		out_v = (out_v.normalized() if spd > 1.0 else hit_n) * 320.0
+	elif spd > MAX_BALL_SPD:
+		out_v = out_v.normalized() * MAX_BALL_SPD
+
+	_ball_vel = out_v
+	_hit_flash = 1.0
+	_hit_flash_pos = _ball_pos - hit_n * BALL_R
+	if side == 0:
+		_p_squash = 0.16
+	else:
+		_ai_squash = 0.16
+	AudioSfx.play_kick() if absf(_ball_vel.x) > 300.0 else AudioSfx.play_paddle_hit(0.2 if side == 0 else -0.15)
+
+
+func _collide_net() -> void:
+	if _ball_pos.y + BALL_R < NET_TOP_Y - NET_HALF_W:
+		return
+	var cap_c := Vector2(NET_X, NET_TOP_Y)
+	var d_cap := _ball_pos - cap_c
+	var dist_c := d_cap.length()
+	if _ball_pos.y <= NET_TOP_Y and dist_c < NET_HALF_W + BALL_R:
+		var n := (d_cap / dist_c) if dist_c > 0.001 else Vector2.UP
+		_ball_pos = cap_c + n * (NET_HALF_W + BALL_R + 0.5)
+		_ball_vel = _ball_vel.bounce(n) * 0.78
+		if _net_cd <= 0.0:
+			_net_cd = 0.10
+			AudioSfx.play_brick_bump()
+		return
+	if _ball_pos.y >= NET_TOP_Y and absf(_ball_pos.x - NET_X) < NET_HALF_W + BALL_R:
+		var push_s := -1.0 if _ball_pos.x < NET_X else 1.0
+		_ball_pos.x = NET_X + push_s * (NET_HALF_W + BALL_R + 0.5)
+		_ball_vel.x = push_s * absf(_ball_vel.x) * 0.74
+		if _net_cd <= 0.0:
+			_net_cd = 0.10
+			AudioSfx.play_brick_bump()
+
+
+func _award_point(winner_side: int, is_four_touches: bool) -> void:
+	if winner_side == 0:
+		_score_l += 1
+		add_score(100)
+	else:
+		_score_r += 1
+	_serve_side = winner_side
+	_serving = true
+
+	if is_four_touches:
+		AudioSfx.play_whistle()
+		_banner_msg = ConfigManager.t("mg_vb_fault_touches", "ФОЛ: 4 ДОТИКИ! Очко супернику") if winner_side == 1 else ConfigManager.t("mg_vb_fault_ai_touches", "СУПЕРНИК: 4 ДОТИКИ! Очко Вам!")
+		_banner_col = Color(1.0, 0.42, 0.32) if winner_side == 1 else Color(0.32, 0.96, 0.56)
+	else:
+		AudioSfx.play_goal() if winner_side == 0 else AudioSfx.play_hit()
+		_banner_msg = ConfigManager.t("mg_vb_point_you", "ОЧКО ВАМ! (%d : %d)") % [_score_l, _score_r] if winner_side == 0 else ConfigManager.t("mg_vb_point_ai", "ОЧКО КОМП'ЮТЕРУ! (%d : %d)") % [_score_l, _score_r]
+		_banner_col = Color(0.35, 0.88, 1.0) if winner_side == 0 else Color(1.0, 0.50, 0.36)
+	_banner_t = 1.45
+
+	# Check official 15-point win-by-2 condition
+	if (_score_l >= WIN_POINTS or _score_r >= WIN_POINTS) and absi(_score_l - _score_r) >= 2:
+		_winner = 0 if _score_l > _score_r else 1
+		game_over = true
+		if _winner == 0:
+			add_score(500 + _diff_idx * 250)
+			AudioSfx.play_fanfare()
+		else:
+			AudioSfx.play_whistle()
+		_emit_status()
+		return
+
+	_point_pause = 0.90
+	_emit_status()
+
+
+func _draw_blob(pos: Vector2, squash: float, main_col: Color, rim_col: Color, eye_dir: Vector2) -> void:
+	var sx := 1.0 + squash * 0.72
+	var sy := 1.0 - squash * 0.68
+	var pts := PackedVector2Array()
+	# Lower rounded belly arc (bottom half)
+	for i in range(13):
+		var a := float(i) / 12.0 * PI
+		pts.append(pos + Vector2(cos(a) * BLOB_BOT_R * sx, (BLOB_BOT_DY + sin(a) * (BLOB_BOT_R * 0.92)) * sy))
+	# Upper tapered Blobby dome (pear profile)
+	for j in range(13):
+		var a2 := PI + float(j) / 12.0 * PI
+		var t := absf(cos(a2))
+		var rx := lerpf(BLOB_TOP_R, BLOB_BOT_R * 0.86, pow(t, 1.4) * 0.32) * sx
+		pts.append(pos + Vector2(cos(a2) * rx, (BLOB_TOP_DY + sin(a2) * (BLOB_TOP_R * 1.10)) * sy))
+	draw_colored_polygon(pts, main_col)
+
+	# Smooth side rim shading & glossy white specular shine (matches Blobby Volley!)
+	var head_c := pos + Vector2(0.0, BLOB_TOP_DY * sy)
+	var body_c := pos + Vector2(0.0, (BLOB_BOT_DY - 4.0) * sy)
+	draw_circle(body_c + Vector2(-4.0, -3.0), BLOB_BOT_R * 0.62 * sx, Color(rim_col.r, rim_col.g, rim_col.b, 0.35))
+	draw_circle(head_c + Vector2(-4.0, -4.0), BLOB_TOP_R * 0.42, Color(1.0, 1.0, 1.0, 0.40))
+	draw_circle(head_c + Vector2(-5.5, -6.5), 3.0, Color(1.0, 1.0, 1.0, 0.85))
+	draw_polyline(pts, Color(0.05, 0.08, 0.16, 0.45), 1.6, true)
+
+	# Eyes tracking the ball
+	var facing := 1.0 if eye_dir.x >= 0.0 else -1.0
+	var look := (eye_dir.normalized() * 2.1) if eye_dir.length_squared() > 0.01 else Vector2(facing * 2.1, 0.0)
+	for ex: float in [facing * 3.8 - 2.6, facing * 3.8 + 4.2]:
+		var ec := head_c + Vector2(ex, -2.0)
+		draw_circle(ec, 3.3, Color.WHITE)
+		draw_circle(ec + look, 1.6, Color(0.06, 0.08, 0.14))
+
+
+func _draw_palm(base: Vector2, h: float, lean: float, scale_k: float) -> void:
+	var sway := sin(_anim_t * 1.4 + base.x * 0.03) * 3.2 * scale_k
+	var prev := base
+	for i in range(1, 7):
+		var t := float(i) / 6.0
+		var np := base + Vector2(lean * pow(t, 1.4) + sway * t, -h * t)
+		draw_line(prev, np, Color(0.42, 0.27, 0.13), (7.5 - t * 3.5) * scale_k)
+		prev = np
+	var crown := prev
+	for frond_i in range(6):
+		var a := -0.25 + float(frond_i) / 5.0 * (PI + 0.5) - PI * 0.5
+		if frond_i >= 3:
+			a = float(frond_i - 3) * 0.42 - 0.15
+		else:
+			a = PI - float(frond_i) * 0.42 + 0.15
+		var tip := crown + Vector2(cos(a) * 38.0 * scale_k + sway * 0.4, sin(a) * 20.0 * scale_k + 8.0 * scale_k)
+		var mid := (crown + tip) * 0.5 + Vector2(0.0, -8.0 * scale_k)
+		draw_line(crown, mid, Color(0.08, 0.52, 0.14), 4.0 * scale_k)
+		draw_line(mid, tip, Color(0.14, 0.70, 0.20), 2.8 * scale_k)
+
+
+func _draw() -> void:
+	var f := ConfigManager.get_ui_font()
+	# 1. Sunny Tropical Beach Sky & Sea Background (inspired by classic Blobby Volley)
+	draw_rect(Rect2(0, 0, CANVAS_SIZE.x, 125), Color(0.08, 0.24, 0.88))
+	draw_rect(Rect2(0, 125, CANVAS_SIZE.x, 115), Color(0.26, 0.46, 0.96))
+	draw_rect(Rect2(0, 212, CANVAS_SIZE.x, 56), Color(0.10, 0.28, 0.90)) # Deep azure sea
+	# Subtle horizon glints & coastal rocky headland on the left
+	draw_line(Vector2(0, 212), Vector2(CANVAS_SIZE.x, 212), Color(0.58, 0.82, 1.0, 0.55), 1.5)
+	draw_colored_polygon(PackedVector2Array([Vector2(0, 212), Vector2(0, 146), Vector2(28, 152), Vector2(44, 188), Vector2(58, 212)]), Color(0.32, 0.28, 0.22))
+	draw_colored_polygon(PackedVector2Array([Vector2(86, 212), Vector2(96, 188), Vector2(108, 212)]), Color(0.38, 0.34, 0.28))
+
+	# 2. Golden Beach Sand Court (with subtle receding shore line)
+	draw_rect(Rect2(0, 266, CANVAS_SIZE.x, CANVAS_SIZE.y - 266), Color(0.78, 0.72, 0.36))
+	draw_rect(Rect2(0, FLOOR_Y - 12, CANVAS_SIZE.x, CANVAS_SIZE.y - FLOOR_Y + 12), Color(0.70, 0.63, 0.30))
+	draw_line(Vector2(0, FLOOR_Y), Vector2(CANVAS_SIZE.x, FLOOR_Y), Color(0.56, 0.49, 0.22, 0.45), 1.5)
+	draw_line(Vector2(18, FLOOR_Y + 2), Vector2(CANVAS_SIZE.x - 18, FLOOR_Y + 2), Color(0.95, 0.92, 0.76, 0.40), 1.5)
+
+	# Tropical palms on far edges behind court
+	_draw_palm(Vector2(18.0, 268.0), 145.0, 14.0, 1.05)
+	_draw_palm(Vector2(576.0, 266.0), 132.0, -18.0, 0.92)
+	_draw_palm(Vector2(624.0, 272.0), 156.0, -14.0, 1.08)
+
+	# 3. Ground Shadows (Blobs, Net, Ball — crisp perspective feel!)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(NET_X - 4, FLOOR_Y), Vector2(NET_X + 6, FLOOR_Y),
+		Vector2(NET_X + 56, FLOOR_Y + 34), Vector2(NET_X + 38, FLOOR_Y + 34)
+	]), Color(0.22, 0.20, 0.08, 0.32))
+	var sp_r := clampf(22.0 - (FLOOR_Y - _p_pos.y) * 0.09, 9.0, 22.0)
+	draw_circle(Vector2(_p_pos.x + 8.0, FLOOR_Y + 4.0), sp_r * 0.7, Color(0.18, 0.16, 0.06, 0.34))
+	var sai_r := clampf(22.0 - (FLOOR_Y - _ai_pos.y) * 0.09, 9.0, 22.0)
+	draw_circle(Vector2(_ai_pos.x + 8.0, FLOOR_Y + 4.0), sai_r * 0.7, Color(0.18, 0.16, 0.06, 0.34))
+	var sb_r := clampf(BALL_R * 0.9 - (FLOOR_Y - _ball_pos.y) * 0.035, 5.0, BALL_R)
+	draw_circle(Vector2(_ball_pos.x + 6.0, FLOOR_Y + 3.0), sb_r, Color(0.18, 0.16, 0.06, 0.30))
+
+	# 4. Central Volleyball Net & Pole (matching screenshot!)
+	for ny in range(int(NET_TOP_Y + 8.0), int(NET_TOP_Y + 84.0), 9):
+		draw_line(Vector2(NET_X + 4.0, float(ny)), Vector2(NET_X + 32.0, float(ny) + 12.0), Color(0.92, 0.94, 0.98, 0.42), 1.0)
+	for nx in range(int(NET_X + 6.0), int(NET_X + 32.0), 8):
+		draw_line(Vector2(float(nx), NET_TOP_Y + 6.0 + (float(nx) - NET_X) * 0.42), Vector2(float(nx), NET_TOP_Y + 86.0 + (float(nx) - NET_X) * 0.42), Color(0.92, 0.94, 0.98, 0.40), 1.0)
+	# Vertical physical post & rounded top cap
+	draw_rect(Rect2(NET_X - NET_HALF_W, NET_TOP_Y, NET_HALF_W * 2.0, FLOOR_Y - NET_TOP_Y + 26.0), Color(0.76, 0.78, 0.82))
+	draw_rect(Rect2(NET_X - NET_HALF_W, NET_TOP_Y, 4.0, FLOOR_Y - NET_TOP_Y + 26.0), Color(0.92, 0.94, 0.98))
+	draw_circle(Vector2(NET_X, NET_TOP_Y), NET_HALF_W, Color(0.86, 0.88, 0.92))
+
+	# 5. Blobby Players (Blue Player vs Red AI)
+	_draw_blob(_p_pos, _p_squash, Color(0.06, 0.28, 0.86), Color(0.35, 0.62, 1.0), _ball_pos - _p_pos)
+	_draw_blob(_ai_pos, _ai_squash, Color(0.84, 0.08, 0.08), Color(1.0, 0.44, 0.36), _ball_pos - _ai_pos)
+
+	# Touch limit pips (1-3 дотики!) softly floating above each side
+	for ti in range(MAX_TOUCHES):
+		var col_l := Color(0.32, 0.86, 1.0) if ti < _touches_l else Color(0.10, 0.16, 0.28, 0.45)
+		if _touches_l == MAX_TOUCHES and ti < _touches_l:
+			col_l = Color(1.0, 0.78, 0.20)
+		draw_circle(Vector2(78.0 + float(ti) * 16.0, 56.0), 5.0, col_l)
+		draw_circle(Vector2(78.0 + float(ti) * 16.0, 56.0), 5.0, Color.WHITE, false, 1.2)
+
+		var col_r := Color(1.0, 0.36, 0.32) if ti < _touches_r else Color(0.28, 0.12, 0.14, 0.45)
+		if _touches_r == MAX_TOUCHES and ti < _touches_r:
+			col_r = Color(1.0, 0.78, 0.20)
+		draw_circle(Vector2(562.0 - float(ti) * 16.0, 56.0), 5.0, col_r)
+		draw_circle(Vector2(562.0 - float(ti) * 16.0, 56.0), 5.0, Color.WHITE, false, 1.2)
+
+	# 6. Spinning Beach Volleyball
+	draw_circle(_ball_pos, BALL_R, Color(0.97, 0.96, 0.92))
+	for s_i in range(3):
+		var a := _ball_rot + float(s_i) * (TAU / 3.0)
+		var p1 := _ball_pos + Vector2(cos(a), sin(a)) * (BALL_R * 0.94)
+		var p2 := _ball_pos + Vector2(cos(a + 0.85), sin(a + 0.85)) * (BALL_R * 0.38)
+		var seg_col := Color(0.95, 0.72, 0.16) if s_i == 0 else (Color(0.14, 0.42, 0.86) if s_i == 1 else Color(0.86, 0.22, 0.18))
+		draw_line(_ball_pos, p2, seg_col, 3.0)
+		draw_line(p2, p1, seg_col, 2.2)
+	draw_circle(_ball_pos + Vector2(-4.5, -5.0), 3.6, Color(1, 1, 1, 0.75))
+	draw_circle(_ball_pos, BALL_R, Color(0.18, 0.20, 0.28), false, 1.6)
+
+	if _serving and _point_pause <= 0.0:
+		var arrow_y := _ball_pos.y - BALL_R - 14.0 + sin(_anim_t * 6.0) * 3.0
+		draw_string(f, Vector2(_ball_pos.x - 70.0, arrow_y), ConfigManager.t("mg_vb_serve_you", "ПОДАЧА!") if _serve_side == 0 else ConfigManager.t("mg_vb_serve_ai", "ПОДАЧА КОМПА"), HORIZONTAL_ALIGNMENT_CENTER, 140.0, 12, Color.WHITE)
+
+	if _hit_flash > 0.0:
+		draw_circle(_hit_flash_pos, 18.0 * (1.2 - _hit_flash * 0.5), Color(1.0, 0.95, 0.65, _hit_flash * 0.75), false, 2.4)
+
+	if _sand_puff_t > 0.0:
+		for pf in [-14.0, -5.0, 6.0, 15.0]:
+			draw_circle(Vector2(_sand_puff_x + pf * (1.5 - _sand_puff_t), FLOOR_Y - (1.0 - _sand_puff_t) * 14.0), 4.5 * _sand_puff_t, Color(0.92, 0.84, 0.48, _sand_puff_t * 0.8))
+
+	# 7. Clean Top Scoreboard & Touch Bar + AI Difficulty Button
+	draw_rect(Rect2(0, 0, CANVAS_SIZE.x, 36), Color(0.05, 0.09, 0.18, 0.84))
+	draw_line(Vector2(0, 36), Vector2(CANVAS_SIZE.x, 36), Color(0.45, 0.74, 0.98, 0.55), 1.5)
+	draw_string(f, Vector2(18, 24), ConfigManager.t("mg_vb_you", "ВИ: %d") % _score_l, HORIZONTAL_ALIGNMENT_LEFT, 160, 17, Color(0.42, 0.82, 1.0))
+	draw_string(f, Vector2(CANVAS_SIZE.x - 178, 24), ConfigManager.t("mg_vb_ai", "КОМП: %d") % _score_r, HORIZONTAL_ALIGNMENT_RIGHT, 160, 17, Color(1.0, 0.45, 0.42))
+	var diff_txt := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+	draw_ui_btn(self, BTN_DIFF, diff_txt, true, Color(0.96, 0.80, 0.28))
+
+	draw_string(f, Vector2(18, 56), ConfigManager.t("mg_vb_touches", "Дотики:"), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
+	draw_string(f, Vector2(444, 56), "%d/%d" % [_touches_r, MAX_TOUCHES], HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
+	draw_string(f, Vector2(130, 56), "%d/%d" % [_touches_l, MAX_TOUCHES], HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
+
+	if _banner_t > 0.0 and not game_over:
+		draw_rect(Rect2(130, 100, 380, 34), Color(0.04, 0.08, 0.16, 0.82))
+		draw_rect(Rect2(130, 100, 380, 34), _banner_col, false, 1.8)
+		draw_string(f, Vector2(134, 123), _banner_msg, HORIZONTAL_ALIGNMENT_CENTER, 372, 15, _banner_col)
+
+	if game_over:
+		var ov_msg := ConfigManager.t("mg_vb_over_win", "ПЕРЕМОГА %d:%d! [R] Реванш") % [_score_l, _score_r] if _winner == 0 else ConfigManager.t("mg_vb_over_lose", "ПОРАЗКА %d:%d! [R] Реванш") % [_score_l, _score_r]
+		draw_game_over_banner(ov_msg)
+
+
+func draw_wall_preview(ci: CanvasItem, rect: Rect2, anim_t: float) -> void:
+	ci.draw_rect(rect, Color(0.14, 0.34, 0.90))
+	ci.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * 0.56, rect.size.x, rect.size.y * 0.44), Color(0.76, 0.70, 0.34))
+	var nx := rect.position.x + rect.size.x * 0.5
+	var bot := rect.position.y + rect.size.y * 0.88
+	var top := rect.position.y + rect.size.y * 0.48
+	ci.draw_line(Vector2(nx, top), Vector2(nx, bot), Color(0.88, 0.90, 0.95), 4.0)
+	ci.draw_circle(Vector2(nx, top), 3.0, Color.WHITE)
+	var by_l := bot - 8.0 - absf(sin(anim_t * 3.1)) * 18.0
+	var by_r := bot - 8.0 - absf(cos(anim_t * 2.7)) * 16.0
+	ci.draw_circle(Vector2(nx - 48.0, by_l), 13.0, Color(0.06, 0.30, 0.88))
+	ci.draw_circle(Vector2(nx - 48.0, by_l - 13.0), 9.0, Color(0.06, 0.30, 0.88))
+	ci.draw_circle(Vector2(nx + 48.0, by_r), 13.0, Color(0.86, 0.10, 0.10))
+	ci.draw_circle(Vector2(nx + 48.0, by_r - 13.0), 9.0, Color(0.86, 0.10, 0.10))
+	var bx := nx + sin(anim_t * 2.5) * 44.0
+	var b_y := top - 16.0 - absf(cos(anim_t * 2.5)) * 24.0
+	ci.draw_circle(Vector2(bx, b_y), 7.5, Color(0.98, 0.96, 0.88))

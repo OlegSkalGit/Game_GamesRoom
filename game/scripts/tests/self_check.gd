@@ -663,7 +663,7 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(main._quest_journal_panel.visible and main._quest_journal_lbl.text.contains(ConfigManager.t("q_explorer_basement_t")), "Quest journal modal failed to open with quests"): return
 	main._toggle_quest_journal()
 	main._toggle_games_map()
-	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("42"), "Games map modal toggle/text failed"): return
+	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("44"), "Games map modal toggle/text failed"): return
 	main._toggle_games_map()
 	if not _check(not main._games_map_panel.visible, "Games map modal failed to close"): return
 
@@ -1889,7 +1889,9 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	var measured_blue_vy := 0.0
 	var measured_red_vy := 0.0
 	var measured_comet_fall_g := 0.0
-	for test_comet_pair: Array in [[blue_comet_i, player.JUMP_VELOCITY * player.COMET_JUMP_MULT, 1.8], [red_comet_i, player.CLOUD_JUMP_VELOCITY * sqrt(2.0) * player.COMET_JUMP_MULT, 2.5]]:
+	var exp_blue_comet_vy: float = player.JUMP_VELOCITY * sqrt(3.0 / player.COMET_GRAVITY_DIV)
+	var exp_red_comet_vy: float = player.CLOUD_JUMP_VELOCITY * player.COMET_JUMP_MULT
+	for test_comet_pair: Array in [[blue_comet_i, exp_blue_comet_vy, 1.6], [red_comet_i, exp_red_comet_vy, 2.2]]:
 		var cti := int(test_comet_pair[0])
 		var exp_vy := float(test_comet_pair[1])
 		var tol_vy := float(test_comet_pair[2])
@@ -1916,8 +1918,8 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 			measured_comet_fall_g = (vy_start - player.velocity.y) / (12.0 / 60.0)
 		else:
 			measured_red_vy = rel_vy
-		if not _check(absf(rel_vy - exp_vy) <= tol_vy, "Comet 1.5x jump vy mismatch for ci=%d (vy=%.2f plat_vy=%.2f rel=%.2f expected=%.2f)" % [cti, player.velocity.y, plat_vy, rel_vy, exp_vy]): return
-	if not _check(measured_red_vy >= measured_blue_vy * 3.0, "Red comet jump must vastly exceed blue comet jump (red=%.2f blue=%.2f)" % [measured_red_vy, measured_blue_vy]): return
+		if not _check(absf(rel_vy - exp_vy) <= tol_vy, "Comet halved jump vy mismatch for ci=%d (vy=%.2f plat_vy=%.2f rel=%.2f expected=%.2f)" % [cti, player.velocity.y, plat_vy, rel_vy, exp_vy]): return
+	if not _check(measured_red_vy >= measured_blue_vy * 2.7, "Red comet jump must vastly exceed blue comet jump (red=%.2f blue=%.2f)" % [measured_red_vy, measured_blue_vy]): return
 	if not _check(absf(measured_comet_fall_g - (player.GRAVITY / player.COMET_GRAVITY_DIV)) <= 1.6, "Comet gravity must be 1.5x smoother (~10.0), got %.2f" % measured_comet_fall_g): return
 
 	# Verify 50 evenly distributed Balloon Artifacts launching random casino minigames & Highest Comet UFO -> 10 km Asteroid
@@ -1972,6 +1974,15 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		await get_tree().physics_frame
 	var hi_s_end: Vector3 = sc_node.get_highest_comet_pos()
 	if not _check(player.is_on_floor() and player.global_position.y >= hi_s_end.y + 2.75 and Vector2(player.global_position.x - hi_s_end.x, player.global_position.z - hi_s_end.z).length() < 3.05, "Player fell through Highest Comet Flying Saucer hull (py=%.2f saucer_top=%.2f on_floor=%s)" % [player.global_position.y, hi_s_end.y + 2.99, str(player.is_on_floor())]): return
+	# Top light dome activation check atop Flying Saucer
+	player.velocity = Vector3.ZERO
+	player.global_position = hi_s_end + Vector3(0.8, 3.65, 0.0)
+	player.reset_physics_interpolation()
+	sc_node._sync_all_saved_positions()
+	for _hs_top in range(12):
+		await get_tree().physics_frame
+	player._update_painting_target()
+	if not _check(player._targeted_prop_id == "comet_ufo_board", "Flying Saucer must activate atop saucer near its bright dome (got '%s')" % player._targeted_prop_id): return
 	player.set_controls_active(false)
 
 	var runs_before := int(main._ufo_flight_runs)
@@ -1981,43 +1992,164 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	for _af in range(4):
 		await get_tree().physics_frame
 	var ast = world.asteroid_realm
-	if not _check(ast != null and ast.visible and player.is_on_asteroid() and not world.terrain.visible and not world.casino_room.visible and main._ufo_flight_runs > runs_before, "Animated UFO boarding must activate 10 km AsteroidRealm and hide valley surface"): return
-	if not _check(player.get_camera().far >= 20000.0 and world.sky3d.environment.background_mode == Environment.BG_COLOR, "Asteroid camera far plane (22km) or deep cosmic sky mode invalid"): return
-	if not _check(ast._macro_mesh_inst.get_aabb().size.x >= 18000.0 and ast.get_tunnels_count() >= 15 and ast.get_craters_count() >= 20 and ast.get_chasms_count() >= 8 and ast.get_hills_count() >= 70, "10 km Mountain Asteroid geometry (diameter >= 18km, tunnels, hills, craters, chasms) invalid"): return
-	if not _check(ast.get_game_stations_count() == 42, "Asteroid must distribute all 42 minigames in rock walls (got %d)" % ast.get_game_stations_count()): return
+	if not _check(ast != null and ast.visible and player.is_on_asteroid() and not world.terrain.visible and not world.casino_room.visible and main._ufo_flight_runs > runs_before, "Animated UFO boarding must activate AsteroidRealm and hide valley surface"): return
+	if not _check(player.get_camera().far >= 5000.0 and world.sky3d.environment.background_mode == Environment.BG_SKY and world.sky3d.environment.sky == world.weather.get_cosmic_sky() and not world.sky3d.environment.fog_enabled, "Asteroid must use starry deep-space Sky shader with fog disabled and far >= 5km"): return
+	if not _check(ast.ASTEROID_RADIUS <= 300.0 and PlayerController.ASTEROID_BOUND_R <= 300.0 and ast.SUMMIT_Y == 1000.0, "Asteroid must match main Valley radius (~272m) and rise 1 km (1000m) high"): return
+	if not _check(ast.get_total_floating_pieces_count() >= 2700 and ast.get_debris_count() >= 2500 and ast.get_playable_chunks_count() >= 250 and ast.get_geysers_count() == 0, "1 km Shattered Asteroid must have >=2700 floating pieces, >=250 playable rocks & 0 teleports"): return
+	var rsum: Dictionary = ast.get_routes_summary()
+	if not _check(int(rsum["small"]) >= 120 and int(rsum["long"]) >= 30 and int(rsum["large"]) >= 15 and int(rsum["edges"]) >= ast.get_playable_chunks_count(), "Asteroid must mix chains of small rocks, long ridges & large bastions (%s)" % str(rsum)): return
+	if not _check(ast.get_game_stations_count() == 44, "Asteroid must distribute all 44 minigames in rock walls (got %d)" % ast.get_game_stations_count()): return
+	if not _check(ast._beacon_nodes.is_empty(), "Asteroid tier beacons must be removed (got %d)" % ast._beacon_nodes.size()): return
 	var cliff_ok := true
+	var clear_space: PhysicsDirectSpaceState3D = (ast as Node3D).get_world_3d().direct_space_state
 	for gs_chk: Dictionary in ast._game_stations:
+		var st_nd := gs_chk["node"] as Node3D
 		if not bool(gs_chk.get("in_tunnel", false)):
-			var st_nd := gs_chk["node"] as Node3D
 			if st_nd == null or st_nd.get_node_or_null("CliffInlayRock") == null:
 				cliff_ok = false; break
-	if not _check(cliff_ok, "All non-tunnel Asteroid minigames must be embedded in jagged CliffInlayRock outcrops (not freestanding boxes)"): return
+		var gt_c := st_nd.global_transform
+		var f_c := gt_c.basis.z.normalized()
+		var r_c := gt_c.basis.x.normalized()
+		var u_c := gt_c.basis.y.normalized()
+		for off_c: Vector2 in [Vector2.ZERO, Vector2(-1.72, 0.0), Vector2(1.72, 0.0), Vector2(0.0, 1.15), Vector2(0.0, -1.10), Vector2(-1.35, 0.85), Vector2(1.35, 0.85), Vector2(-1.35, -0.85), Vector2(1.35, -0.85)]:
+			var rq := PhysicsRayQueryParameters3D.create(gt_c.origin + f_c * 2.55 + r_c * off_c.x + u_c * off_c.y, gt_c.origin + f_c * 0.01 + r_c * off_c.x + u_c * off_c.y, 1)
+			rq.hit_back_faces = true
+			if not clear_space.intersect_ray(rq).is_empty():
+				if not _check(false, "Asteroid minigame '%s' clipped by rock collider!" % str(gs_chk["id"])): return
+		var fq_c := PhysicsRayQueryParameters3D.create(gt_c.origin + f_c * 2.3 + Vector3(0.0, 1.0, 0.0), gt_c.origin + f_c * 2.3 + Vector3(0.0, -5.0, 0.0), 1)
+		var fr_c: Dictionary = clear_space.intersect_ray(fq_c)
+		var fl_dy: float = -999.0 if fr_c.is_empty() else (float((fr_c["position"] as Vector3).y) - gt_c.origin.y)
+		if not _check(fl_dy >= -3.0 and fl_dy <= -1.5, "Asteroid minigame '%s' missing walkable floor in front (dy=%.2f)" % [str(gs_chk["id"]), fl_dy]): return
+	if not _check(cliff_ok, "All Asteroid minigames must be embedded in jagged CliffInlayRock outcrops (not freestanding boxes)"): return
+	# Verify full 0m -> 1000m jump graph reachability, valid gap margins & zero rock overlaps at peak motion
+	var ast_dist := {}
+	var ast_q: Array[int] = [0]
+	ast_dist[0] = 0
+	var ast_qi := 0
+	while ast_qi < ast_q.size():
+		var u_idx: int = ast_q[ast_qi]
+		ast_qi += 1
+		for v_idx: int in (ast._chunks[u_idx]["edges"] as Array):
+			if not ast_dist.has(v_idx):
+				ast_dist[v_idx] = int(ast_dist[u_idx]) + 1
+				ast_q.append(v_idx)
+	if not _check(ast_dist.size() == ast._chunks.size(), "All Asteroid chunks must be reachable from Arrival (reached %d/%d)" % [ast_dist.size(), ast._chunks.size()]): return
+	for hi_chk: int in ast._hub_indices:
+		if not _check(ast_dist.has(hi_chk), "Asteroid Hub chunk %d unreachable from Arrival" % hi_chk): return
+	for je_chk: Dictionary in ast._jump_edges:
+		var jg := float(je_chk["gap"])
+		var jdy := float(je_chk["dy"])
+		var jwg := float(je_chk["worst_gap"])
+		if not _check(jg >= 5.5 and jg <= 13.0 and jdy <= 5.5 and jwg <= ast._max_sprint_reach(jdy) * 0.90, "Asteroid jump %d->%d out of reach bounds (gap=%.2f dy=%.2f worst=%.2f)" % [int(je_chk["from"]), int(je_chk["to"]), jg, jdy, jwg]): return
+	var ast_overlaps := 0
+	for ia in range(ast._chunks.size()):
+		var ca_c: Dictionary = ast._chunks[ia]
+		var pa_c := ca_c["base_pos"] as Vector3
+		var hya_c := float(ca_c["hy"])
+		var ampa_c := maxf(float(ca_c["amp_u"]), float(ca_c["amp_v"]))
+		for ib in range(ia + 1, ast._chunks.size()):
+			var cb_c: Dictionary = ast._chunks[ib]
+			var pb_c := cb_c["base_pos"] as Vector3
+			var hyb_c := float(cb_c["hy"])
+			if pa_c.y - hya_c > pb_c.y + 3.0 or pb_c.y - hyb_c > pa_c.y + 3.0:
+				continue
+			var ampb_c := maxf(float(cb_c["amp_u"]), float(cb_c["amp_v"]))
+			var rim_clear := 0.0
+			if str(ca_c["kind"]) == "long" or str(cb_c["kind"]) == "long":
+				var sc_c: Dictionary = ca_c if str(ca_c["kind"]) == "long" else cb_c
+				var pc_c: Dictionary = cb_c if str(ca_c["kind"]) == "long" else ca_c
+				var ro_c := float(pc_c["hz"]) if str(pc_c["kind"]) == "long" else float(pc_c["bound_r"])
+				rim_clear = ast._chunk_footprint_dist_2d(sc_c, Vector2((pc_c["base_pos"] as Vector3).x, (pc_c["base_pos"] as Vector3).z)) - ro_c
+			else:
+				rim_clear = Vector2(pa_c.x - pb_c.x, pa_c.z - pb_c.z).length() - float(ca_c["bound_r"]) - float(cb_c["bound_r"])
+			if rim_clear < (ampa_c + ampb_c + 0.5):
+				ast_overlaps += 1
+	if not _check(ast_overlaps == 0, "Asteroid floating boulders must have 0 peak-motion overlaps (got %d)" % ast_overlaps): return
 	var m_st: Dictionary = ast.get_game_station("mario")
-	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and (m_st["label"] as Label3D).text != "", "Asteroid cliff wall game station 'mario' invalid"): return
-	if not _check(ast.sample_local_height(0.0, 0.0) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 4950.0, "Asteroid must have flat landing basin and towering +5000m Summit Peak (got %.1fm)" % ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z)): return
-	for basin_pt: Vector2 in [Vector2(0.0, -90.0), Vector2(90.0, 0.0), Vector2(-90.0, 0.0), Vector2(0.0, 90.0), Vector2(0.0, -160.0)]:
+	var pl_st: Dictionary = ast.get_game_station("plumbing")
+	var vb_st: Dictionary = ast.get_game_station("volleyball")
+	if not _check(not m_st.is_empty() and str((m_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_mario" and not pl_st.is_empty() and str((pl_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_plumbing" and not vb_st.is_empty() and str((vb_st["collider"] as StaticBody3D).get_meta("interact_id", "")) == "asteroid_game_volleyball", "Asteroid game stations 'mario'/'plumbing'/'volleyball' interact colliders invalid"): return
+	var cn_arr: Array = ast._cliff_niche_mesh.surface_get_arrays(0) if ast._cliff_niche_mesh != null else []
+	var cn_verts: PackedVector3Array = cn_arr[Mesh.ARRAY_VERTEX] if cn_arr.size() > Mesh.ARRAY_VERTEX else PackedVector3Array()
+	var cn_norms: PackedVector3Array = cn_arr[Mesh.ARRAY_NORMAL] if cn_arr.size() > Mesh.ARRAY_NORMAL else PackedVector3Array()
+	var cn_front_z: float = 0.0
+	var cn_front_cnt: int = 0
+	for cni in range(cn_verts.size()):
+		if cn_verts[cni].z > -0.20:
+			cn_front_z += cn_norms[cni].z
+			cn_front_cnt += 1
+	if not _check(cn_front_cnt >= 10 and (cn_front_z / float(cn_front_cnt)) > 0.65, "CliffInlayRock front normals point backward instead of +Z (avg nz=%.2f)" % (cn_front_z / float(maxi(cn_front_cnt, 1)))): return
+	if not _check(player._body_rig == null or player._body_rig.visible, "Player body rig must be restored visible after UFO landing animation"): return
+	if not _check(ast.sample_local_height(ast.ARRIVAL_LOCAL.x, ast.ARRIVAL_LOCAL.z) <= 1.0 and ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z) >= 995.0, "Asteroid must have flat landing basin and +1000m Summit Peak (got %.1fm)" % ast.sample_local_height(ast.SUMMIT_LOCAL.x, ast.SUMMIT_LOCAL.z)): return
+	for basin_pt: Vector2 in [Vector2(ast.ARRIVAL_LOCAL.x, ast.ARRIVAL_LOCAL.z), Vector2(ast.ARRIVAL_LOCAL.x, ast.ARRIVAL_LOCAL.z - 16.0), Vector2(ast.ARRIVAL_LOCAL.x + 28.0, ast.ARRIVAL_LOCAL.z), Vector2(ast.ARRIVAL_LOCAL.x - 28.0, ast.ARRIVAL_LOCAL.z)]:
 		var bh: float = ast.sample_local_height(basin_pt.x, basin_pt.y)
 		if not _check(bh >= -25.0 and bh <= 25.0, "Asteroid arrival must open without a vertical barrel pit at (%.0f, %.0f) (got %.1fm)" % [basin_pt.x, basin_pt.y, bh]): return
 	var sum_ufo: Node3D = ast.get_summit_ufo_node()
 	var sum_ufo_pad := ast.get_node_or_null("AsteroidSummitUFO") as Node3D
-	if not _check(sum_ufo != null and sum_ufo_pad != null and absf(sum_ufo_pad.position.y - 5000.0) < 25.0, "5 km Asteroid Summit must host a second Return Flying Saucer!"): return
+	if not _check(sum_ufo != null and sum_ufo_pad != null and absf(sum_ufo_pad.position.y - 1000.0) < 25.0, "1 km Asteroid Summit must host a second Return Flying Saucer!"): return
 	player.set_controls_active(true)
 	for _af_g in range(18):
 		await get_tree().physics_frame
 		if player.is_on_floor():
 			break
 	if not _check(player.is_on_floor(), "Player did not stand solidly on Asteroid arrival plaza collider"): return
-	# Verify parked Return Flying Saucer on Asteroid is solid too
+	# Verify parked Return Flying Saucer on Asteroid is solid AND activates atop its light dome
 	player.velocity = Vector3.ZERO
-	player.global_position = ast.ASTEROID_ORIGIN + Vector3(1.8, 1.92, 0.0)
+	player.global_position = ast.ASTEROID_ORIGIN + ast.ARRIVAL_LOCAL + Vector3(0.8, 2.55, 0.0)
 	player.reset_physics_interpolation()
-	for _ausf in range(12):
+	for _ausf in range(15):
 		await get_tree().physics_frame
-	if not _check(player.is_on_floor() and player.global_position.y >= ast.ASTEROID_ORIGIN.y + 1.65, "Player fell through Asteroid Return Flying Saucer hull (py=%.2f)" % player.global_position.y): return
+	player._update_painting_target()
+	if not _check(player.is_on_floor() and player.global_position.y >= ast.ASTEROID_ORIGIN.y + 1.55 and player._targeted_prop_id == "asteroid_ufo_return", "Asteroid Return Flying Saucer top dome must be solid & activatable (py=%.2f prop=%s)" % [player.global_position.y, player._targeted_prop_id]): return
+	# Moving levitating asteroid rock riding + real low-G void jump test with PlayerController!
+	var b1_idx := int((ast._chunks[0]["edges"] as Array)[0])
+	var b2_idx := int((ast._chunks[b1_idx]["edges"] as Array)[0])
+	var ch1: Dictionary = ast._chunks[b1_idx]
+	var ch2: Dictionary = ast._chunks[b2_idx]
+	var ast_orig: Vector3 = ast.ASTEROID_ORIGIN
 	player.velocity = Vector3.ZERO
-	player.global_position = ast.ASTEROID_ORIGIN + Vector3(0.0, 0.25, 11.5)
+	player.global_position = ast_orig + (ch1["pos"] as Vector3) + Vector3(0.0, 0.03, 0.0)
 	player.reset_physics_interpolation()
-	for _aubf in range(8):
+	for _sr_settle in range(3):
+		await get_tree().physics_frame
+	var ride_slip := 0.0
+	var ride_air := 0
+	for _sr_t in range(120):
+		await get_tree().physics_frame
+		if not player.is_on_floor():
+			ride_air += 1
+		var c1w: Vector3 = ast_orig + (ch1["pos"] as Vector3)
+		ride_slip = maxf(ride_slip, Vector2(player.global_position.x - c1w.x, player.global_position.z - c1w.z).length())
+	if not _check(ride_slip < 0.25 and ride_air <= 4, "Player must ride moving asteroid boulder cleanly without slipping (slip=%.3f air=%d)" % [ride_slip, ride_air]): return
+	var w_from: Vector3 = ast_orig + (ch1["pos"] as Vector3)
+	var w_to: Vector3 = ast_orig + (ch2["pos"] as Vector3)
+	var dir_12 := Vector3(w_to.x - w_from.x, 0.0, w_to.z - w_from.z).normalized()
+	player.velocity = Vector3.ZERO
+	player.set_view_angles(atan2(-dir_12.x, -dir_12.z), 0.0)
+	player.global_position = w_from + dir_12 * 0.4 + Vector3(0.0, 0.02, 0.0)
+	player.reset_physics_interpolation()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_W, true)); Input.parse_input_event(func_make_key(KEY_SPACE, true)); Input.flush_buffered_events()
+	await get_tree().physics_frame
+	Input.parse_input_event(func_make_key(KEY_SPACE, false)); Input.flush_buffered_events()
+	var landed_c2 := false
+	for _jt in range(240):
+		await get_tree().physics_frame
+		var c2w: Vector3 = ast_orig + (ch2["pos"] as Vector3)
+		var hd2 := Vector2(player.global_position.x - c2w.x, player.global_position.z - c2w.z).length()
+		if _jt > 25 and player.is_on_floor() and hd2 <= float(ch2["bound_r"]) + 0.85 and absf(player.global_position.y - c2w.y) <= 1.2:
+			landed_c2 = true
+			break
+		if hd2 <= 0.85 and player.global_position.y > c2w.y:
+			Input.parse_input_event(func_make_key(KEY_W, false)); Input.flush_buffered_events()
+	Input.parse_input_event(func_make_key(KEY_W, false)); Input.flush_buffered_events()
+	if not _check(landed_c2, "Player failed real low-G leap across void onto moving asteroid boulder %d" % b2_idx): return
+	player.set_view_angles(0.0, 0.0)
+	# Return player to arrival plaza for Asteroid low-G jump / fall test
+	player.velocity = Vector3.ZERO
+	player.global_position = ast.ASTEROID_ORIGIN + ast.ARRIVAL_LOCAL + Vector3(0.0, 0.25, -11.5)
+	player.reset_physics_interpolation()
+	for _aubf in range(10):
 		await get_tree().physics_frame
 	Input.parse_input_event(func_make_key(KEY_SPACE, true)); Input.flush_buffered_events()
 	await get_tree().physics_frame
@@ -2033,22 +2165,23 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 		await get_tree().physics_frame
 	var ast_fall_g := (ast_vy0 - player.velocity.y) / (12.0 / 60.0)
 	if not _check(absf(ast_fall_g - (player.GRAVITY / player.ASTEROID_FALL_DIV)) <= 1.4, "Asteroid fall gravity must be 3x smaller than surface (~5.0), got %.2f" % ast_fall_g): return
-	var dp_t0: int = Time.get_ticks_usec()
-	ast._ensure_detail_patch(ast.ASTEROID_ORIGIN.x + 120.0, ast.ASTEROID_ORIGIN.z - 120.0, true)
-	var dp_ms: float = float(Time.get_ticks_usec() - dp_t0) / 1000.0
-	if not _check(dp_ms < 80.0, "Asteroid _ensure_detail_patch rebuild must be fast (<80ms), took %.2fms" % dp_ms): return
-	var mac_pc: Variant = ast._macro_mat.get_shader_parameter("patch_center")
-	if not _check(mac_pc is Vector2 and (mac_pc as Vector2).distance_to(ast._patch_center) < 0.01, "Asteroid macro shader patch_center must match detail collider center"): return
-	var safe_lx: float = 140.0
-	var safe_lz: float = 140.0
-	var safe_gy: float = ast.ASTEROID_ORIGIN.y + ast.sample_local_height(safe_lx, safe_lz)
-	ast._ensure_detail_patch(ast.ASTEROID_ORIGIN.x + safe_lx, ast.ASTEROID_ORIGIN.z + safe_lz, true)
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(ast.ASTEROID_ORIGIN.x + safe_lx, safe_gy - 20.0, ast.ASTEROID_ORIGIN.z + safe_lz)
-	player.reset_physics_interpolation()
-	for _aclp in range(6):
-		await get_tree().physics_frame
-	if not _check(player.global_position.y >= safe_gy - 0.25, "Asteroid anti-fall-through clamp must recover player above surface (py=%.2f ground=%.2f)" % [player.global_position.y, safe_gy]): return
+	# Verify dropping 5m below starting platform level teleports back onto the starting platform
+	var ab_sig := [false]
+	var ab_cb := func(): ab_sig[0] = true
+	ast.abyss_fall_respawned.connect(ab_cb)
+	ast._respawn_cooldown = 0.0
+	var start_surf_y: float = ast.ASTEROID_ORIGIN.y + ast.ARRIVAL_LOCAL.y
+	player.global_position = Vector3(ast.ASTEROID_ORIGIN.x + ast.ARRIVAL_LOCAL.x, start_surf_y - 4.0, ast.ASTEROID_ORIGIN.z + ast.ARRIVAL_LOCAL.z)
+	player.velocity = Vector3(0.0, -0.5, 0.0)
+	await get_tree().physics_frame
+	if not _check(not bool(ab_sig[0]) and player.global_position.y < start_surf_y - 3.5, "Should NOT warp back before dropping 5m below starting platform"): return
+	player.global_position = Vector3(ast.ASTEROID_ORIGIN.x + 12.0, start_surf_y - 5.2, ast.ASTEROID_ORIGIN.z + 165.0)
+	player.velocity = Vector3(0.0, -8.0, 0.0)
+	await get_tree().physics_frame
+	var exp_pad: Vector3 = ast.ASTEROID_ORIGIN + ast.ARRIVAL_LOCAL + Vector3(0.0, 0.25, -11.5)
+	if not _check(bool(ab_sig[0]) and player.global_position.distance_to(exp_pad) < 0.8 and player.velocity.length() < 1.0, "Dropping >=5m below starting platform must warp back to starting pad (pos=%s)" % str(player.global_position)): return
+	if ast.abyss_fall_respawned.is_connected(ab_cb):
+		ast.abyss_fall_respawned.disconnect(ab_cb)
 	var ret_before := int(main._ufo_flight_runs)
 	main._on_interact_prop_requested("asteroid_summit_ufo_return")
 	while main._transitioning:
@@ -2104,7 +2237,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	host.close_game()
 
 	# 14. New 8 Games (Playability, Multi-Level Counts & Rule Compliance) + Upgraded Classic Games Verification!
-	if not _check(MinigameHost.GAME_SCRIPTS.size() == 42 and world.casino_room.paintings.size() == 42, "Expected 42 games & 42 paintings"): return
+	if not _check(MinigameHost.GAME_SCRIPTS.size() == 44 and world.casino_room.paintings.size() == 44, "Expected 44 games & 44 paintings"): return
 
 	# Connect 4: 15 levels (12 verified puzzles + 3 AI duels), deferred drop win, pass-through immunity & undo
 	if not _check(host.open_game("connect4"), "Failed to open connect4"): return
@@ -2188,6 +2321,77 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(pp.LEVELS.size() == 24 and pp._n == 5, "Pipes expected 24 levels starting 5x5"): return
 	pp._load_level(23)
 	if not _check(pp._n == 9 and pp._pairs.size() >= 7, "Pipes L24 expected 9x9 grid"): return
+	host.close_game()
+
+	# Plumbing (Водопровід): 30 verified levels (5x5..9x9), CSP backtracking solvability proof across all 30, live solve check
+	if not _check(host.open_game("plumbing"), "Failed to open plumbing"): return
+	var pl = host.get_active_game()
+	if not _check(pl.TOTAL_LEVELS == 30 and pl._n == 5 and not host.is_help_open() and not ("_show_rules" in pl), "Plumbing expected 30 levels starting 5x5 without duplicate startup rules overlay"): return
+	var pl_ver: Dictionary = pl.verify_all_levels()
+	if not _check(bool(pl_ver.get("ok", false)) and int(pl_ver.get("count", 0)) == 30, "Plumbing CSP level solvability check failed at L%s: %s" % [str(pl_ver.get("failed_level", "?")), str(pl_ver.get("reason", ""))]): return
+	# Solve Level 1 via interactive rotations & verify win detection + zero leaks
+	pl._load_level(0)
+	var l1_rot_lim: int = pl._n * pl._n
+	for pi in range(l1_rot_lim):
+		var target_r: int = int(pl._sol_rots[pi])
+		var cur_r: int = int(pl._rots[pi])
+		var diff_r: int = posmod(target_r - cur_r, 4)
+		for _rk in range(diff_r):
+			pl._rotate_cell(pi % pl._n, pi / pl._n, 1)
+	if not _check(pl._solved and pl._leak_edges.is_empty() and pl._drains_fed == pl._drains_total and pl.score >= 140, "Plumbing interactive solve failed to trigger win"): return
+	pl._load_level(29)
+	if not _check(pl._n == 9 and pl._drains_total >= 2, "Plumbing L30 expected 9x9 grid with >=2 drains"): return
+	host.close_game()
+
+	# Blobby Volleyball: layout/case-independent A/D/W & Arrow keys, 1-3 touches rule, 4th-touch fault, net/ground & 15-pt win-by-2
+	if not _check(host.open_game("volleyball"), "Failed to open volleyball"): return
+	var vb = host.get_active_game()
+	if not _check(vb.WIN_POINTS == 15 and vb.MAX_TOUCHES == 3 and vb._serving and vb._score_l == 0 and vb._score_r == 0, "Volleyball initial rules state mismatch"): return
+	var vb_x0: float = vb._p_pos.x
+	var ev_cyr_d := InputEventKey.new(); ev_cyr_d.physical_keycode = KEY_D; ev_cyr_d.keycode = KEY_B; ev_cyr_d.unicode = 0x0412; ev_cyr_d.pressed = true
+	vb.handle_input_event(ev_cyr_d)
+	vb.step_game(0.10)
+	var vb_moved_r: bool = vb._p_pos.x > vb_x0 + 8.0
+	ev_cyr_d.pressed = false
+	vb.handle_input_event(ev_cyr_d)
+	var ev_ar_l := func_make_key(KEY_LEFT, true)
+	vb.handle_input_event(ev_ar_l)
+	vb.step_game(0.12)
+	var vb_moved_l: bool = vb._p_pos.x < vb_x0 + 6.0
+	vb.handle_input_event(func_make_key(KEY_LEFT, false))
+	vb.handle_input_event(func_make_key(KEY_W, true))
+	var vb_jumped: bool = vb._p_vel.y < -400.0
+	vb.handle_input_event(func_make_key(KEY_W, false))
+	vb.reset_game()
+	if not _check(vb_moved_r and vb_moved_l and vb_jumped, "Volleyball controls (A/D/W & Arrows layout-independent) failed"): return
+	# 1-3 touch progression & 4th-touch fault test
+	vb._serving = false
+	for _t_cnt in [1, 2, 3]:
+		vb._hit_cd_l = 0.0
+		vb._ball_pos = vb._p_pos + Vector2(0.0, vb.BLOB_TOP_DY - vb.BLOB_TOP_R - vb.BALL_R + 2.0)
+		vb._ball_vel = Vector2(0.0, 40.0)
+		vb._collide_blob(0, vb._p_pos, Vector2.ZERO)
+		if not _check(vb._touches_l == _t_cnt and vb._score_r == 0, "Volleyball touch #%d should be legal" % _t_cnt): return
+	vb._hit_cd_l = 0.0
+	vb._ball_pos = vb._p_pos + Vector2(0.0, vb.BLOB_TOP_DY - vb.BLOB_TOP_R - vb.BALL_R + 2.0)
+	vb._ball_vel = Vector2(0.0, 40.0)
+	vb._collide_blob(0, vb._p_pos, Vector2.ZERO)
+	if not _check(vb._score_r == 1 and vb._serve_side == 1, "Volleyball 4th consecutive touch must award fault point & serve to opponent"): return
+	# Ground point on CPU court + 14:14 deuce vs 16:14 match victory
+	vb._point_pause = 0.0
+	vb._serving = false
+	vb._score_l = 14
+	vb._score_r = 14
+	vb._ball_pos = Vector2(520.0, vb.FLOOR_Y - vb.BALL_R - 1.0)
+	vb._ball_vel = Vector2(0.0, 120.0)
+	vb._step_sub(0.02)
+	if not _check(vb._score_l == 15 and not vb.game_over, "Volleyball 15:14 must continue (win-by-2 deuce rule)"): return
+	vb._point_pause = 0.0
+	vb._serving = false
+	vb._ball_pos = Vector2(520.0, vb.FLOOR_Y - vb.BALL_R - 1.0)
+	vb._ball_vel = Vector2(0.0, 120.0)
+	vb._step_sub(0.02)
+	if not _check(vb._score_l == 16 and vb.game_over and vb._winner == 0 and vb.score >= 500, "Volleyball 16:14 must trigger Player match victory"): return
 	host.close_game()
 
 	# Billiards 8-Ball: 12 levels, Level 10 multi-group target fix, early 8-ball foul & legal 8-ball win
@@ -2385,4 +2589,41 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		if not _check(clean_reset, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
 		host.close_game()
 	ConfigManager.clear_all_minigame_states()
-	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle & All 42 Minigame Save/Resume")
+	# Detailed Localized Help Manual Check across ALL 31 languages x ALL 43 minigames + F1/Esc Modal Pause behavior
+	var saved_lang: String = ConfigManager.get_current_language()
+	var all_langs: Array[Dictionary] = ConfigManager.get_languages()
+	if not _check(all_langs.size() == 31, "Expected 31 language files loaded, got %d" % all_langs.size()): return
+	for lang_item: Dictionary in all_langs:
+		var lcode: String = str(lang_item["code"])
+		var lpath: String = str(lang_item["path"])
+		var lcfg := ConfigFile.new()
+		if not _check(lcfg.load(lpath) == OK and lcfg.has_section("strings"), "Godot ConfigFile failed to parse locale: " + lpath): return
+		var hb := str(lcfg.get_value("strings", "mh_help_btn", ""))
+		var ht := str(lcfg.get_value("strings", "mh_help_title", ""))
+		var hc := str(lcfg.get_value("strings", "mh_help_close", ""))
+		if not _check(hb.length() >= 4 and ht.contains("%s") and hc.length() >= 4, "Missing MinigameHost help UI strings in " + lcode): return
+		var min_hlen: int = 60 if (lcode == "zh" or lcode == "ja" or lcode == "ko") else 100
+		for gid_h: String in MinigameHost.GAME_SCRIPTS.keys():
+			var h_txt := str(lcfg.get_value("strings", "mg_help_" + gid_h, ""))
+			if not _check(h_txt.length() >= min_hlen, "Missing or too-short mg_help_%s in %s (len=%d)" % [gid_h, lcode, h_txt.length()]): return
+	ConfigManager.set_language("uk", false)
+	if not _check(host.open_game("flappy"), "Failed open flappy for help modal check"): return
+	var fl_h = host.get_active_game()
+	fl_h._flap()
+	if not _check(not host.is_help_open(), "Help modal must start closed"): return
+	host._input(func_make_key(KEY_F1, true))
+	if not _check(host.is_help_open() and host.get_help_text().length() >= 100, "F1 did not open detailed minigame Help modal"): return
+	var by_before: float = fl_h._bird_y
+	var at_before: float = fl_h._anim_t
+	for _hp in range(6):
+		host._process(0.1)
+	if not _check(absf(fl_h._bird_y - by_before) < 0.0001 and absf(fl_h._anim_t - at_before) < 0.0001, "Active minigame must pause step_game while Help modal is open"): return
+	var help_uk := host.get_help_text()
+	ConfigManager.set_language("en", false)
+	var help_en := host.get_help_text()
+	if not _check(help_en != help_uk and help_en.length() >= 100, "Help modal failed to live-update on language switch"): return
+	host._input(func_make_key(KEY_ESCAPE, true))
+	if not _check(not host.is_help_open() and host.is_active(), "Esc while Help is open must close Help without exiting the active minigame"): return
+	host.close_game()
+	ConfigManager.set_language(saved_lang, false)
+	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle, 44 Minigame Help Manuals & Save/Resume")

@@ -34,7 +34,8 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "reversi", "title": "Реверсі (Отелло)", "pos": Vector3(-9.32, 2.75, 5.4), "yaw": -PI * 0.5},
 
 	# 1F East Hall: Ball Sports & Vector Arcade (X: +9 .. +20)
-	{"id": "soccer", "title": "Соккер", "pos": Vector3(14.5, 2.75, -8.68), "yaw": 0.0},
+	{"id": "soccer", "title": "Соккер", "pos": Vector3(11.9, 2.75, -8.68), "yaw": 0.0},
+	{"id": "volleyball", "title": "Волейбол (Blobby)", "pos": Vector3(15.8, 2.75, -8.68), "yaw": 0.0},
 	{"id": "billiards", "title": "Більярд 8-Ball", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
 	{"id": "airhockey", "title": "Аерохокей", "pos": Vector3(9.32, 2.75, 5.4), "yaw": PI * 0.5},
 	{"id": "asteroids", "title": "Астероїди", "pos": Vector3(14.5, 2.75, 8.68), "yaw": PI},
@@ -69,7 +70,8 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "bullscows", "title": "Бики та Корови", "pos": Vector3(-8.6, 8.52, -4.6), "yaw": 0.28, "easel": true},
 	{"id": "balda", "title": "Балда", "pos": Vector3(-8.6, 8.52, 4.6), "yaw": PI - 0.28, "easel": true},
 	{"id": "nonogram", "title": "Нонограми", "pos": Vector3(-3.6, 8.52, 4.6), "yaw": PI, "easel": true},
-	{"id": "mahjong", "title": "Маджонг Пасьянс", "pos": Vector3(-15.5, 8.52, -5.2), "yaw": -0.25, "easel": true}
+	{"id": "mahjong", "title": "Маджонг Пасьянс", "pos": Vector3(-15.5, 8.52, -5.2), "yaw": -0.25, "easel": true},
+	{"id": "plumbing", "title": "Водопровід", "pos": Vector3(-15.5, 8.52, 5.2), "yaw": PI + 0.25, "easel": true}
 ]
 
 var paintings: Array[Dictionary] = []
@@ -2391,6 +2393,20 @@ class PaintingCanvasDrawer extends Control:
 				draw_line(Vector2(128, 12), Vector2(128, 148), Color(1, 1, 1, 0.85), 2.0)
 				draw_circle(Vector2(128, 80), 22.0, Color(1, 1, 1, 0.85), false, 2.0)
 				draw_circle(Vector2(128 + cos(anim_t * 2.4) * 32.0, 80 + sin(anim_t * 3.1) * 18.0), 6.0, Color.WHITE)
+			"volleyball":
+				draw_rect(r, Color(0.12, 0.34, 0.90))
+				draw_rect(Rect2(0, 92, 256, 68), Color(0.76, 0.70, 0.34))
+				draw_line(Vector2(128, 72), Vector2(128, 144), Color(0.88, 0.90, 0.96), 4.0)
+				draw_circle(Vector2(128, 72), 3.0, Color.WHITE)
+				var vy_l := 134.0 - absf(sin(anim_t * 3.1)) * 18.0
+				var vy_r := 134.0 - absf(cos(anim_t * 2.7)) * 16.0
+				draw_circle(Vector2(76, vy_l), 13.0, Color(0.06, 0.30, 0.88))
+				draw_circle(Vector2(76, vy_l - 13.0), 9.0, Color(0.06, 0.30, 0.88))
+				draw_circle(Vector2(180, vy_r), 13.0, Color(0.86, 0.10, 0.10))
+				draw_circle(Vector2(180, vy_r - 13.0), 9.0, Color(0.86, 0.10, 0.10))
+				var vbx := 128.0 + sin(anim_t * 2.5) * 44.0
+				var vby := 58.0 - absf(cos(anim_t * 2.5)) * 24.0
+				draw_circle(Vector2(vbx, vby), 7.5, Color(0.98, 0.96, 0.88))
 			"arkanoid":
 				draw_rect(r, Color(0.06, 0.08, 0.15))
 				var colors := [Color(0.95, 0.28, 0.28), Color(0.95, 0.62, 0.18), Color(0.92, 0.88, 0.22), Color(0.28, 0.86, 0.42)]
@@ -2597,7 +2613,7 @@ func _build_games_map_stand() -> void:
 	cs.shape = cbox; cs.position = Vector3(0.0, 1.0, 0.0)
 	col.add_child(cs)
 	col.set_meta("interact_id", "games_map")
-	col.set_meta("interact_title", "Карта всіх ігор (42 гри)")
+	col.set_meta("interact_title", ConfigManager.t("prop_games_map", "Карта всіх ігор (44 гри)"))
 	stand.add_child(col)
 
 
@@ -2614,7 +2630,7 @@ func get_games_map_text() -> String:
 		+ ConfigManager.t("map_z1") + ":\n"
 		+ "  " + ConfigManager.t("map_1f_main") + ": " + _gnames(["mario", "pacman", "bomberman", "arcade", "tanks", "arkanoid", "pong"]) + "\n"
 		+ "  " + ConfigManager.t("map_1f_west") + ": " + _gnames(["chess", "checkers", "corners", "tictactoe", "battleship", "connect4", "reversi"]) + "\n"
-		+ "  " + ConfigManager.t("map_1f_east") + ": " + _gnames(["soccer", "billiards", "airhockey", "asteroids"]) + "\n"
+		+ "  " + ConfigManager.t("map_1f_east") + ": " + _gnames(["soccer", "volleyball", "billiards", "airhockey", "asteroids"]) + "\n"
 		+ "  " + ConfigManager.t("map_1f_center") + "\n\n"
 		+ ConfigManager.t("map_z2") + ":\n"
 		+ "  " + ConfigManager.t("map_b_vip") + ": " + _gnames(["durak", "blackjack", "poker", "solitaire"]) + "\n"
@@ -2622,7 +2638,7 @@ func get_games_map_text() -> String:
 		+ "  " + ConfigManager.t("map_b_cellar") + ": " + _gnames(["sudoku", "codelock"]) + "\n"
 		+ "  " + ConfigManager.t("map_b_labyrinth") + "\n\n"
 		+ ConfigManager.t("map_z3") + ":\n"
-		+ "  " + ConfigManager.t("map_attic_line") + ": " + _gnames(["snake", "python3d", "flappy", "sokoban", "fifteen", "minesweeper", "memory", "bullscows", "balda", "nonogram", "mahjong"]) + "\n\n"
+		+ "  " + ConfigManager.t("map_attic_line") + ": " + _gnames(["snake", "python3d", "flappy", "sokoban", "fifteen", "minesweeper", "memory", "bullscows", "balda", "nonogram", "mahjong", "plumbing"]) + "\n\n"
 		+ ConfigManager.t("map_z4") + ":\n"
 		+ "  " + ConfigManager.t("map_nav_ferris") + "\n"
 		+ "  " + ConfigManager.t("map_nav_south") + "\n"
@@ -2657,7 +2673,7 @@ class GamesMapDrawer extends Control:
 					"  " + _gn(["arcade", "tanks", "arkanoid", "pong"]),
 					ConfigManager.t("map_1f_west") + ": " + _gn(["chess", "checkers", "corners"]) + ",",
 					"  " + _gn(["tictactoe", "battleship", "connect4", "reversi"]),
-					ConfigManager.t("map_1f_east") + ": " + _gn(["soccer", "billiards", "airhockey", "asteroids"]),
+					ConfigManager.t("map_1f_east") + ": " + _gn(["soccer", "volleyball", "billiards", "airhockey", "asteroids"]),
 					ConfigManager.t("map_1f_center")
 				]
 			},
@@ -2684,7 +2700,7 @@ class GamesMapDrawer extends Control:
 					"  " + _gn(["snake", "python3d", "flappy"]) + ",",
 					"  " + _gn(["sokoban", "fifteen", "minesweeper"]) + ",",
 					"  " + _gn(["memory", "bullscows", "balda"]) + ",",
-					"  " + _gn(["nonogram", "mahjong"])
+					"  " + _gn(["nonogram", "mahjong", "plumbing"])
 				]
 			},
 			{

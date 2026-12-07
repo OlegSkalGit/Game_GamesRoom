@@ -31,7 +31,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "Миша або WASD + Пробіл — міняйте сусідні камені місцями | R — заново | Esc — вийти"
+	return ConfigManager.t("mg_hint_match3", "Миша або WASD + Пробіл — міняйте сусідні камені місцями | R — заново | Esc — вийти")
 
 
 func reset_game() -> void:

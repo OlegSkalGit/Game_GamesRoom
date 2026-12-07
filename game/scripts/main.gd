@@ -1489,13 +1489,8 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 				var agid := prop_id.trim_prefix("asteroid_game_")
 				var gs: Dictionary = _world.asteroid_realm.get_game_station(agid)
 				_open_minigame_world(agid, gs.get("node") as Node3D, false)
-			elif (prop_id.begins_with("asteroid_beacon_") or prop_id == "asteroid_summit_claim") and _world and _world.asteroid_realm:
-				var ares: Dictionary = _world.asteroid_realm.activate_prop(prop_id, _player)
-				if str(ares.get("kind", "")) == "beacon":
-					var b_amt := int(ares.get("bonus", 0))
-					if b_amt > 0 and _quests:
-						_quests.add_chips(b_amt)
-					_show_toast(ConfigManager.t("toast_asteroid_beacon") % [int(ares.get("elev", 0)), b_amt])
+			elif prop_id == "asteroid_summit_claim" and _world and _world.asteroid_realm:
+				_world.asteroid_realm.activate_prop(prop_id, _player)
 			elif prop_id.begins_with("balloon_") and _world and _world.sky_clouds and _world.sky_clouds.has_method("activate_sky_prop"):
 				var sres: Dictionary = _world.sky_clouds.activate_sky_prop(prop_id, _player)
 				match str(sres.get("kind", "")):
@@ -1525,6 +1520,8 @@ func _set_minigame_world_frozen(frozen: bool) -> void:
 	if is_instance_valid(_world):
 		if _world.sky_clouds and _world.sky_clouds.has_method("set_frozen"):
 			_world.sky_clouds.set_frozen(frozen)
+		if _world.asteroid_realm and _world.asteroid_realm.has_method("set_frozen"):
+			_world.asteroid_realm.set_frozen(frozen)
 		if _world.sky3d:
 			if frozen:
 				_world.sky3d.pause()
@@ -1777,6 +1774,8 @@ func _enter_asteroid_from_ufo(animate: bool = true) -> void:
 	var cam := _player.get_camera()
 
 	if animate and is_instance_valid(cam):
+		if is_instance_valid(_player._body_rig):
+			_player._body_rig.visible = false
 		_set_minigame_world_frozen(true)
 		var ufo_root := _world.sky_clouds.get_node_or_null("HighestCometUFO") as Node3D if _world.sky_clouds else null
 		var saucer := ufo_root.get_node_or_null("SaucerMeshRoot") as Node3D if is_instance_valid(ufo_root) else null
@@ -1814,30 +1813,32 @@ func _enter_asteroid_from_ufo(animate: bool = true) -> void:
 		var ast = _world.asteroid_realm
 		var arr_ufo: Node3D = ast.get_arrival_ufo_node() if ast.has_method("get_arrival_ufo_node") else null
 		ast.set("_ufo_hover_locked", true)
-		var arr_cam_start: Vector3 = ast.ASTEROID_ORIGIN + Vector3(0.0, 44.0, 38.0)
-		var arr_cam_end := landed + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		var pad_world: Vector3 = ast.ASTEROID_ORIGIN + ast.ARRIVAL_LOCAL
+		var arr_cam_from := pad_world + Vector3(0.0, 50.0, 26.0)
+		var arr_cam_to := pad_world + Vector3(0.0, 3.6, 11.8)
 		var arr_rot0 := arr_ufo.rotation.y if is_instance_valid(arr_ufo) else 0.0
-		var peak_target: Vector3 = ast.ASTEROID_ORIGIN + ast.SUMMIT_LOCAL + Vector3(0.0, ast.SUMMIT_Y * 0.45, 0.0)
 		var arr_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		arr_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.34)
+		arr_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.32)
 		arr_tw.tween_method(func(t: float) -> void:
 			if is_instance_valid(arr_ufo):
-				arr_ufo.position = Vector3(0.0, lerpf(38.0, 1.45, t), lerpf(-8.0, 0.0, t))
-				arr_ufo.rotation.y = arr_rot0 + (1.0 - t) * 4.5
+				arr_ufo.position = Vector3(0.0, lerpf(44.0, 1.45, t), lerpf(-8.0, 0.0, t))
+				arr_ufo.rotation.y = arr_rot0 + (1.0 - t) * 5.8
 			if is_instance_valid(cam):
-				cam.global_position = arr_cam_start.lerp(arr_cam_end, t)
-				cam.fov = lerpf(86.0, 74.0, t)
-				var look_t: Vector3 = (ast.ASTEROID_ORIGIN + Vector3(0.0, 1.8, 0.0)).lerp(peak_target, smoothstep(0.60, 1.0, t))
-				if cam.global_position.distance_squared_to(look_t) > 0.5 and absf((look_t - cam.global_position).normalized().y) < 0.96:
-					cam.look_at(look_t, Vector3.UP)
-		, 0.0, 1.0, 0.95)
+				cam.global_position = arr_cam_from.lerp(arr_cam_to, t)
+				cam.fov = lerpf(88.0, 74.0, t)
+				var focus_p := arr_ufo.global_position if is_instance_valid(arr_ufo) else (pad_world + Vector3(0.0, lerpf(44.0, 1.45, t), 0.0))
+				if cam.global_position.distance_squared_to(focus_p) > 0.5 and absf((focus_p - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(focus_p, Vector3.UP)
+		, 0.0, 1.0, 0.90)
 		await arr_tw.finished
 		if is_instance_valid(arr_ufo):
 			arr_ufo.position = Vector3(0.0, 1.45, 0.0)
 		ast.set("_ufo_hover_locked", false)
 		cam.position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
 		cam.fov = 74.0
-		_player.set_view_angles(0.0, 0.24)
+		_player.set_view_angles(0.0, 0.22)
+		if is_instance_valid(_player._body_rig):
+			_player._body_rig.visible = true
 		_portal_overlay.visible = false
 
 	AudioSfx.play_pipe_warp()
@@ -1858,6 +1859,8 @@ func _exit_asteroid_to_comet(from_summit: bool = false, animate: bool = true) ->
 	var cam := _player.get_camera()
 
 	if animate and is_instance_valid(cam) and _world.asteroid_realm:
+		if is_instance_valid(_player._body_rig):
+			_player._body_rig.visible = false
 		var ast = _world.asteroid_realm
 		ast.set("_ufo_hover_locked", true)
 		var ufo_n: Node3D = (ast.get_summit_ufo_node() if from_summit and ast.has_method("get_summit_ufo_node") else (ast.get_arrival_ufo_node() if ast.has_method("get_arrival_ufo_node") else null))
@@ -1904,27 +1907,29 @@ func _exit_asteroid_to_comet(from_summit: bool = false, animate: bool = true) ->
 		var h_root := _world.sky_clouds.get_node_or_null("HighestCometUFO") as Node3D
 		var saucer_h := h_root.get_node_or_null("SaucerMeshRoot") as Node3D if is_instance_valid(h_root) else null
 		var h_rot0 := saucer_h.rotation.y if is_instance_valid(saucer_h) else 0.0
-		var cam_land_start := dest + Vector3(0.0, 38.0, 26.0)
-		var cam_land_end := dest + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		var cam_land_from := dest + Vector3(0.0, 48.0, 22.0)
+		var cam_land_to := dest + Vector3(0.0, 3.2, 10.5)
 		var land_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		land_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.34)
+		land_tw.tween_property(_portal_overlay, "color:a", 0.0, 0.32)
 		land_tw.tween_method(func(t: float) -> void:
 			if is_instance_valid(saucer_h):
-				saucer_h.position = Vector3(0.0, lerpf(40.0, 2.65, t), 0.0)
-				saucer_h.rotation.y = h_rot0 + (1.0 - t) * 4.5
+				saucer_h.position = Vector3(0.0, lerpf(44.0, 2.65, t), lerpf(-10.0, 0.0, t))
+				saucer_h.rotation.y = h_rot0 + (1.0 - t) * 5.8
 			if is_instance_valid(cam):
-				cam.global_position = cam_land_start.lerp(cam_land_end, t)
-				cam.fov = lerpf(86.0, 74.0, t)
-				var lk := dest + Vector3(0.0, 1.5, -1.0 if t < 0.8 else -18.0 * (t - 0.8) * 5.0)
-				if cam.global_position.distance_squared_to(lk) > 0.5 and absf((lk - cam.global_position).normalized().y) < 0.96:
-					cam.look_at(lk, Vector3.UP)
-		, 0.0, 1.0, 0.95)
+				cam.global_position = cam_land_from.lerp(cam_land_to, t)
+				cam.fov = lerpf(88.0, 74.0, t)
+				var focus_p := (dest + saucer_h.position) if is_instance_valid(saucer_h) else (dest + Vector3(0.0, lerpf(44.0, 2.65, t), 0.0))
+				if cam.global_position.distance_squared_to(focus_p) > 0.5 and absf((focus_p - cam.global_position).normalized().y) < 0.96:
+					cam.look_at(focus_p, Vector3.UP)
+		, 0.0, 1.0, 0.90)
 		await land_tw.finished
 		if is_instance_valid(saucer_h):
 			saucer_h.position = Vector3(0.0, 2.65, 0.0)
 		cam.position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
 		cam.fov = 74.0
 		_player.set_view_angles(0.0, -0.04)
+		if is_instance_valid(_player._body_rig):
+			_player._body_rig.visible = true
 		_portal_overlay.visible = false
 		_set_minigame_world_frozen(false)
 

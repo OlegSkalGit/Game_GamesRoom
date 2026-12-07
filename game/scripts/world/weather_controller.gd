@@ -47,6 +47,8 @@ var _base_moon_e: float = 0.25
 var _vis_step: int = 0
 var god_rays_effect: GodRaysEffect
 var _sg_singleton: Node
+var _cosmic_sky: Sky
+var _saved_earth_sky: Sky
 
 
 func setup(p_sky: Sky3D, p_water_mat: ShaderMaterial, p_foliage_mats: Array[ShaderMaterial], p_player: Node3D) -> void:
@@ -321,6 +323,107 @@ func _process(delta: float) -> void:
 		_lightning_light.light_energy = _lightning_flash
 
 
+func _ensure_cosmic_sky() -> Sky:
+	if _cosmic_sky != null:
+		return _cosmic_sky
+	var sh := Shader.new()
+	sh.code = """
+shader_type sky;
+
+float hash31(vec3 p) {
+	p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+	p += dot(p.zxy, p.yxz + 19.19);
+	return fract(p.x * p.y * p.z);
+}
+
+vec3 hash33(vec3 p) {
+	p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+	p += dot(p.zxy, p.yxz + 19.19);
+	return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+vec3 star_layer(vec3 dir, float scale, float density, float size_scale, float time_v) {
+	vec3 gp = dir * scale;
+	vec3 cell = floor(gp);
+	vec3 f = fract(gp) - 0.5;
+	vec3 rnd = hash33(cell);
+	if (rnd.x < density) {
+		return vec3(0.0);
+	}
+	vec3 center = (rnd - 0.5) * 0.62;
+	float d = length(f - center);
+	float core = smoothstep(size_scale, 0.0, d);
+	float halo = smoothstep(size_scale * 3.0, 0.0, d) * 0.35;
+	float twinkle = 0.78 + 0.22 * sin(time_v * (1.8 + rnd.y * 3.4) + rnd.z * 62.83);
+	float mag = pow((rnd.x - density) / max(1.0 - density, 0.001), 1.6);
+	vec3 col = mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.90, 0.72), rnd.y);
+	col = mix(col, vec3(1.0, 0.98, 1.0), 0.45);
+	return col * (core * 2.4 + halo) * (0.45 + mag * 1.45) * twinkle;
+}
+
+void sky() {
+	vec3 dir = normalize(EYEDIR);
+	// Deep velvety cosmic space gradient
+	vec3 col = mix(vec3(0.006, 0.009, 0.022), vec3(0.012, 0.016, 0.038), clamp(dir.y * 0.5 + 0.5, 0.0, 1.0));
+
+	// Tilted Milky Way galactic band + soft cosmic nebula dust
+	vec3 mw_axis = normalize(vec3(0.42, 0.76, -0.49));
+	float band = exp(-pow(dot(dir, mw_axis) * 3.6, 2.0));
+	float n1 = 0.5 + 0.5 * sin(dir.x * 7.0 + dir.z * 5.0 + sin(dir.y * 6.0));
+	float n2 = 0.5 + 0.5 * cos(dir.z * 11.0 - dir.x * 8.0 + dir.y * 9.0);
+	float dust = band * (0.45 + 0.55 * n1 * n2);
+	col += vec3(0.055, 0.085, 0.165) * dust;
+	col += vec3(0.080, 0.045, 0.130) * band * smoothstep(0.35, 0.85, n2) * 0.55;
+
+	// 3 crisp multi-magnitude starfield layers (hero stars, mid stars, Milky Way powder)
+	col += star_layer(dir, 58.0, 0.968, 0.145, TIME) * 1.35;
+	col += star_layer(dir, 125.0, 0.955, 0.135, TIME * 0.8) * 1.05;
+	col += star_layer(dir, 235.0, mix(0.955, 0.905, band), 0.155, TIME * 0.5) * (0.72 + band * 0.55);
+
+	// Distant glowing blue Earth crescent near lower North-West cosmos
+	vec3 earth_dir = normalize(vec3(-0.46, 0.12, -0.88));
+	float ed = acos(clamp(dot(dir, earth_dir), -1.0, 1.0));
+	if (ed < 0.095) {
+		float disc = smoothstep(0.068, 0.064, ed);
+		float atmo = smoothstep(0.092, 0.062, ed) * (1.0 - disc);
+		vec3 loc = dir - earth_dir * dot(dir, earth_dir);
+		float shade = smoothstep(-0.025, 0.045, dot(normalize(loc + vec3(0.0001)), normalize(vec3(0.7, 0.5, 0.2))) * ed + 0.015);
+		float clouds = 0.5 + 0.5 * sin(dir.x * 110.0 + sin(dir.y * 90.0) * 2.0) * cos(dir.z * 85.0);
+		vec3 ocean = mix(vec3(0.07, 0.28, 0.72), vec3(0.88, 0.94, 1.0), smoothstep(0.55, 0.88, clouds));
+		col = mix(col, ocean * (0.14 + 0.95 * shade), disc);
+		col += vec3(0.28, 0.64, 1.0) * atmo * 0.85;
+	}
+
+	// Distant warm golden ringed gas giant in East sky
+	vec3 sat_dir = normalize(vec3(0.68, 0.36, 0.63));
+	float sd = acos(clamp(dot(dir, sat_dir), -1.0, 1.0));
+	if (sd < 0.085) {
+		float p_disc = smoothstep(0.032, 0.029, sd);
+		vec3 s_up = normalize(vec3(-0.3, 0.92, 0.25));
+		vec3 s_side = normalize(cross(sat_dir, s_up));
+		vec3 rel = dir - sat_dir;
+		float rx = dot(rel, s_side);
+		float ry = dot(rel, s_up) * 3.4;
+		float rr = length(vec2(rx, ry));
+		float ring = smoothstep(0.038, 0.044, rr) * (1.0 - smoothstep(0.066, 0.072, rr)) * (1.0 - p_disc * step(0.0, -ry));
+		col = mix(col, vec3(0.92, 0.76, 0.52), p_disc * 0.92);
+		col += vec3(0.82, 0.72, 0.56) * ring * 0.58;
+	}
+
+	COLOR = col;
+}
+"""
+	var smat := ShaderMaterial.new()
+	smat.shader = sh
+	_cosmic_sky = Sky.new()
+	_cosmic_sky.sky_material = smat
+	return _cosmic_sky
+
+
+func get_cosmic_sky() -> Sky:
+	return _cosmic_sky
+
+
 func _apply_visual_state(rate: float) -> void:
 	var t_rain := 0.0
 	var t_wind := 0.25
@@ -376,21 +479,18 @@ func _apply_visual_state(rate: float) -> void:
 			if sky3d.sky and sky3d.sky.fog_visible:
 				sky3d.sky.fog_visible = false
 		if env:
-			env.background_mode = Environment.BG_COLOR
-			env.background_color = Color(0.010, 0.014, 0.030)
-			env.background_energy_multiplier = 1.0
+			if _saved_earth_sky == null and env.sky != _cosmic_sky:
+				_saved_earth_sky = env.sky
+			var c_sky := _ensure_cosmic_sky()
+			if env.sky != c_sky:
+				env.sky = c_sky
+			env.background_mode = Environment.BG_SKY
+			env.background_energy_multiplier = 1.15
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-			env.ambient_light_color = Color(0.24, 0.28, 0.42)
-			env.ambient_light_energy = 0.52
+			env.ambient_light_color = Color(0.32, 0.38, 0.52)
+			env.ambient_light_energy = 0.66
 			env.ambient_light_sky_contribution = 0.0
-			env.fog_enabled = true
-			env.fog_mode = Environment.FOG_MODE_DEPTH
-			env.fog_sky_affect = 0.0
-			env.fog_aerial_perspective = 0.0
-			env.fog_light_color = Color(0.022, 0.030, 0.064)
-			env.fog_depth_curve = 1.15
-			env.fog_depth_begin = 3400.0
-			env.fog_depth_end = 13800.0
+			env.fog_enabled = false
 			env.sdfgi_enabled = false
 			env.volumetric_fog_enabled = false
 		if _rain_particles:
@@ -406,7 +506,10 @@ func _apply_visual_state(rate: float) -> void:
 	elif bool(get_meta("_asteroid_mode", false)):
 		set_meta("_asteroid_mode", false)
 		if env:
+			if _saved_earth_sky != null:
+				env.sky = _saved_earth_sky
 			env.background_mode = Environment.BG_SKY
+			env.fog_enabled = true
 		if sky3d and not _ext_culled:
 			sky3d.show_sky()
 			if sky3d.sky:

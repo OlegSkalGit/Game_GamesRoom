@@ -579,7 +579,10 @@ func _build_comets_sky_belt(rng: RandomNumberGenerator, crown_bi: int) -> void:
 
 		var pal_idx := 4 if ci == 0 else ((ci * 5 + 4) % COMET_PALETTES.size())
 		var jump_t := float(pal_idx) / float(maxi(1, COMET_PALETTES.size() - 1))
-		var jump_vy := lerpf(PlayerController.JUMP_VELOCITY, PlayerController.CLOUD_JUMP_VELOCITY * sqrt(2.0), jump_t)
+		# Halve comet jump heights (1/sqrt(2) velocity), with minimum height = 3x valley jump height
+		var old_v_eff := lerpf(PlayerController.JUMP_VELOCITY, PlayerController.CLOUD_JUMP_VELOCITY * sqrt(2.0), jump_t) * PlayerController.COMET_JUMP_MULT
+		var min_v_eff := PlayerController.JUMP_VELOCITY * sqrt(3.0 / PlayerController.COMET_GRAVITY_DIV)
+		var jump_vy := maxf(min_v_eff, old_v_eff / sqrt(2.0)) / PlayerController.COMET_JUMP_MULT
 
 		var comet_idx := clouds.size()
 		var c_dict := {
@@ -1843,6 +1846,9 @@ func _build_highest_comet_ufo() -> void:
 	_ufo_saucer_body.set_meta("sky_is_comet", true)
 	if h_com.has("jump_vy"):
 		_ufo_saucer_body.set_meta("sky_jump_velocity", float(h_com["jump_vy"]))
+	_ufo_saucer_body.set_meta("ufo_interact_id", "comet_ufo_board")
+	_ufo_saucer_body.set_meta("interact_title", ConfigManager.t("prop_comet_ufo_board"))
+	_reg_lang_prop(_ufo_saucer_body, "prop_comet_ufo_board")
 	_comet_ufo_root.add_child(_ufo_saucer_body)
 
 	var hull_mat := StandardMaterial3D.new()
@@ -1897,9 +1903,13 @@ func _build_highest_comet_ufo() -> void:
 
 	var ub := StaticBody3D.new()
 	ub.collision_layer = 2; ub.collision_mask = 0
-	ub.position = Vector3(0.0, 1.95, 0.0)
-	var ucs := CollisionShape3D.new(); var usp := SphereShape3D.new(); usp.radius = 4.2; ucs.shape = usp
+	ub.position = Vector3.ZERO
+	var ucs := CollisionShape3D.new(); var ucyl := CylinderShape3D.new(); ucyl.radius = 2.35; ucyl.height = 3.2; ucs.shape = ucyl
+	ucs.position = Vector3(0.0, 1.55, 0.0)
 	ub.add_child(ucs)
+	var u_dome_cs := CollisionShape3D.new(); var udsp := SphereShape3D.new(); udsp.radius = 1.80; u_dome_cs.shape = udsp
+	u_dome_cs.position = Vector3(0.0, 3.15, 0.0)
+	ub.add_child(u_dome_cs)
 	ub.set_meta("interact_id", "comet_ufo_board")
 	ub.set_meta("interact_title", ConfigManager.t("prop_comet_ufo_board"))
 	_reg_lang_prop(ub, "prop_comet_ufo_board")

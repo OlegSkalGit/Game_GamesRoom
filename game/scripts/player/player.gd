@@ -21,7 +21,7 @@ const CLOUD_JUMP_VELOCITY := 15.8
 const GRAVITY := 15.0
 const EYE_HEIGHT := 1.68
 const ASTEROID_MIN_Y := 2600.0
-const ASTEROID_BOUND_R := 9940.0
+const ASTEROID_BOUND_R := 262.0
 const VALLEY_BOUND_TRIGGER := 224.0
 const VALLEY_BOUND_CLAMP := 236.0
 const COMET_BOUND_TRIGGER := 520.0
@@ -657,6 +657,29 @@ func _update_painting_target() -> void:
 				if dot > 0.55 and dot > best_score and _is_painting_unobstructed(pn):
 					best_score = dot
 					best_id = str(p["id"])
+
+	# Top-dome proximity check: standing atop a Flying Saucer near its bright hemisphere also activates it
+	if best_id == "" and prop_id == "" and is_on_floor():
+		var ufo_col: Node3D = null
+		for ci: int in range(get_slide_collision_count()):
+			var sc := get_slide_collision(ci)
+			if sc.get_normal().y > 0.45:
+				var cobj := sc.get_collider()
+				if cobj is Node3D and (cobj as Node3D).has_meta("ufo_interact_id"):
+					ufo_col = cobj as Node3D
+					break
+		if ufo_col == null:
+			var dhit := move_and_collide(Vector3(0.0, -0.16, 0.0), true)
+			if dhit != null and dhit.get_normal().y > 0.45:
+				var dc := dhit.get_collider()
+				if dc is Node3D and (dc as Node3D).has_meta("ufo_interact_id"):
+					ufo_col = dc as Node3D
+		if ufo_col != null:
+			var cp := ufo_col.global_position
+			var xz_d := Vector2(global_position.x - cp.x, global_position.z - cp.z).length()
+			if xz_d <= 2.45:
+				prop_id = str(ufo_col.get_meta("ufo_interact_id"))
+				prop_title = str(ufo_col.get_meta("interact_title", prop_id))
 
 	if best_id != "" and _casino_room:
 		var info := _casino_room.get_painting_by_id(best_id)
