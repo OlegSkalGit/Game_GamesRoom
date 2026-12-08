@@ -435,14 +435,14 @@ func _make_catacomb_materials() -> Array[StandardMaterial3D]:
 			var n := rng.randf_range(-0.045, 0.045)
 			var damp := 0.08 if ((x * 7 + y * 13) % 37 < 3 or y > SZ - 18) else 0.0
 			var mold := 0.035 if ((x * 5 + y * 3) % 41 == 0) else 0.0
-			var wv := clampf((0.12 if mortar else 0.27) + n - damp * 0.42, 0.04, 0.45)
+			var wv := clampf((0.17 if mortar else 0.36) + n - damp * 0.35, 0.10, 0.54)
 			wall_h[y * SZ + x] = 0.15 if mortar else clampf(0.68 + n * 1.8 - damp * 0.25, 0.2, 1.0)
-			wall_img.set_pixel(x, y, Color(wv * 0.90, wv * 0.88 + mold, wv * 0.85))
+			wall_img.set_pixel(x, y, Color(wv * 0.92, wv * 0.90 + mold, wv * 0.88))
 			var slab_seam := (x % 32 == 0) or (y % 32 == 0)
 			var scratch := absf(float((x + y * 2) % 64) - 18.0) < 0.9 and x > 28 and x < 92
-			var fv := clampf((0.10 if slab_seam else (0.14 if scratch else 0.23)) + n - damp * 0.25, 0.04, 0.40)
+			var fv := clampf((0.14 if slab_seam else (0.20 if scratch else 0.32)) + n - damp * 0.22, 0.09, 0.50)
 			floor_h[y * SZ + x] = 0.18 if slab_seam else (0.28 if scratch else clampf(0.72 + n * 1.4, 0.25, 1.0))
-			floor_img.set_pixel(x, y, Color(fv * 0.85, fv * 0.89 + mold * 0.6, fv * 0.94))
+			floor_img.set_pixel(x, y, Color(fv * 0.87, fv * 0.90 + mold * 0.6, fv * 0.95))
 
 	var wall_nor := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
 	var floor_nor := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
@@ -467,7 +467,7 @@ func _make_catacomb_materials() -> Array[StandardMaterial3D]:
 	wall_mat.normal_enabled = true
 	wall_mat.normal_texture = ImageTexture.create_from_image(wall_nor)
 	wall_mat.normal_scale = 0.85
-	wall_mat.roughness = 0.88
+	wall_mat.roughness = 0.78
 	wall_mat.metallic = 0.05
 	wall_mat.uv1_scale = Vector3(1.5, 1.1, 1.0)
 
@@ -476,7 +476,7 @@ func _make_catacomb_materials() -> Array[StandardMaterial3D]:
 	floor_mat.normal_enabled = true
 	floor_mat.normal_texture = ImageTexture.create_from_image(floor_nor)
 	floor_mat.normal_scale = 0.65
-	floor_mat.roughness = 0.72 # Damp sheen under flashlight
+	floor_mat.roughness = 0.62 # Damp sheen under flashlight
 	floor_mat.metallic = 0.08
 	floor_mat.uv1_scale = Vector3(1.4, 1.4, 1.0)
 	return [wall_mat, floor_mat]
@@ -828,8 +828,8 @@ func _build_lamps() -> void:
 	for i in range(4):
 		var l := OmniLight3D.new()
 		l.name = "LabFlickerLight_%d" % i
-		l.omni_range = 18.5
-		l.omni_attenuation = 1.30
+		l.omni_range = 24.0
+		l.omni_attenuation = 0.95
 		l.shadow_enabled = false
 		l.light_energy = 0.0
 		l.visible = true
@@ -2526,6 +2526,8 @@ func _process(delta: float) -> void:
 	var b_i: Array[int] = [-1, -1, -1, -1]
 	var b_m: Array[float] = [1.0, 1.0, 1.0, 1.0]
 	var surge_dark := (_blackout_t > 0.0) or (_chase_intensity > 0.45 and sin(t_now * 21.0) < -0.25)
+	var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
+	var low_boost := 1.35 if low_gi else 1.0
 	for li in range(_lamps.size()):
 		var lmp: Dictionary = _lamps[li]
 		var lp: Vector3 = lmp["pos"]
@@ -2541,20 +2543,20 @@ func _process(delta: float) -> void:
 			var dyn_col := (lmp["col"] as Color).lerp(Color(0.14, 1.0, 0.44), green_w * 0.94).lerp(Color(1.0, 0.08, 0.08), danger_w * 0.96)
 			lmp["dyn_col"] = dyn_col
 
-			var mult := 0.08 if surge_dark else 1.0
+			var mult := 0.14 if surge_dark else 1.0
 			if not surge_dark and bool(lmp["broken"]):
 				var ph := float(lmp["phase"])
 				var s := sin(t_now * 17.0 + ph) * sin(t_now * 6.3 + ph * 0.7)
 				if s < -0.52:
-					mult = 0.04
+					mult = 0.18
 					if d2 < 144.0 and _flicker_sfx_cd <= 0.0:
 						_flicker_sfx_cd = 2.8
 						AudioSfx.play_horror_flicker(0.0)
 				elif s < 0.05:
-					mult = 0.45
+					mult = 0.55
 			if not surge_dark and danger_w > 0.35:
-				mult = maxf(mult, 0.52)
-			var e_mult := mult * (1.0 + danger_w * 0.35 + green_w * 0.18)
+				mult = maxf(mult, 0.62)
+			var e_mult := mult * (1.0 + danger_w * 0.35 + green_w * 0.18) * low_boost
 			if _bulb_mm:
 				_bulb_mm.set_instance_color(int(lmp["idx"]), dyn_col * (2.6 * e_mult))
 			for k in range(4):

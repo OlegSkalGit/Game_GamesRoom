@@ -101,13 +101,17 @@ func _ready() -> void:
 	add_child(_body_rig)
 
 	_lantern = SpotLight3D.new()
-	_lantern.light_color = Color(1.0, 0.92, 0.78)
-	_lantern.light_energy = 3.6
-	_lantern.spot_range = 32.0
-	_lantern.spot_angle = 42.0
+	_lantern.light_color = Color(1.0, 0.94, 0.82)
+	_lantern.light_energy = 4.8
+	_lantern.spot_range = 34.0
+	_lantern.spot_angle = 46.0
+	_lantern.spot_attenuation = 0.45
+	_lantern.spot_angle_attenuation = 0.65
 	_lantern.shadow_enabled = int(ConfigManager.graphics.get("shadows", 3)) >= 2
 	_lantern.shadow_bias = 0.04
 	_lantern.shadow_blur = 1.4
+	# Keep off camera local origin (0,0,0) so Forward+ clustered culling does not drop SpotLight3D when cam.far <= 650m!
+	_lantern.position = Vector3(0.0, -0.06, -0.18)
 	_lantern.visible = false
 	_camera.add_child(_lantern)
 	ConfigManager.graphics_changed.connect(_on_graphics_changed)
@@ -334,8 +338,8 @@ func _physics_process(delta: float) -> void:
 	var in_underground_shaft := (global_position.y < -2.2) or in_basement_interior or in_stair_tunnel
 	set_collision_mask_value(3, not in_underground_shaft)
 	if _lantern:
-		var target_energy := 5.6 if deep_underground else 3.6
-		var target_range := 44.0 if deep_underground else 32.0
+		var target_energy := 8.5 if deep_underground else 4.8
+		var target_range := 46.0 if deep_underground else 34.0
 		if not is_equal_approx(_lantern.light_energy, target_energy):
 			_lantern.light_energy = target_energy
 			_lantern.spot_range = target_range

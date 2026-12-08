@@ -567,11 +567,11 @@ func _apply_visual_state(rate: float) -> void:
 			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
 		var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
 		var in_lava := (player_node != null) and (player_node.global_position.y < -36.0)
-		var target_ug_amb_e := (0.56 if low_gi else 0.44) if in_lava else (0.58 if low_gi else 0.44)
+		var target_ug_amb_e := (0.62 if low_gi else 0.44) if in_lava else (0.74 if low_gi else 0.48)
 		var base_amb_e := float(get_meta("_base_ambient_e", 0.48))
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
 		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
-		var ug_amb_col := Color(0.42, 0.14, 0.06) if in_lava else Color(0.24, 0.27, 0.34)
+		var ug_amb_col := Color(0.42, 0.14, 0.06) if in_lava else Color(0.28, 0.32, 0.40)
 		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(ug_amb_col, ug_t)
 		env.ambient_light_energy = lerpf(base_amb_e, target_ug_amb_e, ug_t)
 
@@ -591,7 +591,7 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_aerial_perspective = 0.0
 			env.fog_sky_affect = 0.0
-			env.fog_density = 0.0052 if in_lava else lerpf(0.002, 0.016, ug_t)
+			env.fog_density = 0.0052 if in_lava else lerpf(0.002, 0.011, ug_t)
 		else:
 			env.fog_mode = Environment.FOG_MODE_DEPTH
 			env.fog_sky_affect = 0.0

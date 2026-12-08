@@ -1316,7 +1316,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 		await get_tree().process_frame
 	var ug_env: Environment = world.sky3d.environment
 	if not _check(world.labyrinth.visible and not world.casino_room.visible and not world.terrain.visible and not world._desert_horizon.visible and not water_root.visible and not world.sky3d.sky_enabled and not world.sky3d.lights_enabled, "Deep inside dungeon must cull exterior world, desert horizon, sky, AND CasinoRoom"): return
-	if not _check(player.is_lantern_on() and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR and ug_env.ambient_light_energy >= 0.50 and ug_env.ambient_light_color.v >= 0.25 and ug_env.fog_light_color.v >= 0.08, "Low-graphics dungeon lighting too dark (src=%d e=%.2f col=%s fog=%s)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy, str(ug_env.ambient_light_color), str(ug_env.fog_light_color)]): return
+	if not _check(player.is_lantern_on() and player._lantern.position != Vector3.ZERO and player._lantern.position.length() < 0.30 and player._lantern.light_energy >= 6.0 and player._lantern.spot_attenuation <= 0.65 and ug_env.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR and ug_env.ambient_light_energy >= 0.65 and ug_env.ambient_light_color.v >= 0.25 and ug_env.fog_light_color.v >= 0.08, "Low-graphics dungeon lighting / flashlight too dark (src=%d e=%.2f ltn=%s/%s fog=%s)" % [ug_env.ambient_light_source, ug_env.ambient_light_energy, str(player._lantern.position), str(player._lantern.light_energy), str(ug_env.fog_light_color)]): return
 	main._on_interact_prop_requested("labyrinth_altar")
 	for _rf in range(3):
 		await get_tree().process_frame
