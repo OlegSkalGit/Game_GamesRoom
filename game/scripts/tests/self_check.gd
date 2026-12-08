@@ -663,7 +663,7 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(main._quest_journal_panel.visible and main._quest_journal_lbl.text.contains(ConfigManager.t("q_explorer_basement_t")), "Quest journal modal failed to open with quests"): return
 	main._toggle_quest_journal()
 	main._toggle_games_map()
-	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("44"), "Games map modal toggle/text failed"): return
+	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("45"), "Games map modal toggle/text failed"): return
 	main._toggle_games_map()
 	if not _check(not main._games_map_panel.visible, "Games map modal failed to close"): return
 
@@ -1998,7 +1998,7 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	if not _check(ast.get_total_floating_pieces_count() >= 2700 and ast.get_debris_count() >= 2500 and ast.get_playable_chunks_count() >= 250 and ast.get_geysers_count() == 0, "1 km Shattered Asteroid must have >=2700 floating pieces, >=250 playable rocks & 0 teleports"): return
 	var rsum: Dictionary = ast.get_routes_summary()
 	if not _check(int(rsum["small"]) >= 120 and int(rsum["long"]) >= 30 and int(rsum["large"]) >= 15 and int(rsum["edges"]) >= ast.get_playable_chunks_count(), "Asteroid must mix chains of small rocks, long ridges & large bastions (%s)" % str(rsum)): return
-	if not _check(ast.get_game_stations_count() == 44, "Asteroid must distribute all 44 minigames in rock walls (got %d)" % ast.get_game_stations_count()): return
+	if not _check(ast.get_game_stations_count() == 45, "Asteroid must distribute all 45 minigames in rock walls (got %d)" % ast.get_game_stations_count()): return
 	if not _check(ast._beacon_nodes.is_empty(), "Asteroid tier beacons must be removed (got %d)" % ast._beacon_nodes.size()): return
 	var cliff_ok := true
 	var clear_space: PhysicsDirectSpaceState3D = (ast as Node3D).get_world_3d().direct_space_state
@@ -2237,7 +2237,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	host.close_game()
 
 	# 14. New 8 Games (Playability, Multi-Level Counts & Rule Compliance) + Upgraded Classic Games Verification!
-	if not _check(MinigameHost.GAME_SCRIPTS.size() == 44 and world.casino_room.paintings.size() == 44, "Expected 44 games & 44 paintings"): return
+	if not _check(MinigameHost.GAME_SCRIPTS.size() == 45 and world.casino_room.paintings.size() == 45, "Expected 45 games & 45 paintings"): return
 
 	# Connect 4: 15 levels (12 verified puzzles + 3 AI duels), deferred drop win, pass-through immunity & undo
 	if not _check(host.open_game("connect4"), "Failed to open connect4"): return
@@ -2364,6 +2364,53 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	vb.handle_input_event(func_make_key(KEY_W, false))
 	vb.reset_game()
 	if not _check(vb_moved_r and vb_moved_l and vb_jumped, "Volleyball controls (A/D/W & Arrows layout-independent) failed"): return
+	# Variable jump (+30% held height vs quick tap), 10% slower descent, 25% slower ball speed, & 4 blob animation states
+	vb.step_game(0.05)
+	if not _check(str(vb._p_anim["state"]) == "idle", "Volleyball standing blob must animate as 'idle'"): return
+	vb.handle_input_event(func_make_key(KEY_D, true))
+	vb.step_game(0.05)
+	if not _check(str(vb._p_anim["state"]) == "move" and absf(float(vb._p_anim["tilt"])) > 0.02, "Volleyball moving blob must animate as 'move' with lean"): return
+	vb.handle_input_event(func_make_key(KEY_D, false))
+	vb.reset_game()
+	vb.handle_input_event(func_make_key(KEY_W, true))
+	vb.handle_input_event(func_make_key(KEY_W, false))
+	var tap_min_y: float = vb._p_pos.y
+	var tap_down_steps := 0
+	var tap_seen_fall := false
+	for _jt in range(90):
+		vb.step_game(0.016)
+		tap_min_y = minf(tap_min_y, vb._p_pos.y)
+		if vb._p_vel.y > 0.0:
+			tap_seen_fall = true
+			tap_down_steps += 1
+		elif tap_seen_fall and vb._p_pos.y >= vb.FLOOR_Y - 0.5:
+			break
+	var tap_h: float = vb.FLOOR_Y - tap_min_y
+	if not _check(str(vb._p_anim["state"]) == "land" and float(vb._p_anim["land_t"]) > 0.0 and vb._p_squash > 0.0, "Volleyball landing must trigger 'land' animation & sand puff"): return
+	vb.reset_game()
+	vb.handle_input_event(func_make_key(KEY_W, true))
+	var hold_min_y: float = vb._p_pos.y
+	var hold_seen_jump := false
+	var hold_seen_fall := false
+	for _jh in range(90):
+		vb.step_game(0.016)
+		hold_min_y = minf(hold_min_y, vb._p_pos.y)
+		if str(vb._p_anim["state"]) == "jump":
+			hold_seen_jump = true
+		if vb._p_vel.y > 0.0 and not hold_seen_fall:
+			hold_seen_fall = true
+			vb.handle_input_event(func_make_key(KEY_W, false))
+		elif hold_seen_fall and vb._p_pos.y >= vb.FLOOR_Y - 0.5:
+			break
+	var hold_h: float = vb.FLOOR_Y - hold_min_y
+	var jump_ratio: float = hold_h / maxf(tap_h, 1.0)
+	if not _check(hold_seen_jump and tap_h >= 100.0 and tap_h <= 116.0 and jump_ratio >= 1.26 and jump_ratio <= 1.34 and is_equal_approx(vb.BLOB_GRAV_FALL, vb.BLOB_GRAV * 0.81), "Volleyball held jump (+30%%) / slower fall mismatch: tap=%.1f hold=%.1f ratio=%.3f" % [tap_h, hold_h, jump_ratio]): return
+	vb.reset_game()
+	vb.handle_input_event(func_make_key(KEY_SPACE, true))
+	vb.handle_input_event(func_make_key(KEY_SPACE, false))
+	var expected_serve_spd: float = Vector2(195.0, -390.0).length() * 0.75
+	if not _check(is_equal_approx(vb.BALL_SPD_SCALE, 0.75) and is_equal_approx(vb.MAX_BALL_SPD, 660.0 * 0.75) and is_equal_approx(vb._ball_vel.length(), expected_serve_spd), "Volleyball ball speed must be 25%% slower than previous baseline"): return
+	vb.reset_game()
 	# 1-3 touch progression & 4th-touch fault test
 	vb._serving = false
 	for _t_cnt in [1, 2, 3]:
@@ -2392,6 +2439,61 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	vb._ball_vel = Vector2(0.0, 120.0)
 	vb._step_sub(0.02)
 	if not _check(vb._score_l == 16 and vb.game_over and vb._winner == 0 and vb.score >= 500, "Volleyball 16:14 must trigger Player match victory"): return
+	host.close_game()
+
+	# Wolf Catches Eggs: Arrows, 20 levels, 3 lives/level, 50 eggs/level, 3 steps/shelf (1s/step=3s at L1), +10% L1 speed per level
+	if not _check(host.open_game("wolfeggs"), "Failed to open wolfeggs"): return
+	var we = host.get_active_game()
+	if not _check(we.TOTAL_LEVELS == 20 and we.MAX_LIVES == 3 and we.EGGS_PER_LEVEL == 50 and we.STEPS_BEFORE_FALL == 3 and is_equal_approx(we.get_step_time(1), 1.0) and is_equal_approx(we.get_level_speed_mult(2), 1.1) and is_equal_approx(we.get_level_speed_mult(20), 2.9), "WolfEggs rules/speed progression mismatch"): return
+	we.handle_input_event(func_make_key(KEY_RIGHT, true))
+	we.handle_input_event(func_make_key(KEY_RIGHT, false))
+	we.handle_input_event(func_make_key(KEY_DOWN, true))
+	we.handle_input_event(func_make_key(KEY_DOWN, false))
+	if not _check(we._wolf_side == 1 and we._wolf_tier == 1, "WolfEggs right/down arrows failed"): return
+	we.handle_input_event(func_make_key(KEY_LEFT, true))
+	we.handle_input_event(func_make_key(KEY_LEFT, false))
+	we.handle_input_event(func_make_key(KEY_UP, true))
+	we.handle_input_event(func_make_key(KEY_UP, false))
+	if not _check(we._wolf_side == 0 and we._wolf_tier == 0, "WolfEggs left/up arrows failed"): return
+	we.reset_game()
+	we._eggs.clear()
+	we._eggs_spawned = 1
+	we._spawn_t = 99.0
+	we._eggs.append({"chute": 2, "step": 0, "timer": 0.0, "vis_step": 0.0, "rot": 0.0}) # Right-Top shelf
+	for _ws0 in range(19): # 0.95s -> still at step 0
+		we.step_game(0.05)
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0, "WolfEggs step 1 must happen at 1.0s on L1"): return
+	we.step_game(0.05)
+	we.step_game(0.05) # 1.05s -> step 1
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 1, "WolfEggs egg did not advance to step 1 after 1.0s"): return
+	for _ws2 in range(20): # +1.0s -> 2.05s -> step 2
+		we.step_game(0.05)
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 2, "WolfEggs egg did not reach step 2 after 2.0s"): return
+	we.handle_input_event(func_make_key(KEY_RIGHT, true))
+	we.handle_input_event(func_make_key(KEY_RIGHT, false))
+	for _ws3 in range(20): # +1.0s -> 3.05s -> step 3 -> caught by wolf at Right-Top!
+		we.step_game(0.05)
+	if not _check(we._eggs.is_empty() and we._eggs_caught == 1 and we._lives == 3 and we.score > 0, "WolfEggs 3rd shelf step at 3.0s failed to catch matching basket"): return
+	# Verify 3 misses trigger game over
+	for _wm in range(3):
+		we._wolf_side = 0; we._wolf_tier = 0
+		we._eggs.append({"chute": 3, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+		we.step_game(0.05)
+	if not _check(we._lives == 0 and we.game_over and not we._won_all, "WolfEggs 3 missed eggs must end the level"): return
+	# Verify 50th egg clears L1 -> L2 with 3 lives, and 50th egg on L20 wins match
+	we.reset_game()
+	we._eggs_spawned = 50; we._eggs_resolved = 49; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0; we._lives = 1
+	we._eggs.append({"chute": 0, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+	we.step_game(0.05)
+	if not _check(we._level_clear_t > 0.0, "WolfEggs 50th resolved egg must trigger L1 clear"): return
+	for _cl_step in range(34):
+		we.step_game(0.05)
+	if not _check(we._level == 2 and we._lives == 3 and we._eggs_resolved == 0 and not we.game_over, "WolfEggs must advance L1->L2 with 3 lives reset"): return
+	we._start_level(20)
+	we._eggs_spawned = 50; we._eggs_resolved = 49; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0
+	we._eggs.append({"chute": 0, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+	we.step_game(0.05)
+	if not _check(we.game_over and we._won_all and we.score >= 500, "WolfEggs completing L20 50th egg must win the game"): return
 	host.close_game()
 
 	# Billiards 8-Ball: 12 levels, Level 10 multi-group target fix, early 8-ball foul & legal 8-ball win
@@ -2626,4 +2728,4 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(not host.is_help_open() and host.is_active(), "Esc while Help is open must close Help without exiting the active minigame"): return
 	host.close_game()
 	ConfigManager.set_language(saved_lang, false)
-	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle, 44 Minigame Help Manuals & Save/Resume")
+	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle, 45 Minigame Help Manuals & Save/Resume")

@@ -19,8 +19,11 @@ const BALL_R := 16.0
 const BLOB_SPEED := 272.0
 const BLOB_JUMP_VY := -480.0
 const BLOB_GRAV := 1050.0
-const BALL_GRAV := 600.0
-const MAX_BALL_SPD := 660.0
+const BLOB_GRAV_HOLD_UP := BLOB_GRAV / 1.30 # Held jump reaches exact +30% height vs quick tap
+const BLOB_GRAV_FALL := BLOB_GRAV * 0.81 # 10% slower descent speed (v_down * 0.90)
+const BALL_SPD_SCALE := 0.75 # 25% slower ball speed across serves, hits & gravity arc
+const BALL_GRAV := 600.0 * BALL_SPD_SCALE * BALL_SPD_SCALE
+const MAX_BALL_SPD := 660.0 * BALL_SPD_SCALE
 const WIN_POINTS := 15
 const MAX_TOUCHES := 3
 
@@ -35,6 +38,10 @@ var _ai_pos := Vector2(490.0, FLOOR_Y)
 var _ai_vel := Vector2.ZERO
 var _p_squash := 0.0
 var _ai_squash := 0.0
+var _p_jump_hold: bool = false
+var _ai_jump_hold: bool = false
+var _p_anim: Dictionary = _make_blob_anim(0.0)
+var _ai_anim: Dictionary = _make_blob_anim(1.7)
 
 var _ball_pos := Vector2(150.0, 204.0)
 var _ball_vel := Vector2.ZERO
@@ -106,6 +113,20 @@ func _emit_status() -> void:
 		status_changed.emit(ConfigManager.t("mg_vb_play_to", "Гра до %d (різниця ≥2) | %d:%d | %s") % [WIN_POINTS, _score_l, _score_r, d_lbl])
 
 
+func _make_blob_anim(phase0: float = 0.0) -> Dictionary:
+	return {
+		"state": "idle",
+		"phase": phase0,
+		"tilt": 0.0,
+		"bob_y": 0.0,
+		"land_t": 0.0,
+		"land_x": 0.0,
+		"land_str": 0.0,
+		"blink_t": 0.0,
+		"blink_cd": 2.2 + phase0 * 0.6,
+	}
+
+
 func _reset_rally(server: int) -> void:
 	_serve_side = server
 	_serving = true
@@ -122,6 +143,10 @@ func _reset_rally(server: int) -> void:
 	_ai_vel = Vector2.ZERO
 	_p_squash = 0.0
 	_ai_squash = 0.0
+	_p_jump_hold = false
+	_ai_jump_hold = false
+	_p_anim = _make_blob_anim(0.0)
+	_ai_anim = _make_blob_anim(1.7)
 	_ball_pos = Vector2(150.0, 202.0) if server == 0 else Vector2(490.0, 202.0)
 	_ball_vel = Vector2.ZERO
 	queue_redraw()
@@ -157,16 +182,16 @@ func on_key_pressed(phys_key: int) -> void:
 		return
 
 	if is_up_key(phys_key) and _p_pos.y >= FLOOR_Y - 1.5 and _point_pause <= 0.0:
-		_p_vel.y = BLOB_JUMP_VY
-		_p_squash = -0.22
-		AudioSfx.play_jump()
+		_p_vel.y = _trigger_blob_jump(_p_pos, _p_anim)
+		_p_squash = -0.25
+		_p_jump_hold = true
 
 	if is_action_key(phys_key) and _serving and _serve_side == 0 and _point_pause <= 0.0:
 		# Optional Space tap tosses / launches player serve cleanly upward-forward
 		_serving = false
 		_touches_l = 1
 		_hit_cd_l = 0.16
-		_ball_vel = Vector2(195.0, -390.0)
+		_ball_vel = Vector2(195.0, -390.0) * BALL_SPD_SCALE
 		AudioSfx.play_kick()
 
 
@@ -180,6 +205,76 @@ func _is_player_right() -> bool:
 
 func _is_player_jump() -> bool:
 	return is_up_held() or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+
+
+func _trigger_blob_jump(pos: Vector2, anim: Dictionary) -> float:
+	anim["state"] = "jump"
+	anim["phase"] = 0.0
+	anim["land_t"] = 0.22
+	anim["land_x"] = pos.x
+	anim["land_str"] = 0.16
+	AudioSfx.play_jump()
+	return BLOB_JUMP_VY
+
+
+func _step_blob_vertical(pos: Vector2, vel: Vector2, min_x: float, max_x: float, jump_hold: bool, squash: float, anim: Dictionary, dt: float) -> Dictionary:
+	var was_air := pos.y < FLOOR_Y - 0.5
+	var grav := BLOB_GRAV_HOLD_UP if (vel.y < 0.0 and jump_hold) else (BLOB_GRAV if vel.y < 0.0 else BLOB_GRAV_FALL)
+	vel.y += grav * dt
+	pos += vel * dt
+	pos.x = clampf(pos.x, min_x, max_x)
+	if pos.y >= FLOOR_Y:
+		var impact_vy := vel.y
+		pos.y = FLOOR_Y
+		vel.y = 0.0
+		if was_air:
+			var land_k := clampf(impact_vy / 440.0, 0.16, 0.36)
+			squash = land_k
+			anim["state"] = "land"
+			anim["land_t"] = 0.28
+			anim["land_x"] = pos.x
+			anim["land_str"] = land_k
+			anim["phase"] = 0.0
+	return {"pos": pos, "vel": vel, "squash": squash}
+
+
+func _update_blob_anim(pos: Vector2, vel: Vector2, anim: Dictionary, dt: float) -> void:
+	anim["land_t"] = maxf(0.0, float(anim.get("land_t", 0.0)) - dt * 1.4)
+	var b_t := float(anim.get("blink_t", 0.0))
+	var b_cd := float(anim.get("blink_cd", 2.0))
+	if b_t > 0.0:
+		anim["blink_t"] = maxf(0.0, b_t - dt)
+	else:
+		b_cd -= dt
+		if b_cd <= 0.0:
+			anim["blink_t"] = 0.12
+			b_cd = 2.6 + fmod(_anim_t * 1.7 + pos.x * 0.01, 2.2)
+		anim["blink_cd"] = b_cd
+
+	var phase := float(anim.get("phase", 0.0))
+	var target_tilt := 0.0
+	var target_bob := 0.0
+	if pos.y < FLOOR_Y - 0.5:
+		anim["state"] = "jump" if vel.y <= 40.0 else "fall"
+		phase += dt * 7.0
+		target_tilt = clampf(vel.x / BLOB_SPEED * 0.13 + clampf(-vel.y / 650.0, -0.05, 0.05) * (1.0 if vel.x >= 0.0 else -1.0), -0.16, 0.16)
+	elif float(anim.get("land_t", 0.0)) > 0.08 and float(anim.get("land_str", 0.0)) >= 0.16:
+		anim["state"] = "land"
+		target_tilt = float(anim.get("tilt", 0.0)) * 0.5
+	elif absf(vel.x) > 12.0:
+		anim["state"] = "move"
+		phase += dt * 13.5 * clampf(absf(vel.x) / BLOB_SPEED, 0.55, 1.2)
+		target_tilt = clampf(vel.x / BLOB_SPEED, -1.2, 1.2) * 0.15
+		target_bob = -absf(sin(phase)) * 4.2
+	else:
+		anim["state"] = "idle"
+		phase += dt * 3.4
+		target_tilt = sin(phase * 0.5) * 0.018
+
+	anim["phase"] = phase
+	var sm := minf(1.0, dt * 14.0)
+	anim["tilt"] = lerpf(float(anim.get("tilt", 0.0)), target_tilt, sm)
+	anim["bob_y"] = lerpf(float(anim.get("bob_y", 0.0)), target_bob, minf(1.0, dt * 18.0))
 
 
 func step_game(delta: float) -> void:
@@ -209,6 +304,8 @@ func step_game(delta: float) -> void:
 			break
 		_step_sub(sub_dt)
 
+	_update_blob_anim(_p_pos, _p_vel, _p_anim, dt)
+	_update_blob_anim(_ai_pos, _ai_vel, _ai_anim, dt)
 	queue_redraw()
 
 
@@ -224,20 +321,20 @@ func _step_sub(dt: float) -> void:
 	if _is_player_right():
 		mv_x += 1.0
 	_p_vel.x = mv_x * BLOB_SPEED
-	if _is_player_jump() and _p_pos.y >= FLOOR_Y - 1.5:
-		_p_vel.y = BLOB_JUMP_VY
-		_p_squash = -0.22
-		AudioSfx.play_jump()
+	var jump_held := _is_player_jump()
+	if jump_held and _p_pos.y >= FLOOR_Y - 1.5:
+		_p_vel.y = _trigger_blob_jump(_p_pos, _p_anim)
+		_p_squash = -0.25
+		_p_jump_hold = true
+	if _p_vel.y >= 0.0 or not jump_held:
+		_p_jump_hold = false
 
-	var was_air_l := _p_pos.y < FLOOR_Y - 0.5
-	_p_vel.y += BLOB_GRAV * dt
-	_p_pos += _p_vel * dt
-	_p_pos.x = clampf(_p_pos.x, BLOB_BOT_R + 6.0, NET_X - NET_HALF_W - BLOB_BOT_R)
+	var p_res := _step_blob_vertical(_p_pos, _p_vel, BLOB_BOT_R + 6.0, NET_X - NET_HALF_W - BLOB_BOT_R, _p_jump_hold, _p_squash, _p_anim, dt)
+	_p_pos = p_res["pos"]
+	_p_vel = p_res["vel"]
+	_p_squash = float(p_res["squash"])
 	if _p_pos.y >= FLOOR_Y:
-		_p_pos.y = FLOOR_Y
-		_p_vel.y = 0.0
-		if was_air_l:
-			_p_squash = 0.20
+		_p_jump_hold = false
 
 	# 2. Computer AI movement & 1-3 touch intelligence
 	_step_ai_blob(dt)
@@ -294,7 +391,7 @@ func _predict_ball_x_at_y(target_y: float) -> float:
 		return _ball_pos.x
 	var p := _ball_pos
 	var v := _ball_vel
-	for _i in range(60):
+	for _i in range(80):
 		v.y += BALL_GRAV * 0.025
 		p += v * 0.025
 		if p.x < BALL_R + 4.0:
@@ -324,7 +421,7 @@ func _step_ai_blob(dt: float) -> void:
 			target_x = 485.0
 	else:
 		var pred_x := _predict_ball_x_at_y(296.0)
-		var ball_coming := _ball_pos.x >= NET_X - 36.0 or _ball_vel.x > 16.0
+		var ball_coming := _ball_pos.x >= NET_X - 36.0 or _ball_vel.x > 16.0 * BALL_SPD_SCALE
 		if ball_coming:
 			# On touch 1 or 2, AI sets upward toward net; on touch 3 or spike setup, AI hits over the net
 			var offset := 10.0
@@ -334,7 +431,7 @@ func _step_ai_blob(dt: float) -> void:
 				offset = 16.0
 			target_x = pred_x + offset
 			if _ball_pos.x > NET_X - 10.0 and _ball_pos.y > 155.0 and _ball_pos.y < 292.0 and absf(_ai_pos.x - _ball_pos.x - 8.0) < 42.0:
-				if _ball_vel.y > -75.0 or _touches_r >= 1:
+				if _ball_vel.y > -75.0 * BALL_SPD_SCALE or _touches_r >= 1:
 					if _diff_idx >= 1 or _ball_pos.y > 225.0:
 						want_jump = true
 			if _diff_idx == 0 and absf(_ai_pos.x - target_x) < 10.0:
@@ -352,19 +449,19 @@ func _step_ai_blob(dt: float) -> void:
 		_ai_vel.x = 0.0
 
 	if want_jump and _ai_pos.y >= FLOOR_Y - 1.5:
-		_ai_vel.y = BLOB_JUMP_VY
-		_ai_squash = -0.22
-		AudioSfx.play_jump()
+		_ai_vel.y = _trigger_blob_jump(_ai_pos, _ai_anim)
+		_ai_squash = -0.25
+		_ai_jump_hold = (_diff_idx >= 1 and _ball_pos.y < 195.0)
+	var ai_wants_hold := _ai_jump_hold and (_diff_idx >= 1 and _ball_pos.y < 195.0)
+	if _ai_vel.y >= 0.0 or not ai_wants_hold:
+		_ai_jump_hold = false
 
-	var was_air_r := _ai_pos.y < FLOOR_Y - 0.5
-	_ai_vel.y += BLOB_GRAV * dt
-	_ai_pos += _ai_vel * dt
-	_ai_pos.x = clampf(_ai_pos.x, min_x, max_x)
+	var ai_res := _step_blob_vertical(_ai_pos, _ai_vel, min_x, max_x, _ai_jump_hold, _ai_squash, _ai_anim, dt)
+	_ai_pos = ai_res["pos"]
+	_ai_vel = ai_res["vel"]
+	_ai_squash = float(ai_res["squash"])
 	if _ai_pos.y >= FLOOR_Y:
-		_ai_pos.y = FLOOR_Y
-		_ai_vel.y = 0.0
-		if was_air_r:
-			_ai_squash = 0.20
+		_ai_jump_hold = false
 
 
 func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
@@ -416,30 +513,30 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 			_award_point(0, true)
 			return
 
-	# Crisp arcade Blobby deflection vector from hit normal + blob momentum
-	var rel_v := _ball_vel - bvel * 0.65
+	# Crisp arcade Blobby deflection vector from hit normal + blob momentum (scaled by BALL_SPD_SCALE)
+	var rel_v := _ball_vel - bvel * (0.65 * BALL_SPD_SCALE)
 	var vn := rel_v.dot(hit_n)
 	var out_v := _ball_vel
 	if vn < 0.0:
-		out_v = rel_v - hit_n * (vn * 1.92) + bvel * 0.65
+		out_v = rel_v - hit_n * (vn * 1.92) + bvel * (0.65 * BALL_SPD_SCALE)
 	else:
-		out_v = hit_n * 380.0 + bvel * 0.55
+		out_v = hit_n * (380.0 * BALL_SPD_SCALE) + bvel * (0.55 * BALL_SPD_SCALE)
 
 	# Keep hits responsive & prevent dead drops on straight chest contacts
-	var min_up := -355.0 if (hit_n.y < -0.15) else -250.0
-	if bvel.y < -60.0 and out_v.y > -280.0:
-		out_v.y = -345.0
-	elif out_v.y > min_up and absf(out_v.x) < 260.0:
+	var min_up := (-355.0 if (hit_n.y < -0.15) else -250.0) * BALL_SPD_SCALE
+	if bvel.y < -60.0 and out_v.y > -280.0 * BALL_SPD_SCALE:
+		out_v.y = -345.0 * BALL_SPD_SCALE
+	elif out_v.y > min_up and absf(out_v.x) < 260.0 * BALL_SPD_SCALE:
 		out_v.y = min_up
 
 	# Help AI clear over the net on its 3rd touch so AI plays smart 1-3 touch volleyball
 	if side == 1 and _touches_r == MAX_TOUCHES:
-		out_v.x = minf(out_v.x, -210.0)
-		out_v.y = minf(out_v.y, -310.0)
+		out_v.x = minf(out_v.x, -210.0 * BALL_SPD_SCALE)
+		out_v.y = minf(out_v.y, -310.0 * BALL_SPD_SCALE)
 
 	var spd := out_v.length()
-	if spd < 290.0:
-		out_v = (out_v.normalized() if spd > 1.0 else hit_n) * 320.0
+	if spd < 290.0 * BALL_SPD_SCALE:
+		out_v = (out_v.normalized() if spd > 1.0 else hit_n) * (320.0 * BALL_SPD_SCALE)
 	elif spd > MAX_BALL_SPD:
 		out_v = out_v.normalized() * MAX_BALL_SPD
 
@@ -450,7 +547,7 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 		_p_squash = 0.16
 	else:
 		_ai_squash = 0.16
-	AudioSfx.play_kick() if absf(_ball_vel.x) > 300.0 else AudioSfx.play_paddle_hit(0.2 if side == 0 else -0.15)
+	AudioSfx.play_kick() if absf(_ball_vel.x) > 300.0 * BALL_SPD_SCALE else AudioSfx.play_paddle_hit(0.2 if side == 0 else -0.15)
 
 
 func _collide_net() -> void:
@@ -511,37 +608,85 @@ func _award_point(winner_side: int, is_four_touches: bool) -> void:
 	_emit_status()
 
 
-func _draw_blob(pos: Vector2, squash: float, main_col: Color, rim_col: Color, eye_dir: Vector2) -> void:
-	var sx := 1.0 + squash * 0.72
-	var sy := 1.0 - squash * 0.68
+func _draw_blob(pos: Vector2, vel: Vector2, squash: float, anim: Dictionary, main_col: Color, rim_col: Color, eye_dir: Vector2) -> void:
+	var a_state := str(anim.get("state", "idle"))
+	var phase := float(anim.get("phase", 0.0))
+	var tilt := float(anim.get("tilt", 0.0))
+	var bob_y := float(anim.get("bob_y", 0.0))
+	var land_t := float(anim.get("land_t", 0.0))
+	var land_str := float(anim.get("land_str", 0.0))
+
+	# Landing / takeoff sand puff at blob footprint
+	if land_t > 0.0 and land_str > 0.05:
+		var pk := clampf(land_t / 0.28, 0.0, 1.0)
+		var lx := float(anim.get("land_x", pos.x))
+		for sgn: float in [-1.0, 1.0]:
+			var px := lx + sgn * (12.0 + (1.0 - pk) * 18.0)
+			var py := FLOOR_Y - (1.0 - pk) * (10.0 + land_str * 16.0)
+			draw_circle(Vector2(px, py), (3.4 + land_str * 7.0) * pk, Color(0.92, 0.85, 0.50, 0.65 * pk))
+
+	# Running footprint dust puffs behind moving blob
+	if a_state == "move" and absf(vel.x) > 20.0:
+		var dir_back := -signf(vel.x)
+		var dk := 0.5 + 0.5 * sin(phase * 2.0)
+		draw_circle(Vector2(pos.x + dir_back * (16.0 + dk * 8.0), FLOOR_Y - dk * 4.5), 3.0 * (1.0 - dk * 0.45), Color(0.90, 0.82, 0.48, 0.42 * (1.0 - dk * 0.5)))
+
+	# State-driven squash & stretch (idle breath, move stride, jump elongation, fall brace, land squish)
+	var eff_sq := squash
+	match a_state:
+		"idle":
+			eff_sq += sin(phase) * 0.042
+		"move":
+			eff_sq += sin(phase * 2.0) * 0.058
+		"jump":
+			eff_sq += clampf(vel.y / 2400.0, -0.18, 0.0)
+		"fall":
+			eff_sq += clampf(vel.y / 3200.0, 0.0, 0.12)
+		"land":
+			eff_sq += sin(minf(land_t / 0.28, 1.0) * PI) * 0.08
+	eff_sq = clampf(eff_sq, -0.36, 0.40)
+
+	var sx := 1.0 + eff_sq * 0.72
+	var sy := 1.0 - eff_sq * 0.68
+	var render_pos := pos + Vector2(0.0, bob_y)
+	var xf := func(lx: float, ly: float) -> Vector2:
+		var px := lx * sx
+		var py := ly * sy
+		return render_pos + Vector2(px + tilt * (-py), py)
+
 	var pts := PackedVector2Array()
 	# Lower rounded belly arc (bottom half)
 	for i in range(13):
 		var a := float(i) / 12.0 * PI
-		pts.append(pos + Vector2(cos(a) * BLOB_BOT_R * sx, (BLOB_BOT_DY + sin(a) * (BLOB_BOT_R * 0.92)) * sy))
+		pts.append(xf.call(cos(a) * BLOB_BOT_R, BLOB_BOT_DY + sin(a) * (BLOB_BOT_R * 0.92)))
 	# Upper tapered Blobby dome (pear profile)
 	for j in range(13):
 		var a2 := PI + float(j) / 12.0 * PI
 		var t := absf(cos(a2))
-		var rx := lerpf(BLOB_TOP_R, BLOB_BOT_R * 0.86, pow(t, 1.4) * 0.32) * sx
-		pts.append(pos + Vector2(cos(a2) * rx, (BLOB_TOP_DY + sin(a2) * (BLOB_TOP_R * 1.10)) * sy))
+		var rx := lerpf(BLOB_TOP_R, BLOB_BOT_R * 0.86, pow(t, 1.4) * 0.32)
+		pts.append(xf.call(cos(a2) * rx, BLOB_TOP_DY + sin(a2) * (BLOB_TOP_R * 1.10)))
 	draw_colored_polygon(pts, main_col)
 
 	# Smooth side rim shading & glossy white specular shine (matches Blobby Volley!)
-	var head_c := pos + Vector2(0.0, BLOB_TOP_DY * sy)
-	var body_c := pos + Vector2(0.0, (BLOB_BOT_DY - 4.0) * sy)
+	var head_c: Vector2 = xf.call(0.0, BLOB_TOP_DY)
+	var body_c: Vector2 = xf.call(0.0, BLOB_BOT_DY - 4.0)
 	draw_circle(body_c + Vector2(-4.0, -3.0), BLOB_BOT_R * 0.62 * sx, Color(rim_col.r, rim_col.g, rim_col.b, 0.35))
 	draw_circle(head_c + Vector2(-4.0, -4.0), BLOB_TOP_R * 0.42, Color(1.0, 1.0, 1.0, 0.40))
 	draw_circle(head_c + Vector2(-5.5, -6.5), 3.0, Color(1.0, 1.0, 1.0, 0.85))
 	draw_polyline(pts, Color(0.05, 0.08, 0.16, 0.45), 1.6, true)
 
-	# Eyes tracking the ball
+	# Expressive eyes (track the ball + blink + landing squint)
 	var facing := 1.0 if eye_dir.x >= 0.0 else -1.0
 	var look := (eye_dir.normalized() * 2.1) if eye_dir.length_squared() > 0.01 else Vector2(facing * 2.1, 0.0)
+	var blinking := float(anim.get("blink_t", 0.0)) > 0.0
+	var heavy_land := a_state == "land" and eff_sq > 0.22
 	for ex: float in [facing * 3.8 - 2.6, facing * 3.8 + 4.2]:
 		var ec := head_c + Vector2(ex, -2.0)
-		draw_circle(ec, 3.3, Color.WHITE)
-		draw_circle(ec + look, 1.6, Color(0.06, 0.08, 0.14))
+		if blinking or heavy_land:
+			draw_line(ec + Vector2(-2.6, 0.2), ec + Vector2(2.6, 0.2), Color(0.06, 0.08, 0.14), 1.8)
+		else:
+			draw_circle(ec, 3.3, Color.WHITE)
+			draw_circle(ec + look, 1.6, Color(0.06, 0.08, 0.14))
 
 
 func _draw_palm(base: Vector2, h: float, lean: float, scale_k: float) -> void:
@@ -610,8 +755,8 @@ func _draw() -> void:
 	draw_circle(Vector2(NET_X, NET_TOP_Y), NET_HALF_W, Color(0.86, 0.88, 0.92))
 
 	# 5. Blobby Players (Blue Player vs Red AI)
-	_draw_blob(_p_pos, _p_squash, Color(0.06, 0.28, 0.86), Color(0.35, 0.62, 1.0), _ball_pos - _p_pos)
-	_draw_blob(_ai_pos, _ai_squash, Color(0.84, 0.08, 0.08), Color(1.0, 0.44, 0.36), _ball_pos - _ai_pos)
+	_draw_blob(_p_pos, _p_vel, _p_squash, _p_anim, Color(0.06, 0.28, 0.86), Color(0.35, 0.62, 1.0), _ball_pos - _p_pos)
+	_draw_blob(_ai_pos, _ai_vel, _ai_squash, _ai_anim, Color(0.84, 0.08, 0.08), Color(1.0, 0.44, 0.36), _ball_pos - _ai_pos)
 
 	# Touch limit pips (1-3 дотики!) softly floating above each side
 	for ti in range(MAX_TOUCHES):

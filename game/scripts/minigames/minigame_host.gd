@@ -47,7 +47,8 @@ const GAME_SCRIPTS: Dictionary = {
 	"pipes": "res://scripts/minigames/games/game_pipes.gd",
 	"mahjong": "res://scripts/minigames/games/game_mahjong.gd",
 	"plumbing": "res://scripts/minigames/games/game_plumbing.gd",
-	"volleyball": "res://scripts/minigames/games/game_volleyball.gd"
+	"volleyball": "res://scripts/minigames/games/game_volleyball.gd",
+	"wolfeggs": "res://scripts/minigames/games/game_wolfeggs.gd"
 }
 
 var _root_panel: ColorRect
