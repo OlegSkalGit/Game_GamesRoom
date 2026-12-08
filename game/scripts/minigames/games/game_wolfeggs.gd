@@ -1,9 +1,9 @@
 extends MinigameBase
 
-# Вовк ловить яйця (класична аркада у стилі «Ну, постривай!»):
-# - Керування: стрілки ◀ / ▶ / ▲ / ▼ (або WASD / клік по куту)
+# Вовк та яйця (класична аркада у стилі «Ну, постривай!»):
+# - Керування: Q/4 (верх ліво), A/1 (низ ліво), E/6 (верх право), D/3 (низ право) + NumPad 1/3/4/6 + клік
 # - 20 рівнів, по 3 життя та по 50 яєць на рівень
-# - Перед падінням яйце робить 3 кроки по поличці (початковий крок 1.0 с -> 3.0 с на прохід)
+# - Яйце безперервно котиться по поличці (на 1-му рівні повний прохід за 1*3 = 3.0 с без візуальних пауз)
 # - На кожному наступному рівні швидкість зростає на 10% від швидкості 1-го рівня (1.0 + 0.10 * (lvl - 1)).
 
 const TOTAL_LEVELS := 20
@@ -15,6 +15,7 @@ const LEVEL_SPEED_INC := 0.10
 
 const BTN_LVL_PREV := Rect2(18.0, 7.0, 24.0, 22.0)
 const BTN_LVL_NEXT := Rect2(180.0, 7.0, 24.0, 22.0)
+const CHUTE_KEY_BADGES := ["Q / 4", "A / 1", "E / 6", "D / 3"]
 
 var _level: int = 1
 var _lives: int = MAX_LIVES
@@ -73,11 +74,11 @@ static func _chute_geom(chute: int) -> Dictionary:
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_wolfeggs", "Вовк ловить яйця")
+	return ConfigManager.t("g_wolfeggs", "Вовк та яйця")
 
 
 func get_controls_hint() -> String:
-	return ConfigManager.t("mg_hint_wolfeggs", "Стрілки ◀/▶/▲/▼ або WASD — корзина | PgUp/PgDn — рівень (1–20) | R — заново")
+	return ConfigManager.t("mg_hint_wolfeggs", "Q/4 (верх-лів), A/1 (низ-лів), E/6 (верх-прав), D/3 (низ-прав) | PgUp/PgDn — рівень | R — заново")
 
 
 func reset_game() -> void:
@@ -128,6 +129,11 @@ func _on_state_restored() -> void:
 	_caught_fly.clear()
 	if _eggs_spawned < EGGS_PER_LEVEL and (_next_chute < 0 or _next_chute > 3):
 		_next_chute = _pick_next_chute(_spawn_t)
+	var step_t := get_step_time(_level)
+	for eg_v in _eggs:
+		var eg: Dictionary = eg_v
+		if not eg.has("elapsed"):
+			eg["elapsed"] = float(int(eg.get("step", 0))) * step_t + float(eg.get("timer", 0.0))
 	_keys_held.clear()
 	_emit_status()
 
@@ -143,6 +149,20 @@ func _emit_status() -> void:
 		status_changed.emit(ConfigManager.t("mg_we_status", "Рівень %d/%d (%.1fx) | Яйця: %d/%d | Життя: %d/%d") % [_level, TOTAL_LEVELS, spd, _eggs_resolved, EGGS_PER_LEVEL, _lives, MAX_LIVES])
 
 
+static func _chute_for_key(phys_key: int) -> int:
+	match phys_key:
+		KEY_Q, KEY_4, KEY_KP_4:
+			return 0
+		KEY_A, KEY_1, KEY_KP_1:
+			return 1
+		KEY_E, KEY_6, KEY_KP_6:
+			return 2
+		KEY_D, KEY_3, KEY_KP_3:
+			return 3
+		_:
+			return -1
+
+
 func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_PAGEUP:
 		AudioSfx.play_ui_click()
@@ -156,15 +176,11 @@ func on_key_pressed(phys_key: int) -> void:
 	if game_over:
 		return
 
-	if is_left_key(phys_key):
-		_wolf_side = 0
-	elif is_right_key(phys_key):
-		_wolf_side = 1
-	elif is_up_key(phys_key):
-		_wolf_tier = 0
-	elif is_down_key(phys_key):
-		_wolf_tier = 1
-	queue_redraw()
+	var ch := _chute_for_key(phys_key)
+	if ch >= 0:
+		_wolf_side = ch / 2
+		_wolf_tier = ch % 2
+		queue_redraw()
 
 
 func on_mouse_click(pos: Vector2) -> void:
@@ -185,7 +201,8 @@ func on_mouse_click(pos: Vector2) -> void:
 
 func _pick_next_chute(delay_s: float = 0.0) -> int:
 	var step_t := get_step_time(_level)
-	var arrive_t := delay_s + float(STEPS_BEFORE_FALL) * step_t
+	var shelf_t := float(STEPS_BEFORE_FALL) * step_t
+	var arrive_t := delay_s + shelf_t
 	var safe_chutes: Array[int] = []
 	var fallback_chutes: Array[int] = []
 	for c in range(4):
@@ -193,9 +210,10 @@ func _pick_next_chute(delay_s: float = 0.0) -> int:
 		var same_busy := false
 		for eg_v in _eggs:
 			var eg: Dictionary = eg_v
-			var rem: float = (float(STEPS_BEFORE_FALL - int(eg["step"])) * step_t) - float(eg["timer"])
+			var el := float(eg.get("elapsed", float(int(eg.get("step", 0))) * step_t + float(eg.get("timer", 0.0))))
+			var rem: float = shelf_t - el
 			if int(eg["chute"]) == c:
-				if (float(int(eg["step"])) * step_t + float(eg["timer"])) < step_t * 0.85 and delay_s < step_t * 0.65:
+				if el < step_t * 0.85 and delay_s < step_t * 0.65:
 					same_busy = true
 			elif absf(rem - arrive_t) < step_t * 0.72:
 				conflict = true
@@ -230,9 +248,10 @@ func _spawn_next_egg() -> void:
 	_hen_pops[chosen] = 1.0
 	_eggs.append({
 		"chute": chosen,
+		"elapsed": 0.0,
 		"step": 0,
 		"timer": 0.0,
-		"vis_step": -0.28,
+		"vis_step": 0.0,
 		"rot": 0.0,
 		"vis_rot": 0.0,
 	})
@@ -303,15 +322,22 @@ func step_game(delta: float) -> void:
 		queue_redraw()
 		return
 
-	# Sync held directional inputs cleanly
-	if is_left_held() and not is_right_held():
-		_wolf_side = 0
-	elif is_right_held() and not is_left_held():
-		_wolf_side = 1
-	if is_up_held() and not is_down_held():
-		_wolf_tier = 0
-	elif is_down_held() and not is_up_held():
-		_wolf_tier = 1
+	# Sync single held corner key cleanly (Q/4, A/1, E/6, D/3 incl. NumPad)
+	var held_chute := -1
+	var multi_held := false
+	for k_v: Variant in _keys_held.keys():
+		if not bool(_keys_held[k_v]):
+			continue
+		var kc := _chute_for_key(int(k_v))
+		if kc >= 0:
+			if held_chute < 0:
+				held_chute = kc
+			elif held_chute != kc:
+				multi_held = true
+				break
+	if held_chute >= 0 and not multi_held:
+		_wolf_side = held_chute / 2
+		_wolf_tier = held_chute % 2
 
 	if _level_clear_t > 0.0:
 		_level_clear_t -= dt
@@ -326,70 +352,69 @@ func step_game(delta: float) -> void:
 			_spawn_next_egg()
 
 	var step_t := get_step_time(_level)
+	var shelf_t := float(STEPS_BEFORE_FALL) * step_t
 	for ei in range(_eggs.size() - 1, -1, -1):
 		var eg: Dictionary = _eggs[ei]
 		var chute := int(eg["chute"])
 		var side := chute / 2
 		var dir_s := 1.0 if side == 0 else -1.0
-		var cur_step := int(eg["step"])
-		var prev_vis := float(eg["vis_step"])
-		var next_vis := move_toward(prev_vis, float(cur_step), dt / maxf(step_t * 0.56, 0.06))
-		eg["vis_step"] = next_vis
-		var cur_vrot := float(eg.get("vis_rot", float(eg["rot"]))) + (next_vis - prev_vis) * 2.4 * dir_s
+		var prev_step := int(eg["step"])
+		var el := float(eg.get("elapsed", float(prev_step) * step_t + float(eg.get("timer", 0.0)))) + dt
+		eg["elapsed"] = el
+		var cont_step := clampf(el / step_t, 0.0, float(STEPS_BEFORE_FALL))
+		var cur_step := int(floor(cont_step))
+		eg["step"] = cur_step
+		eg["timer"] = fmod(el, step_t)
+		eg["vis_step"] = cont_step
+		var cur_vrot := (el / maxf(shelf_t, 0.01)) * (TAU * 1.35) * dir_s
 		eg["vis_rot"] = cur_vrot
-		eg["timer"] = float(eg["timer"]) + dt
-		if float(eg["timer"]) >= step_t:
-			eg["timer"] = float(eg["timer"]) - step_t
-			cur_step += 1
-			eg["step"] = cur_step
-			eg["rot"] = float(cur_step) * 2.4 * dir_s
-
-			if cur_step >= STEPS_BEFORE_FALL:
-				var tier := chute % 2
-				var cg := _chute_geom(chute)
-				_eggs.remove_at(ei)
-				_eggs_resolved += 1
-				if _wolf_side == side and _wolf_tier == tier:
-					_eggs_caught += 1
-					add_score(10 + _level)
-					_catch_flash = 1.0
-					_catch_pos = cg["catch"] as Vector2
-					_caught_fly.append({
-						"from": (cg["end"] as Vector2) + Vector2(0.0, -10.0),
-						"side": side,
-						"tier": tier,
-						"t": 0.0,
-						"dur": 0.20,
-						"rot": cur_vrot,
-					})
-					AudioSfx.play_coin()
-				else:
-					_eggs_missed += 1
-					_lives = maxi(0, _lives - 1)
-					_miss_flinch = 1.0
-					var ep: Vector2 = cg["end"] as Vector2
-					_falling.append({
-						"pos": ep + Vector2(0.0, -10.0),
-						"vel": Vector2(86.0 * dir_s, 48.0),
-						"rot": cur_vrot,
-						"life": 1.4,
-						"max_life": 1.4,
-						"splat": false,
-						"chick_dir": 1.0 if ep.x < CANVAS_SIZE.x * 0.5 else -1.0,
-						"chick_x": ep.x,
-						"trail": [],
-					})
-					AudioSfx.play_hit()
-					if _lives <= 0:
-						game_over = true
-						_won_all = false
-						AudioSfx.play_whistle()
-						_emit_status()
-						queue_redraw()
-						return
-				_emit_status()
+		eg["rot"] = cur_vrot
+		if cur_step >= STEPS_BEFORE_FALL:
+			var tier := chute % 2
+			var cg := _chute_geom(chute)
+			_eggs.remove_at(ei)
+			_eggs_resolved += 1
+			if _wolf_side == side and _wolf_tier == tier:
+				_eggs_caught += 1
+				add_score(10 + _level)
+				_catch_flash = 1.0
+				_catch_pos = cg["catch"] as Vector2
+				_caught_fly.append({
+					"from": (cg["end"] as Vector2) + Vector2(0.0, -10.0),
+					"side": side,
+					"tier": tier,
+					"t": 0.0,
+					"dur": 0.20,
+					"rot": cur_vrot,
+				})
+				AudioSfx.play_coin()
 			else:
-				AudioSfx.play_tone(760.0 - float(cur_step) * 85.0, 0.035, "triangle", -1.0, 0.15, -0.55 if (chute / 2) == 0 else 0.55)
+				_eggs_missed += 1
+				_lives = maxi(0, _lives - 1)
+				_miss_flinch = 1.0
+				var ep: Vector2 = cg["end"] as Vector2
+				_falling.append({
+					"pos": ep + Vector2(0.0, -10.0),
+					"vel": Vector2(86.0 * dir_s, 48.0),
+					"rot": cur_vrot,
+					"life": 1.4,
+					"max_life": 1.4,
+					"splat": false,
+					"chick_dir": 1.0 if ep.x < CANVAS_SIZE.x * 0.5 else -1.0,
+					"chick_x": ep.x,
+					"trail": [],
+				})
+				AudioSfx.play_hit()
+				if _lives <= 0:
+					game_over = true
+					_won_all = false
+					AudioSfx.play_whistle()
+					_emit_status()
+					queue_redraw()
+					return
+			_emit_status()
+		elif cur_step > prev_step:
+			AudioSfx.play_tone(760.0 - float(cur_step) * 85.0, 0.035, "triangle", -1.0, 0.15, -0.55 if side == 0 else 0.55)
 
 	if _lives > 0 and _eggs_resolved >= EGGS_PER_LEVEL and _eggs.is_empty():
 		if _level >= TOTAL_LEVELS:
@@ -607,9 +632,22 @@ func _draw() -> void:
 	for cx_b: float in [115.0, 220.0, 320.0, 420.0, 525.0]:
 		_draw_bush_cluster(Vector2(cx_b, 266.0), 1.0 if cx_b < 320.0 else -1.0, 0.92)
 
-	# 2. 4 Wooden Chutes & Hens
+	# 2. 4 Wooden Chutes, Hens & On-Screen Key Badges
 	for c in range(4):
 		_draw_hen_and_chute(c)
+		var b_cg := _chute_geom(c)
+		var b_side := int(b_cg["side"])
+		var b_tier := int(b_cg["tier"])
+		var b_cx := 112.0 if b_side == 0 else (CANVAS_SIZE.x - 112.0)
+		var b_cy := 168.0 if b_tier == 0 else 266.0
+		var b_rect := Rect2(b_cx - 28.0, b_cy - 10.0, 56.0, 20.0)
+		var is_cur := (_wolf_side == b_side and _wolf_tier == b_tier)
+		var b_bg := Color(0.98, 0.80, 0.20, 0.94) if is_cur else Color(0.06, 0.12, 0.20, 0.80)
+		var b_bd := Color(1.0, 0.96, 0.65) if is_cur else Color(0.68, 0.86, 0.98, 0.85)
+		var b_fg := Color(0.10, 0.08, 0.04) if is_cur else Color(0.95, 0.98, 1.0)
+		draw_rect(b_rect, b_bg)
+		draw_rect(b_rect, b_bd, false, 1.8 if is_cur else 1.2)
+		draw_string(f, Vector2(b_rect.position.x + 2.0, b_cy + 4.5), CHUTE_KEY_BADGES[c], HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x - 4.0, 12, b_fg)
 
 	# 2.5 Next-egg preview sitting beside the upcoming shelf nest!
 	if not game_over and _level_clear_t <= 0.0 and _next_chute >= 0 and _eggs_spawned < EGGS_PER_LEVEL:
@@ -624,13 +662,13 @@ func _draw() -> void:
 		draw_circle(preview_pos, 13.0, Color(1.0, 0.90, 0.28, pulse_a), false, 1.6)
 		_draw_egg_oval(preview_pos, -0.35 * nsx * prep, lerpf(0.76, 0.92, prep), true)
 
-	# 3. Rolling Eggs along wooden chutes (wobble height synced with egg angle)
+	# 3. Continuously rolling eggs along wooden chutes (0..1 across full 3*step_t duration, zero pauses)
 	for eg_v in _eggs:
 		var eg: Dictionary = eg_v
 		var cg := _chute_geom(int(eg["chute"]))
 		var start := cg["start"] as Vector2
 		var end := cg["end"] as Vector2
-		var u := clampf((float(eg["vis_step"]) + 0.35) / float(STEPS_BEFORE_FALL), -0.06, 0.96)
+		var u := clampf(float(eg["vis_step"]) / float(STEPS_BEFORE_FALL), 0.0, 1.0)
 		var erot := float(eg.get("vis_rot", float(eg["rot"])))
 		var roll_wobble := -absf(cos(erot)) * 2.2
 		var pos := start.lerp(end, u) + Vector2(0.0, -10.0 + roll_wobble)

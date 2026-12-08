@@ -549,20 +549,17 @@ func _rotate_poly(poly: Array[Vector2], yaw: float) -> Array[Vector2]:
 	return out
 
 
+static func _tri_wave(u: float) -> float:
+	return 1.0 - absf(fposmod(u, 1.0) * 2.0 - 1.0) * 2.0
+
+
 func _eval_chunk_offset(c: Dictionary, t: float) -> Vector3:
-	var amp_u := float(c["amp_u"])
-	var amp_v := float(c["amp_v"])
-	var amp_y := float(c["amp_y"])
-	if amp_u <= 0.0001 and amp_v <= 0.0001 and amp_y <= 0.0001:
+	var lin_amp := float(c.get("lin_amp", 0.0))
+	var lin_spd := float(c.get("lin_spd", 0.0))
+	if lin_amp <= 0.0001 or lin_spd <= 0.0001:
 		return Vector3.ZERO
-	var spd := float(c["spd"])
-	var ax_u := c["ax_u"] as Vector3
-	var ax_v := c["ax_v"] as Vector3
-	return (
-		ax_u * (sin(t * spd + float(c["ph_a"])) * amp_u) +
-		ax_v * (cos(t * spd * 0.83 + float(c["ph_b"])) * amp_v) +
-		Vector3(0.0, sin(t * spd * 1.18 + float(c["ph_c"])) * amp_y, 0.0)
-	)
+	var u := t * (lin_spd / (4.0 * lin_amp)) + float(c.get("lin_ph", 0.0))
+	return (c["lin_dir"] as Vector3) * (_tri_wave(u) * lin_amp)
 
 
 func _spawn_chunk(kind: String, tier: int, route: int, pos: Vector3, hx: float, hy: float, hz: float, yaw: float, tilt_top_deg: float, amp_scale: float, rng: RandomNumberGenerator, can_host_games: bool = true) -> int:
@@ -636,6 +633,38 @@ func _spawn_chunk(kind: String, tier: int, route: int, pos: Vector3, hx: float, 
 	var ang_a := rng.randf_range(0.0, TAU)
 	var ax_u := Vector3(cos(ang_a), 0.0, sin(ang_a))
 	var ax_v := Vector3(-sin(ang_a), 0.0, cos(ang_a))
+	var amp_v := base_amp * rng.randf_range(0.65, 1.10)
+	var ph_a := rng.randf_range(0.0, TAU)
+	var ph_b := rng.randf_range(0.0, TAU)
+	var ph_c := rng.randf_range(0.0, TAU)
+
+	# Dedicated RNG preserves block shapes, counts & base positions while giving each moving chunk its own linear direction, speed & amplitude
+	var lin_rng := RandomNumberGenerator.new()
+	lin_rng.seed = 700000 + idx * 7919
+	var d_yaw := lin_rng.randf_range(0.0, TAU)
+	var d_pitch := lin_rng.randf_range(-0.48, 0.48)
+	var lin_dir := Vector3(cos(d_yaw) * cos(d_pitch), sin(d_pitch), sin(d_yaw) * cos(d_pitch)).normalized()
+	var max_xz := maxf(base_amp, amp_v)
+	var lin_amp := 0.0
+	var lin_spd := 0.0
+	if max_xz > 0.0001 or amp_y > 0.0001:
+		var h_r := Vector2(lin_dir.x, lin_dir.z).length()
+		var v_r := absf(lin_dir.y)
+		var bound_lin := 999.0
+		if h_r > 0.001:
+			bound_lin = minf(bound_lin, max_xz / h_r)
+		if v_r > 0.001:
+			bound_lin = minf(bound_lin, maxf(amp_y, 0.01) / v_r)
+		lin_amp = bound_lin * lin_rng.randf_range(0.55, 1.0)
+		if kind == "small":
+			lin_spd = lin_rng.randf_range(0.18, 0.42) * maxf(amp_scale, 0.25)
+		elif kind == "long":
+			lin_spd = lin_rng.randf_range(0.13, 0.30) * maxf(amp_scale, 0.25)
+		elif kind == "large":
+			lin_spd = lin_rng.randf_range(0.09, 0.22) * maxf(amp_scale, 0.25)
+		elif kind == "hub":
+			lin_spd = lin_rng.randf_range(0.08, 0.16) * maxf(amp_scale, 0.25)
+	var lin_ph := lin_rng.randf()
 
 	_chunks.append({
 		"idx": idx,
@@ -655,14 +684,18 @@ func _spawn_chunk(kind: String, tier: int, route: int, pos: Vector3, hx: float, 
 		"in_pt": pos,
 		"out_pt": pos,
 		"amp_u": base_amp,
-		"amp_v": base_amp * rng.randf_range(0.65, 1.10),
+		"amp_v": amp_v,
 		"amp_y": amp_y,
 		"ax_u": ax_u,
 		"ax_v": ax_v,
 		"spd": spd,
-		"ph_a": rng.randf_range(0.0, TAU),
-		"ph_b": rng.randf_range(0.0, TAU),
-		"ph_c": rng.randf_range(0.0, TAU),
+		"ph_a": ph_a,
+		"ph_b": ph_b,
+		"ph_c": ph_c,
+		"lin_dir": lin_dir,
+		"lin_amp": lin_amp,
+		"lin_spd": lin_spd,
+		"lin_ph": lin_ph,
 		"edges": [] as Array[int],
 		"body": body,
 		"mesh": mi,
@@ -1354,6 +1387,16 @@ func _build_ambient_debris_thousands() -> void:
 		var rot0 := Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
 		var rot_spd := Vector3(rng.randf_range(-0.22, 0.22), rng.randf_range(-0.26, 0.26), rng.randf_range(-0.20, 0.20))
 		var u_ang := rng.randf_range(0.0, TAU)
+		var d_amp_u := rng.randf_range(1.2, 3.8)
+		var d_amp_v := rng.randf_range(1.0, 3.4)
+		var d_amp_y := rng.randf_range(0.6, 2.1)
+		var d_spd := rng.randf_range(0.14, 0.44)
+		var d_ph := rng.randf_range(0.0, TAU)
+		var dlin := RandomNumberGenerator.new()
+		dlin.seed = 800000 + di * 6271
+		var dd_yaw := dlin.randf_range(0.0, TAU)
+		var dd_pitch := dlin.randf_range(-0.55, 0.55)
+		var dd_dir := Vector3(cos(dd_yaw) * cos(dd_pitch), sin(dd_pitch), sin(dd_yaw) * cos(dd_pitch)).normalized()
 		var item := {
 			"arch": arch_i,
 			"inst": inst_i,
@@ -1361,11 +1404,15 @@ func _build_ambient_debris_thousands() -> void:
 			"scale": scl,
 			"ax_u": Vector3(cos(u_ang), 0.0, sin(u_ang)),
 			"ax_v": Vector3(-sin(u_ang), 0.0, cos(u_ang)),
-			"amp_u": rng.randf_range(1.2, 3.8),
-			"amp_v": rng.randf_range(1.0, 3.4),
-			"amp_y": rng.randf_range(0.6, 2.1),
-			"spd": rng.randf_range(0.14, 0.44),
-			"ph": rng.randf_range(0.0, TAU),
+			"amp_u": d_amp_u,
+			"amp_v": d_amp_v,
+			"amp_y": d_amp_y,
+			"spd": d_spd,
+			"ph": d_ph,
+			"lin_dir": dd_dir,
+			"lin_amp": maxf(d_amp_u, d_amp_v) * dlin.randf_range(0.55, 1.05),
+			"lin_spd": dlin.randf_range(0.16, 0.48),
+			"lin_ph": dlin.randf(),
 			"rot0": rot0,
 			"rot_spd": rot_spd,
 		}
@@ -1378,13 +1425,10 @@ func _apply_debris_transform(item: Dictionary, t: float) -> void:
 	var inst_i := int(item["inst"])
 	var mm := _debris_mms[arch_i].multimesh
 	var base_p := item["base"] as Vector3
-	var spd := float(item["spd"])
-	var ph := float(item["ph"])
-	var offset := (
-		(item["ax_u"] as Vector3) * (sin(t * spd + ph) * float(item["amp_u"])) +
-		(item["ax_v"] as Vector3) * (cos(t * spd * 0.8 + ph * 1.3) * float(item["amp_v"])) +
-		Vector3(0.0, sin(t * spd * 1.1 + ph * 0.7) * float(item["amp_y"]), 0.0)
-	)
+	var lin_amp := float(item["lin_amp"])
+	var lin_spd := float(item["lin_spd"])
+	var u := t * (lin_spd / maxf(4.0 * lin_amp, 0.05)) + float(item["lin_ph"])
+	var offset := (item["lin_dir"] as Vector3) * (_tri_wave(u) * lin_amp)
 	var r0 := item["rot0"] as Vector3
 	var rs := item["rot_spd"] as Vector3
 	var euler := r0 + rs * t

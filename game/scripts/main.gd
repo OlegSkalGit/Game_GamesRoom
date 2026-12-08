@@ -58,6 +58,7 @@ var _roulette_cam: Camera3D
 var _in_roulette: bool = false
 var _active_roulette_bets: Dictionary = {}
 var _labyrinth_entered_once: bool = false
+var _last_altar_game_id: String = ""
 var _was_deep_underground: bool = false
 var _horror_flash: ColorRect
 var _cached_pause_shot: Image
@@ -1160,6 +1161,7 @@ func _on_new_game_requested() -> void:
 		_quests.apply_save_state({})
 	ConfigManager.clear_all_minigame_states()
 	_labyrinth_entered_once = false
+	_last_altar_game_id = ""
 	_was_deep_underground = false
 	if _world and _world.casino_room:
 		_world.casino_room.apply_save_state({})
@@ -1171,6 +1173,8 @@ func _on_new_game_requested() -> void:
 		_world.wildlife.reset_state()
 	if _world and _world.labyrinth and _world.labyrinth.has_method("reset_state"):
 		_world.labyrinth.reset_state()
+	if _world and _world.lava_realm and _world.lava_realm.has_method("reset_state"):
+		_world.lava_realm.reset_state()
 	if _world and _world.sky_clouds:
 		_world.sky_clouds.reset_state()
 	if _world and _world.asteroid_realm and _world.asteroid_realm.is_built():
@@ -1232,6 +1236,12 @@ func _on_target_prop_changed(prop_id: String, title: String) -> void:
 		_prompt_panel.visible = true
 	elif prop_id == "asteroid_summit_ufo_return":
 		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_asteroid_ufo_return", title)
+		_prompt_panel.visible = true
+	elif prop_id.begins_with("lab_game_altar_"):
+		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_lab_game_altar", title)
+		_prompt_panel.visible = true
+	elif prop_id.begins_with("lava_game_altar_"):
+		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_lava_game_altar", title)
 		_prompt_panel.visible = true
 	else:
 		_prompt_lbl.text = ConfigManager.t("hud_prompt_prop") % ConfigManager.t("prop_" + prop_id, title)
@@ -1505,6 +1515,16 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						_flash_horror_overlay(Color(0.68, 0.32, 1.0, 0.45))
 						_show_toast(ConfigManager.t("toast_artifact_random_game") % [rname, art_bonus])
 						_open_minigame_world(rgid, null, false)
+			elif prop_id.begins_with("lab_game_altar_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_game_altar"):
+				var lres: Dictionary = _world.labyrinth.activate_game_altar(prop_id, _player)
+				if lres.is_empty():
+					return
+				_launch_random_minigame_from_altar(int(lres.get("bonus", 0)), Color(0.18, 0.92, 0.86, 0.45))
+			elif prop_id.begins_with("lava_game_altar_") and _world and _world.lava_realm and _world.lava_realm.has_method("activate_game_altar"):
+				var vres: Dictionary = _world.lava_realm.activate_game_altar(prop_id, _player)
+				if vres.is_empty():
+					return
+				_launch_random_minigame_from_altar(int(vres.get("bonus", 0)), Color(1.0, 0.40, 0.14, 0.48))
 
 
 func _on_interact_painting_requested(painting_id: String) -> void:
@@ -1516,12 +1536,38 @@ func _on_interact_painting_requested(painting_id: String) -> void:
 	_open_minigame_world(painting_id, info["node"] as Node3D, true)
 
 
+func _launch_random_minigame_from_altar(bonus: int, flash_col: Color) -> void:
+	var keys: Array = MinigameHost.GAME_SCRIPTS.keys()
+	if keys.is_empty():
+		return
+	var pool: Array = []
+	for k: Variant in keys:
+		var ks := str(k)
+		if keys.size() <= 1 or ks != _last_altar_game_id:
+			pool.append(ks)
+	var rgid := str(pool[randi() % pool.size()])
+	_last_altar_game_id = rgid
+	if bonus > 0 and _quests:
+		_quests.add_chips(bonus)
+	var rname := ConfigManager.t("g_" + rgid, rgid)
+	_flash_horror_overlay(flash_col)
+	var msg := ConfigManager.t("toast_altar_random_game", "✦ %s!") % rname
+	if bonus > 0:
+		msg += " (+%d)" % bonus
+	_show_toast(msg)
+	_open_minigame_world(rgid, null, false)
+
+
 func _set_minigame_world_frozen(frozen: bool) -> void:
 	if is_instance_valid(_world):
 		if _world.sky_clouds and _world.sky_clouds.has_method("set_frozen"):
 			_world.sky_clouds.set_frozen(frozen)
 		if _world.asteroid_realm and _world.asteroid_realm.has_method("set_frozen"):
 			_world.asteroid_realm.set_frozen(frozen)
+		if _world.labyrinth and _world.labyrinth.has_method("set_frozen"):
+			_world.labyrinth.set_frozen(frozen)
+		if _world.lava_realm and _world.lava_realm.has_method("set_frozen"):
+			_world.lava_realm.set_frozen(frozen)
 		if _world.sky3d:
 			if frozen:
 				_world.sky3d.pause()

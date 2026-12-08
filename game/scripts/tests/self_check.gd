@@ -1370,6 +1370,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	if not _check(marks_saved == 1, "Failed placing wall/floor splat mark after random door warp: %d" % marks_saved): return
 	world.labyrinth.activate_curio("lab_curio_0", player)
 	world.labyrinth.activate_fun_prop("lab_gong_0", player)
+	world.labyrinth.activate_game_altar("lab_game_altar_0", player)
 	player.set_lantern_enabled(false)
 	ConfigManager.save_minigame_state("pacman", {"score": 777, "_level": 3})
 	main._input(func_make_key(KEY_F5, true))
@@ -1387,12 +1388,30 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	world.labyrinth.activate_curio("lab_curio_1", player)
 	world.labyrinth.activate_fun_prop("lab_dice_0", player)
 	main._on_new_game_requested()
-	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and ConfigManager.minigame_states.is_empty() and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to clear minigames & Labyrinth state"): return
+	if not _check(player.global_position.distance_to(Vector3(0.0, 6.12, 4.4)) < 0.2 and ConfigManager.minigame_states.is_empty() and world.labyrinth.get_wall_marks_count() == 0 and world.labyrinth.get_clues_found() == 0 and not bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not bool(world.labyrinth._game_altars["lab_game_altar_0"]["used"]) and not world.labyrinth._sanctuary_claimed and not main._labyrinth_entered_once, "New Game failed to clear minigames & Labyrinth state"): return
 
-	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, fun props & flashlight OFF!
+	# Quick Load / Continue saved game from Casino upstairs -> must restore random labyrinth point, wall marks, curios, fun props, altars & flashlight OFF!
 	main._input(func_make_key(KEY_F9, true))
 	await get_tree().process_frame
-	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and world.labyrinth._wall_mark_nodes[0].visible and not world.labyrinth._wall_mark_nodes[1].visible and world.labyrinth._wall_mark_nodes[0].global_position.distance_to(rand_pos_saved) < 6.0 and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_dice_0"]["used"]) and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, attractions, lantern & culling!"): return
+	if not _check(player.global_position.distance_to(rand_pos_saved) < 0.15 and world.labyrinth.get_wall_marks_count() == marks_saved and world.labyrinth._wall_mark_nodes[0].visible and not world.labyrinth._wall_mark_nodes[1].visible and world.labyrinth._wall_mark_nodes[0].global_position.distance_to(rand_pos_saved) < 6.0 and bool(world.labyrinth._curios["lab_curio_0"]["used"]) and not bool(world.labyrinth._curios["lab_curio_1"]["used"]) and int(world.labyrinth._curios["lab_curio_1"]["body"].collision_layer) == 2 and bool(world.labyrinth._fun_props["lab_gong_0"]["used"]) and not bool(world.labyrinth._fun_props["lab_dice_0"]["used"]) and bool(world.labyrinth._game_altars["lab_game_altar_0"]["used"]) and not bool(world.labyrinth._game_altars["lab_game_altar_1"]["used"]) and not player.is_lantern_on() and main._labyrinth_entered_once and not world.sky3d.sky_enabled, "F9/Continue failed to restore random labyrinth spawn, marks, curios, attractions, altars, lantern & culling!"): return
+
+	# Verify Labyrinth Minigame Altars (12 altars): activating opens a random minigame, awards first-time bonus, and freezes monsters
+	if not _check(world.labyrinth.get_game_altars_count() == 12, "Expected 12 labyrinth minigame altars, got %d" % world.labyrinth.get_game_altars_count()): return
+	var lab_chips0: int = main._quests.chips
+	var host: MinigameHost = main._minigame_host
+	main._on_interact_prop_requested("lab_game_altar_1")
+	for _lga_wait in range(180):
+		await get_tree().process_frame
+		if not main._transitioning and host.is_active():
+			break
+	if not _check(host.is_active() and world.labyrinth._frozen and main._quests.chips == lab_chips0 + 50 and bool(world.labyrinth._game_altars["lab_game_altar_1"]["used"]), "Labyrinth minigame altar failed to launch random game, freeze labyrinth, or award bonus"): return
+	var lab_altar_gid := str(main._last_altar_game_id)
+	main._on_minigame_exit_requested()
+	for _lga_exit in range(180):
+		await get_tree().process_frame
+		if not main._transitioning and not host.is_active():
+			break
+	if not _check(not host.is_active() and not world.labyrinth._frozen and lab_altar_gid != "", "Exiting labyrinth altar minigame failed to unfreeze labyrinth"): return
 
 	# Verify dynamic green light near Exit/clues and red light near monsters!
 	var exit_lamp: Dictionary = {}
@@ -1499,7 +1518,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	if not _check(lava != null and lava.is_built() and lava.visible and lava.is_physics_processing() and player.global_position.y < -45.0, "Entering crimson portal failed to activate Lava dimension"): return
 	if not _check(not main._labyrinth_entered_once, "Entering Lava directly must NOT trigger Labyrinth first-entry toast/flashlight"): return
 	if not _check(not world.labyrinth.visible and not world.labyrinth.is_processing() and not world.casino_room.visible and not world.terrain.visible and not world.sky3d.sky_enabled, "Inside Lava dimension, Dungeon, Casino, Terrain & Sky must all be culled!"): return
-	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 30, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count()]): return
+	if not _check(lava.get_entry_spots().size() == 10 and lava.get_exit_portals().size() == 10 and lava.get_bubbles_count() >= 200 and lava.get_hazards_count() >= 50 and lava.get_game_altars_count() == 12, "Lava counts mismatch (entries=%d exits=%d bubbles=%d hazards=%d altars=%d)" % [lava.get_entry_spots().size(), lava.get_exit_portals().size(), lava.get_bubbles_count(), lava.get_hazards_count(), lava.get_game_altars_count()]): return
 	if not _check(lava.get_node_or_null("LavaRockPillarsMultiMesh") != null and lava.get_node_or_null("LavaStalactitesMultiMesh") != null and lava.get_node_or_null("LavaBraziersMultiMesh") != null and lava.get_node_or_null("LavaEmbersParticles") != null, "Mountain cavern formations (pillars/stalactites/braziers/embers) missing in LavaRealm"): return
 	var lava_exit_max_r := 0.0
 	for lep: Dictionary in lava.get_exit_portals():
@@ -1516,6 +1535,21 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	for _lhf in range(3):
 		await get_tree().physics_frame
 	if not _check(player.global_position.distance_to(lava_start) < 1.2, "Magma sea / rising bubble failed to return player to Lava start! pos=%s start=%s" % [str(player.global_position), str(lava_start)]): return
+	# Activate Lava Minigame Altar -> launches random minigame, freezes lava hazards/bubbles, then unfreezes on return
+	var lava_chips0: int = main._quests.chips
+	var lava_host: MinigameHost = main._minigame_host
+	main._on_interact_prop_requested("lava_game_altar_0")
+	for _vga_wait in range(180):
+		await get_tree().process_frame
+		if not main._transitioning and lava_host.is_active():
+			break
+	if not _check(lava_host.is_active() and lava._frozen and main._quests.chips == lava_chips0 + 75, "Lava minigame altar failed to launch random game, freeze hazards, or award bonus"): return
+	main._on_minigame_exit_requested()
+	for _vga_exit in range(180):
+		await get_tree().process_frame
+		if not main._transitioning and not lava_host.is_active():
+			break
+	if not _check(not lava_host.is_active() and not lava._frozen, "Exiting lava altar minigame failed to unfreeze lava realm"): return
 	# Exit Lava via one of the 10 return portals back to random open spot in Dungeon + verify Lava is culled again!
 	main._on_interact_prop_requested("lava_exit_0")
 	for _lxf in range(4):
@@ -2065,6 +2099,30 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 			if rim_clear < (ampa_c + ampb_c + 0.5):
 				ast_overlaps += 1
 	if not _check(ast_overlaps == 0, "Asteroid floating boulders must have 0 peak-motion overlaps (got %d)" % ast_overlaps): return
+	# Verify every moving chunk drifts slowly & purely linearly with its own unique direction, amplitude & speed
+	var ast_dirs: Dictionary = {}
+	var ast_lin_checked := 0
+	for ch_lin: Dictionary in ast._chunks:
+		var la := float(ch_lin.get("lin_amp", 0.0))
+		var ls := float(ch_lin.get("lin_spd", 0.0))
+		if la > 0.001 and ls > 0.001:
+			var ldir := ch_lin["lin_dir"] as Vector3
+			ast_dirs["%.2f_%.2f_%.2f_%.3f_%.3f" % [ldir.x, ldir.y, ldir.z, ls, la]] = true
+			var per_t := (4.0 * la) / ls
+			var u0 := float(ch_lin.get("lin_ph", 0.0))
+			var dt_step := 0.04
+			var t_mid := (0.25 - fposmod(u0, 1.0)) * per_t
+			if t_mid < 0.0:
+				t_mid += per_t
+			var p0_l: Vector3 = ast._eval_chunk_offset(ch_lin, t_mid)
+			var p1_l: Vector3 = ast._eval_chunk_offset(ch_lin, t_mid + dt_step)
+			var p2_l: Vector3 = ast._eval_chunk_offset(ch_lin, t_mid + dt_step * 2.0)
+			var d01 := p1_l - p0_l
+			var d12 := p2_l - p1_l
+			var spd_meas := d01.length() / dt_step
+			if not _check((d01 - d12).length() < 0.0005 and absf(spd_meas - ls) < 0.002 and ls <= 0.50, "Asteroid chunk %d motion is not slow linear velocity (diff=%.5f spd=%.3f vs %.3f)" % [int(ch_lin["idx"]), (d01 - d12).length(), spd_meas, ls]): return
+			ast_lin_checked += 1
+	if not _check(ast_lin_checked >= 50 and ast_dirs.size() >= 45, "Expected >=50 uniquely configured slow linear asteroids (checked=%d unique=%d)" % [ast_lin_checked, ast_dirs.size()]): return
 	var m_st: Dictionary = ast.get_game_station("mario")
 	var pl_st: Dictionary = ast.get_game_station("plumbing")
 	var vb_st: Dictionary = ast.get_game_station("volleyball")
@@ -2441,55 +2499,78 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(vb._score_l == 16 and vb.game_over and vb._winner == 0 and vb.score >= 500, "Volleyball 16:14 must trigger Player match victory"): return
 	host.close_game()
 
-	# Wolf Catches Eggs: Arrows, 20 levels, 3 lives/level, 50 eggs/level, 3 steps/shelf (1s/step=3s at L1), +10% L1 speed per level
+	# Wolf & Eggs: Q/E/A/D and 1/3/4/6 (incl. NumPad) instead of arrows, 20 levels, 3 lives/level, 50 eggs/level, 3 steps/shelf (1s/step=3s at L1), +10% L1 speed per level
 	if not _check(host.open_game("wolfeggs"), "Failed to open wolfeggs"): return
 	var we = host.get_active_game()
 	if not _check(we.TOTAL_LEVELS == 20 and we.MAX_LIVES == 3 and we.EGGS_PER_LEVEL == 50 and we.STEPS_BEFORE_FALL == 3 and is_equal_approx(we.get_step_time(1), 1.0) and is_equal_approx(we.get_level_speed_mult(2), 1.1) and is_equal_approx(we.get_level_speed_mult(20), 2.9), "WolfEggs rules/speed progression mismatch"): return
-	we.handle_input_event(func_make_key(KEY_RIGHT, true))
-	we.handle_input_event(func_make_key(KEY_RIGHT, false))
-	we.handle_input_event(func_make_key(KEY_DOWN, true))
-	we.handle_input_event(func_make_key(KEY_DOWN, false))
-	if not _check(we._wolf_side == 1 and we._wolf_tier == 1, "WolfEggs right/down arrows failed"): return
-	we.handle_input_event(func_make_key(KEY_LEFT, true))
-	we.handle_input_event(func_make_key(KEY_LEFT, false))
-	we.handle_input_event(func_make_key(KEY_UP, true))
-	we.handle_input_event(func_make_key(KEY_UP, false))
-	if not _check(we._wolf_side == 0 and we._wolf_tier == 0, "WolfEggs left/up arrows failed"): return
+	# Verify arrow keys NO LONGER move the wolf ("замість стрілок")
+	we.handle_input_event(func_make_key(KEY_RIGHT, true)); we.handle_input_event(func_make_key(KEY_RIGHT, false))
+	we.handle_input_event(func_make_key(KEY_DOWN, true)); we.handle_input_event(func_make_key(KEY_DOWN, false))
+	if not _check(we._wolf_side == 0 and we._wolf_tier == 0, "WolfEggs arrow keys must not move wolf anymore"): return
+	# Verify Q/4/KP4 (top-left), A/1/KP1 (bot-left), E/6/KP6 (top-right), D/3/KP3 (bot-right)
+	for kp: int in [KEY_A, KEY_1, KEY_KP_1]:
+		we.handle_input_event(func_make_key(kp, true)); we.handle_input_event(func_make_key(kp, false))
+		if not _check(we._wolf_side == 0 and we._wolf_tier == 1, "WolfEggs left-bottom key failed: %d" % kp): return
+		we.handle_input_event(func_make_key(KEY_Q, true)); we.handle_input_event(func_make_key(KEY_Q, false))
+	for kp: int in [KEY_D, KEY_3, KEY_KP_3]:
+		we.handle_input_event(func_make_key(kp, true)); we.handle_input_event(func_make_key(kp, false))
+		if not _check(we._wolf_side == 1 and we._wolf_tier == 1, "WolfEggs right-bottom key failed: %d" % kp): return
+		we.handle_input_event(func_make_key(KEY_Q, true)); we.handle_input_event(func_make_key(KEY_Q, false))
+	for kp: int in [KEY_E, KEY_6, KEY_KP_6]:
+		we.handle_input_event(func_make_key(kp, true)); we.handle_input_event(func_make_key(kp, false))
+		if not _check(we._wolf_side == 1 and we._wolf_tier == 0, "WolfEggs right-top key failed: %d" % kp): return
+		we.handle_input_event(func_make_key(KEY_Q, true)); we.handle_input_event(func_make_key(KEY_Q, false))
+	for kp: int in [KEY_Q, KEY_4, KEY_KP_4]:
+		we.handle_input_event(func_make_key(KEY_D, true)); we.handle_input_event(func_make_key(KEY_D, false))
+		we.handle_input_event(func_make_key(kp, true)); we.handle_input_event(func_make_key(kp, false))
+		if not _check(we._wolf_side == 0 and we._wolf_tier == 0, "WolfEggs left-top key failed: %d" % kp): return
+	var we_hint := str(we.get_controls_hint())
+	if not _check(we_hint.contains("Q/4") and we_hint.contains("A/1") and we_hint.contains("E/6") and we_hint.contains("D/3"), "WolfEggs UI hint must show Q/4, A/1, E/6, D/3 controls: " + we_hint): return
 	we.reset_game()
 	if not _check(we._next_chute >= 0 and we._next_chute < 4, "WolfEggs must preview next upcoming egg chute on start"): return
 	we._eggs.clear()
 	we._eggs_spawned = 1
 	we._spawn_t = 99.0
-	we._eggs.append({"chute": 2, "step": 0, "timer": 0.0, "vis_step": -0.28, "rot": 0.0, "vis_rot": 0.0}) # Right-Top shelf
-	for _ws0 in range(19): # 0.95s -> still at step 0, smoothed roll to step 0
+	we._eggs.append({"chute": 2, "elapsed": 0.0, "step": 0, "timer": 0.0, "vis_step": 0.0, "rot": 0.0, "vis_rot": 0.0}) # Right-Top shelf
+	for _wm_half in range(10): # 0.50s -> MUST already roll continuously without waiting 1s pause!
 		we.step_game(0.05)
-	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0 and absf(float(we._eggs[0]["vis_step"])) < 0.05, "WolfEggs step 1 must happen at 1.0s on L1"): return
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0 and float(we._eggs[0]["vis_step"]) > 0.45 and absf(float(we._eggs[0]["vis_rot"])) > 0.5, "WolfEggs egg must roll continuously without pausing during first second"): return
+	for _ws0 in range(9): # 0.95s -> still before 1.0s step 1 boundary
+		we.step_game(0.05)
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0, "WolfEggs step 1 must happen at 1.0s on L1"): return
 	we.step_game(0.05)
-	we.step_game(0.05) # 1.05s -> step 1, rolling toward 1
-	var roll_mid: float = float(we._eggs[0]["vis_step"])
-	var rot_mid: float = float(we._eggs[0]["vis_rot"])
-	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 1 and roll_mid > 0.0 and absf(rot_mid) > 0.0, "WolfEggs egg did not roll smoothly toward step 1 after 1.0s"): return
+	we.step_game(0.05) # 1.05s -> step 1
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 1 and float(we._eggs[0]["vis_step"]) > 1.0, "WolfEggs egg did not advance smoothly past step 1 after 1.0s"): return
 	for _ws2 in range(20): # +1.0s -> 2.05s -> step 2
 		we.step_game(0.05)
 	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 2, "WolfEggs egg did not reach step 2 after 2.0s"): return
-	we.handle_input_event(func_make_key(KEY_RIGHT, true))
-	we.handle_input_event(func_make_key(KEY_RIGHT, false))
-	for _ws3 in range(20): # +1.0s -> 3.05s -> step 3 -> caught & launched into basket flight!
+	we.handle_input_event(func_make_key(KEY_E, true))
+	we.handle_input_event(func_make_key(KEY_E, false))
+	for _ws3 in range(20): # +1.0s -> 3.05s -> finishes 3.0s shelf roll & caught into basket!
 		we.step_game(0.05)
-	if not _check(we._eggs.is_empty() and we._eggs_caught == 1 and we._lives == 3 and we.score > 0 and we._caught_fly.size() == 1, "WolfEggs 3rd shelf step at 3.0s failed to catch matching basket & animate flight"): return
+	if not _check(we._eggs.is_empty() and we._eggs_caught == 1 and we._lives == 3 and we.score > 0 and we._caught_fly.size() == 1, "WolfEggs 3.0s shelf roll failed to catch matching basket & animate flight"): return
 	for _cf_w in range(6):
 		we.step_game(0.05)
 	if not _check(we._caught_fly.is_empty(), "WolfEggs caught basket flight animation failed to finish cleanly"): return
+	# Verify Level 2 (+10% speed -> 3.0/1.1 = 2.727s full shelf traverse) completes under 2.80s
+	we._start_level(2)
+	we._eggs.clear(); we._eggs_spawned = 1; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0
+	we._eggs.append({"chute": 0, "elapsed": 0.0, "step": 0, "timer": 0.0, "vis_step": 0.0, "rot": 0.0, "vis_rot": 0.0})
+	for _l2s in range(56): # 2.80s > 2.727s
+		we.step_game(0.05)
+	if not _check(we._eggs.is_empty() and we._eggs_caught == 1, "WolfEggs Level 2 (+10%% L1 speed) shelf traversal timing mismatch"): return
 	# Verify 3 misses trigger game over + falling flight
+	we.reset_game()
+	we._spawn_t = 99.0
 	for _wm in range(3):
 		we._wolf_side = 0; we._wolf_tier = 0
-		we._eggs.append({"chute": 3, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 4.8, "vis_rot": 4.8})
+		we._eggs.append({"chute": 3, "elapsed": 2.98, "step": 2, "timer": 0.98, "vis_step": 2.98, "rot": 4.8, "vis_rot": 4.8})
 		we.step_game(0.05)
 	if not _check(we._lives == 0 and we.game_over and not we._won_all and we._falling.size() == 3, "WolfEggs 3 missed eggs must spawn falling eggs and end the level"): return
 	# Verify 50th egg clears L1 -> L2 with 3 lives, and 50th egg on L20 wins match
 	we.reset_game()
 	we._eggs_spawned = 50; we._eggs_resolved = 49; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0; we._lives = 1
-	we._eggs.append({"chute": 0, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+	we._eggs.append({"chute": 0, "elapsed": 2.98, "step": 2, "timer": 0.98, "vis_step": 2.98, "rot": 0.0, "vis_rot": 0.0})
 	we.step_game(0.05)
 	if not _check(we._level_clear_t > 0.0, "WolfEggs 50th resolved egg must trigger L1 clear"): return
 	for _cl_step in range(34):
@@ -2497,7 +2578,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(we._level == 2 and we._lives == 3 and we._eggs_resolved == 0 and not we.game_over, "WolfEggs must advance L1->L2 with 3 lives reset"): return
 	we._start_level(20)
 	we._eggs_spawned = 50; we._eggs_resolved = 49; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0
-	we._eggs.append({"chute": 0, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+	we._eggs.append({"chute": 0, "elapsed": 1.03, "step": 2, "timer": 0.34, "vis_step": 2.98, "rot": 0.0, "vis_rot": 0.0})
 	we.step_game(0.05)
 	if not _check(we.game_over and we._won_all and we.score >= 500, "WolfEggs completing L20 50th egg must win the game"): return
 	host.close_game()

@@ -37,10 +37,14 @@ var _portal_lights: Array[Dictionary] = []
 var _exit_spinners: Array[Node3D] = []
 var _protected_spans: Array[Dictionary] = [] # {"a": Vector3, "b": Vector3, "r": float}
 
+const AltarBuilder = preload("res://scripts/world/minigame_altar_builder.gd")
+
 var _anim_t: float = 0.0
 var _hit_cooldown: float = 0.0
 var _exit_cooldown: float = 0.0
 var _built: bool = false
+var _frozen: bool = false
+var _game_altars: Dictionary = {}
 
 
 func is_built() -> bool:
@@ -112,6 +116,35 @@ func get_bubbles_count() -> int:
 func get_elevation_bounds() -> Vector2:
 	ensure_built()
 	return _elev_bounds
+
+
+func set_frozen(frozen: bool) -> void:
+	_frozen = frozen
+
+
+func get_game_altars_count() -> int:
+	ensure_built()
+	return _game_altars.size()
+
+
+func activate_game_altar(aid: String, _p_player: Node3D = null) -> Dictionary:
+	if not _game_altars.has(aid):
+		return {}
+	var info: Dictionary = _game_altars[aid]
+	var first_time := not bool(info["used"])
+	if first_time:
+		AltarBuilder.set_altar_used(info, true)
+	return {
+		"ok": true,
+		"id": aid,
+		"bonus": 75 if first_time else 0,
+		"first_time": first_time,
+	}
+
+
+func reset_state() -> void:
+	for info: Dictionary in _game_altars.values():
+		AltarBuilder.set_altar_used(info, false)
 
 
 func set_zone_active(active: bool) -> void:
@@ -475,6 +508,7 @@ func _build_dungeon_fortress_and_portals() -> void:
 	var brazier_spots: Array[Vector3] = []
 	var wall_torches: Array[Vector3] = []
 	var chambers: Array[Dictionary] = []
+	var chamber_dirs: Array[Array] = []
 	var edge_hazards_meta: Array[Dictionary] = []
 
 	_elev_bounds = Vector2(START_Y, START_Y)
@@ -556,7 +590,12 @@ func _build_dungeon_fortress_and_portals() -> void:
 		if span_len < 1.2:
 			return
 
-		var width := 3.4 if mode == "corridor" else (2.9 if mode == "gallery" else 2.25)
+		while chamber_dirs.size() < chambers.size():
+			chamber_dirs.append([])
+		chamber_dirs[i0].append(fwd_flat)
+		chamber_dirs[i1].append(-fwd_flat)
+
+		var width := 3.0 if mode == "corridor" else (2.45 if mode == "gallery" else 1.75)
 		_protected_spans.append({"a": p0, "b": p1, "r": width + 3.2})
 
 		var fwd := dv / span_len
@@ -565,9 +604,32 @@ func _build_dungeon_fortress_and_portals() -> void:
 		var basis_r := Basis(right, up, -fwd)
 		var mid := (p0 + p1) * 0.5
 
-		# Solid walkable dungeon deck + underside masonry arch keel
-		_emit_box(st_stone, body, mid - up * 0.28, Vector3(width, 0.56, span_len + 0.6), basis_r, true, 0.68, true, 0.24)
-		_emit_box(st_stone, null, mid - up * 0.78, Vector3(width * 0.72, 0.52, span_len * 0.96), basis_r, false, 0.20, true, 0.20)
+		# Carve jumpable molten chasms into longer open viaduct spans (gap 2.65-2.75m < 5m jump reach)
+		var gap_u: Array[float] = []
+		var gap_half_u := 0.0
+		if mode == "viaduct" and span_len >= 22.0 and absf(p1.y - p0.y) <= 4.5:
+			if span_len >= 34.0:
+				gap_u = [0.36, 0.66]
+				gap_half_u = (2.65 * 0.5) / span_len
+			else:
+				gap_u = [0.50]
+				gap_half_u = (2.75 * 0.5) / span_len
+
+		var deck_segs: Array[Vector2] = []
+		var seg_a := -0.3 / span_len
+		var seg_end := 1.0 + 0.3 / span_len
+		for gu: float in gap_u:
+			deck_segs.append(Vector2(seg_a, gu - gap_half_u))
+			seg_a = gu + gap_half_u
+		deck_segs.append(Vector2(seg_a, seg_end))
+
+		for sg: Vector2 in deck_segs:
+			var s_len := (sg.y - sg.x) * span_len
+			if s_len <= 0.4:
+				continue
+			var s_mid := p0.lerp(p1, (sg.x + sg.y) * 0.5)
+			_emit_box(st_stone, body, s_mid - up * 0.28, Vector3(width, 0.56, s_len), basis_r, true, 0.68, true, 0.24)
+			_emit_box(st_stone, null, s_mid - up * 0.78, Vector3(width * 0.72, 0.52, maxf(s_len - 0.3, 0.4)), basis_r, false, 0.20, true, 0.20)
 
 		# Carved stone stairs whenever height changes cleanly (> 0.6m vertical change)
 		var dy_abs := absf(p1.y - p0.y)
@@ -577,8 +639,20 @@ func _build_dungeon_fortress_and_portals() -> void:
 			var step_d := (span_len / float(n_steps)) * 1.15
 			for si: int in range(n_steps):
 				var u := (float(si) + 0.5) / float(n_steps)
+				var in_gap := false
+				for gu: float in gap_u:
+					if absf(u - gu) < gap_half_u * 1.15:
+						in_gap = true
+						break
+				if in_gap:
+					continue
 				var sp := p0.lerp(p1, u)
 				_emit_box(st_stone, null, sp - Vector3(0.0, 0.04, 0.0), Vector3(width * 0.92, 0.20, step_d), step_b, false, 0.72, true, 0.26)
+
+		# Ruined jump hurdles across enclosed corridors & galleries
+		if (mode == "corridor" or mode == "gallery") and span_len >= 18.0:
+			var h_pos := p0.lerp(p1, 0.45) + up * 0.36
+			_emit_box(st_stone, body, h_pos, Vector3(width - 0.55, 0.72, 0.78), basis_r, true, 0.56, true, 0.26)
 
 		var bay_len := 5.2
 		var n_bays := maxi(1, int(floor(span_len / bay_len)))
@@ -618,26 +692,41 @@ func _build_dungeon_fortress_and_portals() -> void:
 			# Dramatic Chasm Viaduct: weathered stone battlement teeth + underside stone support piers
 			for bi: int in range(n_bays):
 				var cu := (float(bi) + 0.5) / float(n_bays)
+				var in_gap := false
+				for gu: float in gap_u:
+					if absf(cu - gu) < gap_half_u * 1.2:
+						in_gap = true
+						break
 				var bp := p0.lerp(p1, cu)
-				if bi % 2 == 0:
+				if not in_gap and bi % 3 == 0:
 					for sgn: float in [-1.0, 1.0]:
-						_emit_box(st_stone, null, bp + right * (sgn * (width * 0.5 - 0.10)) + up * 0.28, Vector3(0.24, 0.56, 1.15), basis_r, false, 0.52, true, 0.26)
-				if bi == n_bays / 2 and span_len >= 16.0:
+						_emit_box(st_stone, null, bp + right * (sgn * (width * 0.5 - 0.10)) + up * 0.26, Vector3(0.20, 0.50, 0.95), basis_r, false, 0.52, true, 0.26)
+				if not in_gap and bi == n_bays / 2 and span_len >= 16.0:
 					add_foundation_pillar.call(bp - up * 0.5, 1.15, 2.35, 5100 + i0 * 31 + i1)
 
-		if has_hazard and span_len >= 14.0:
-			var n_haz := 2 if span_len >= 28.0 else 1
+		if has_hazard and span_len >= 12.0:
+			var n_haz := 3 if span_len >= 34.0 else (2 if span_len >= 18.0 else 1)
 			for hi: int in range(n_haz):
-				var hu := 0.34 + float(hi) * 0.32 if n_haz == 2 else 0.5
-				var hp := p0.lerp(p1, hu) + up * 1.25
+				var hu := (0.24 + float(hi) * 0.26) if n_haz == 3 else (0.34 + float(hi) * 0.32 if n_haz == 2 else 0.5)
+				var hp := p0.lerp(p1, hu) + up * 1.22
 				edge_hazards_meta.append({
 					"anchor": hp,
-					"axis": right if ((i0 + i1 + hi) % 2 == 0) else (right * 0.8 + fwd * 0.6).normalized(),
+					"axis": right if ((i0 + i1 + hi) % 2 == 0) else (right * 0.78 + fwd * 0.62).normalized(),
 					"kind": "pendulum" if ((i0 + hi) % 2 == 0) else "drifter",
 					"amp": rng.randf_range(3.2, 4.6),
-					"spd": rng.randf_range(1.9, 2.55),
-					"rad": rng.randf_range(0.76, 0.92),
+					"spd": rng.randf_range(2.35, 3.30),
+					"rad": rng.randf_range(0.82, 1.02),
 				})
+		for gu: float in gap_u:
+			var gp := p0.lerp(p1, gu)
+			edge_hazards_meta.append({
+				"anchor": gp + Vector3(0.0, -3.2, 0.0),
+				"axis": Vector3.UP,
+				"kind": "geyser",
+				"amp": 5.3,
+				"spd": rng.randf_range(1.65, 2.25),
+				"rad": 0.74,
+			})
 
 	# === LAYOUT THE 30-CHAMBER SUBTERRANEAN FORTRESS GRAPH (Diameter ~300m, Y = -58.2m .. -41.0m) ===
 	# Ring 0 (indices 0..7): Inner Citadel Octagon (r = 25m, Y alternating -55.0 & -49.2)
@@ -677,18 +766,18 @@ func _build_dungeon_fortress_and_portals() -> void:
 	# Connect Inner Citadel Ring around the glowing Central Caldera
 	for k: int in range(INNER_N):
 		var k_next := (k + 1) % INNER_N
-		connect_chambers.call(k, k_next, "corridor", false)
+		connect_chambers.call(k, k_next, "corridor", k % 2 == 1)
 
 	# Connect Inner Citadel -> Mid Dungeon Wings (enclosed vaulted corridors + galleries)
 	for m: int in range(MID_N):
 		var mid_idx := INNER_N + m
 		var inner_idx := int(round(float(m) * float(INNER_N) / float(MID_N))) % INNER_N
 		var passage_mode := "corridor" if (m % 2 == 0) else "gallery"
-		connect_chambers.call(inner_idx, mid_idx, passage_mode, m % 3 == 1)
+		connect_chambers.call(inner_idx, mid_idx, passage_mode, m % 2 == 1)
 		# Mid-ring lateral dungeon passages linking neighboring crypts/halls into true maze loops
 		var m_next := INNER_N + ((m + 1) % MID_N)
 		var loop_mode := "corridor" if (m % 3 != 2) else "viaduct"
-		connect_chambers.call(mid_idx, m_next, loop_mode, loop_mode == "viaduct")
+		connect_chambers.call(mid_idx, m_next, loop_mode, true)
 
 	# Connect Mid Dungeon -> 10 Outer Fortress Bastion Exit Sanctuaries (+ outer ring bridges)
 	for o: int in range(OUTER_N):
@@ -701,8 +790,8 @@ func _build_dungeon_fortress_and_portals() -> void:
 			var o_next := INNER_N + MID_N + ((o + 1) % OUTER_N)
 			connect_chambers.call(out_idx, o_next, "viaduct", true)
 
-	# Populate 10 diverse Spawn Entry Alcoves across Inner Citadel & Mid Sunken Crypts (all Y < -45.0)
-	var entry_indices: Array[int] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]
+	# Populate 10 diverse Spawn Entry Alcoves deep in Inner Citadel & deepest Sunken Crypts (all Y < -45.0)
+	var entry_indices: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7, 11, 15]
 	for ei: int in range(entry_indices.size()):
 		var ch_i: int = entry_indices[ei]
 		var ep: Vector3 = chambers[ch_i]["pos"]
@@ -710,6 +799,37 @@ func _build_dungeon_fortress_and_portals() -> void:
 		# Face outward toward the mid/outer dungeon wings so the player immediately sees the grand halls!
 		var look_out := atan2(-ep.x, -ep.z)
 		_entry_yaws.append(look_out)
+
+	# Place 12 volcanic Minigame Altars in clear side nooks across all Mid Ring crypts (indices 8..19)
+	_game_altars.clear()
+	var altar_corners: Array[Vector3] = [
+		Vector3(2.9, 0.0, 2.9),
+		Vector3(-2.9, 0.0, 2.9),
+		Vector3(2.9, 0.0, -2.9),
+		Vector3(-2.9, 0.0, -2.9),
+	]
+	for mi: int in range(MID_N):
+		var ch_idx := INNER_N + mi
+		var ch_pos: Vector3 = chambers[ch_idx]["pos"]
+		var dirs: Array = chamber_dirs[ch_idx] if ch_idx < chamber_dirs.size() else []
+		var best_off := altar_corners[mi % 4]
+		var best_score := -1.0
+		for cand: Vector3 in altar_corners:
+			var cn := Vector2(cand.x, cand.z).normalized()
+			var min_align := 2.0
+			for dv_v in dirs:
+				var d2 := dv_v as Vector3
+				min_align = minf(min_align, 1.0 - maxf(0.0, cn.dot(Vector2(d2.x, d2.z).normalized())))
+			if min_align > best_score:
+				best_score = min_align
+				best_off = cand
+		var aid := "lava_game_altar_%d" % mi
+		var a_info := AltarBuilder.create_altar(
+			self, ch_pos + best_off, aid, ConfigManager.t("prop_lava_game_altar"),
+			Color(1.0, 0.38, 0.14), Color(0.96, 0.78, 0.28), Color(0.14, 0.08, 0.08)
+		)
+		a_info["phase"] = float(mi) * 0.78
+		_game_altars[aid] = a_info
 
 	# Populate 10 Ornate Ancient Stone Sanctuary Exit Portals on Outer Fortress Bastions (r = 126..146m)
 	var exit_arch_mat := StandardMaterial3D.new()
@@ -1175,7 +1295,7 @@ func _build_light_pool() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not visible:
+	if not visible or _frozen:
 		return
 	_anim_t += delta
 	_hit_cooldown = maxf(0.0, _hit_cooldown - delta)
@@ -1202,7 +1322,11 @@ func _physics_process(delta: float) -> void:
 		var ph := _anim_t * float(h["spd"]) + float(h["phase"])
 		var anc: Vector3 = h["anchor"]
 		var ax: Vector3 = h["axis"]
-		var new_p := anc + ax * (sin(ph) * float(h["amp"])) + Vector3(0.0, absf(cos(ph)) * (-0.85 if h["kind"] == "pendulum" else 0.55), 0.0)
+		var new_p: Vector3
+		if str(h["kind"]) == "geyser":
+			new_p = anc + Vector3(0.0, maxf(0.0, sin(ph)) * float(h["amp"]), 0.0)
+		else:
+			new_p = anc + ax * (sin(ph) * float(h["amp"])) + Vector3(0.0, absf(cos(ph)) * (-0.85 if h["kind"] == "pendulum" else 0.55), 0.0)
 		h["pos"] = new_p
 		if _hazard_mm and _hazard_mm.multimesh:
 			var hr := float(h["rad"])
@@ -1219,6 +1343,12 @@ func _physics_process(delta: float) -> void:
 	for sp: Node3D in _exit_spinners:
 		if is_instance_valid(sp):
 			sp.rotate_object_local(Vector3.FORWARD, delta * 2.2)
+
+	for ga: Dictionary in _game_altars.values():
+		var cr: Node3D = ga.get("crystal")
+		if is_instance_valid(cr):
+			cr.rotate_y(delta * 1.75)
+			cr.position.y = float(ga["base_y"]) + sin(_anim_t * 2.8 + float(ga["phase"])) * 0.11
 
 	if _exit_cooldown <= 0.0 and is_instance_valid(_player):
 		for ep: Dictionary in _exit_portals:

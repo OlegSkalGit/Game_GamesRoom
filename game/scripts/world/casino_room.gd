@@ -38,7 +38,7 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "volleyball", "title": "Волейбол", "pos": Vector3(15.8, 2.75, -8.68), "yaw": 0.0},
 	{"id": "billiards", "title": "Більярд 8-Ball", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
 	{"id": "airhockey", "title": "Аерохокей", "pos": Vector3(9.32, 2.75, 5.4), "yaw": PI * 0.5},
-	{"id": "wolfeggs", "title": "Вовк ловить яйця", "pos": Vector3(11.9, 2.75, 8.68), "yaw": PI},
+	{"id": "wolfeggs", "title": "Вовк та яйця", "pos": Vector3(11.9, 2.75, 8.68), "yaw": PI},
 	{"id": "asteroids", "title": "Астероїди", "pos": Vector3(15.8, 2.75, 8.68), "yaw": PI},
 
 	# Basement Room 1: Card Club — all 4 Card Games (Y = -4.0, X: +5.2 .. +19.0)

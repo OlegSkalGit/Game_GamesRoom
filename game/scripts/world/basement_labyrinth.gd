@@ -37,9 +37,13 @@ var _lava_portals: Array[Dictionary] = [] # {"pos":Vector3, "tile":Vector2i, "ri
 var _vortex_rings: Array[Node3D] = []
 var _clues: Array[Dictionary] = []
 var _clues_found: int = 0
+const AltarBuilder = preload("res://scripts/world/minigame_altar_builder.gd")
+
 var _curios: Dictionary = {}
 var _fun_props: Dictionary = {}
 var _fun_spin_nodes: Array[Node3D] = []
+var _game_altars: Dictionary = {}
+var _frozen: bool = false
 var _maze_body: StaticBody3D
 var _wall_mark_nodes: Array[MeshInstance3D] = []
 var _wall_mark_tfs: Array[Transform3D] = []
@@ -112,6 +116,7 @@ func build_labyrinth(p_player: Node3D) -> void:
 	_build_exit_sanctuary()
 	_build_curios()
 	_build_fun_attractions()
+	_build_minigame_altars()
 	_precompute_lamp_guidance()
 	_spawn_monsters()
 	if not ConfigManager.graphics_changed.is_connected(_sync_chunk_shadows):
@@ -1310,6 +1315,90 @@ func _build_exit_sanctuary() -> void:
 	add_child(_beacon_pillar)
 
 
+func _build_minigame_altars() -> void:
+	_game_altars.clear()
+	var occ_tiles: Dictionary = {ENTRANCE_TILE: true, TUNNEL_LINK_TILE: true, _exit_tile: true}
+	for cid in _curios.keys():
+		occ_tiles[_curios[cid]["tile"]] = true
+	for fid in _fun_props.keys():
+		occ_tiles[world_to_tile(_fun_props[fid]["pos"] as Vector3)] = true
+	for lp: Dictionary in _lava_portals:
+		if lp.has("tile"):
+			occ_tiles[lp["tile"]] = true
+
+	var candidates: Array[Vector2i] = []
+	for tz: int in range(3, GRID_N - 3):
+		for tx: int in range(3, GRID_N - 3):
+			var t := Vector2i(tx, tz)
+			if not is_tile_open(tx, tz) or occ_tiles.has(t):
+				continue
+			if int(_get_stair_endpoints(tx, tz)[0]) != 0:
+				continue
+			if (t - ENTRANCE_TILE).length() < 4.5 or (t - _exit_tile).length() < 4.0:
+				continue
+			candidates.append(t)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42911
+	for i: int in range(candidates.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = tmp
+
+	var placed: Array[Vector2i] = []
+	for min_sep: float in [6.0, 3.0]:
+		for t: Vector2i in candidates:
+			if placed.size() >= 12:
+				break
+			if t in placed:
+				continue
+			var wp := tile_to_world(t.x, t.y)
+			var near_tp := false
+			for tp: Dictionary in _teleports:
+				if (tp["pos"] as Vector3).distance_to(wp) < 3.6:
+					near_tp = true
+					break
+			if near_tp:
+				continue
+			var far_ok := true
+			for pt: Vector2i in placed:
+				if (pt - t).length() < min_sep:
+					far_ok = false
+					break
+			if not far_ok:
+				continue
+			var idx := placed.size()
+			var aid := "lab_game_altar_%d" % idx
+			var pos := Vector3(wp.x, get_floor_y_at(wp.x, wp.z), wp.z)
+			var info := AltarBuilder.create_altar(
+				self, pos, aid, ConfigManager.t("prop_lab_game_altar"),
+				Color(0.20, 0.94, 0.88), Color(0.95, 0.78, 0.28), Color(0.11, 0.11, 0.15)
+			)
+			info["tile"] = t
+			info["phase"] = float(idx) * 0.85
+			_game_altars[aid] = info
+			placed.append(t)
+		if placed.size() >= 12:
+			break
+
+
+func activate_game_altar(aid: String, _p_player: Node3D = null) -> Dictionary:
+	if not _game_altars.has(aid):
+		return {}
+	var info: Dictionary = _game_altars[aid]
+	var first_time := not bool(info["used"])
+	if first_time:
+		AltarBuilder.set_altar_used(info, true)
+	AudioSfx.play_horror_clue()
+	return {
+		"ok": true,
+		"id": aid,
+		"bonus": 50 if first_time else 0,
+		"first_time": first_time,
+	}
+
+
 func _build_curios() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 80808
@@ -2208,6 +2297,10 @@ func get_save_state() -> Dictionary:
 	for fid in _fun_props.keys():
 		if bool(_fun_props[fid]["used"]):
 			fun_used.append(str(fid))
+	var altars_used: Array = []
+	for aid in _game_altars.keys():
+		if bool(_game_altars[aid]["used"]):
+			altars_used.append(str(aid))
 	var mon_st: Array = []
 	for m: Dictionary in _monsters:
 		var nd: Node3D = m["node"]
@@ -2226,6 +2319,7 @@ func get_save_state() -> Dictionary:
 		"clues_found_idxs": clues_found_idxs,
 		"curios_used": curios_used,
 		"fun_used": fun_used,
+		"game_altars_used": altars_used,
 		"sanctuary_claimed": _sanctuary_claimed,
 		"beacon_t": _beacon_t,
 		"blackout_t": _blackout_t,
@@ -2242,6 +2336,7 @@ func apply_save_state(st: Dictionary) -> void:
 			or not (st.get("clues_found_idxs", []) as Array).is_empty()
 			or not (st.get("curios_used", []) as Array).is_empty()
 			or not (st.get("fun_used", []) as Array).is_empty()
+			or not (st.get("game_altars_used", []) as Array).is_empty()
 			or bool(st.get("sanctuary_claimed", false))
 			or float(st.get("beacon_t", 0.0)) > 0.0
 			or not (st.get("monsters", []) as Array).is_empty()
@@ -2282,6 +2377,12 @@ func apply_save_state(st: Dictionary) -> void:
 		fun_set[str(fid_v)] = true
 	for fid in _fun_props.keys():
 		_set_fun_visual(_fun_props[fid], fun_set.has(str(fid)))
+
+	var altar_set: Dictionary = {}
+	for aid_v in (st.get("game_altars_used", []) as Array):
+		altar_set[str(aid_v)] = true
+	for aid in _game_altars.keys():
+		AltarBuilder.set_altar_used(_game_altars[aid], altar_set.has(str(aid)))
 
 	_sanctuary_claimed = bool(st.get("sanctuary_claimed", false))
 	if _altar_crystal:
@@ -2326,6 +2427,14 @@ func reset_state() -> void:
 	apply_save_state({})
 
 
+func set_frozen(frozen: bool) -> void:
+	_frozen = frozen
+
+
+func get_game_altars_count() -> int:
+	return _game_altars.size()
+
+
 func _pick_next_patrol_target(cur_tile: Vector2i, prev_dir: Vector2i = Vector2i.ZERO) -> Vector2i:
 	var opts: Array[Vector2i] = []
 	for d: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
@@ -2344,6 +2453,8 @@ func _pick_next_patrol_target(cur_tile: Vector2i, prev_dir: Vector2i = Vector2i.
 
 
 func _process(delta: float) -> void:
+	if _frozen:
+		return
 	var t_now := Time.get_ticks_msec() * 0.001
 	_tp_cooldown = maxf(0.0, _tp_cooldown - delta)
 	_caught_cooldown = maxf(0.0, _caught_cooldown - delta)
@@ -2397,6 +2508,11 @@ func _process(delta: float) -> void:
 	for fd: Node3D in _fun_spin_nodes:
 		if is_instance_valid(fd):
 			fd.rotate_y(delta * 1.45)
+	for ga: Dictionary in _game_altars.values():
+		var cr: Node3D = ga.get("crystal")
+		if is_instance_valid(cr):
+			cr.rotate_y(delta * 1.65)
+			cr.position.y = float(ga["base_y"]) + sin(t_now * 2.7 + float(ga["phase"])) * 0.10
 
 	# Collect active monster positions once so lamps shift red near monsters and green near exit/clues!
 	var mon_positions: Array[Vector3] = []
