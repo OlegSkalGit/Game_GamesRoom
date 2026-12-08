@@ -28,11 +28,14 @@ var _wolf_tier: int = 0 # 0 = Top shelf, 1 = Bottom shelf
 var _vis_side: float = 0.0
 var _vis_tier: float = 0.0
 
-var _eggs: Array = [] # [{chute, step, timer, vis_step, rot}]
-var _falling: Array = [] # [{pos, vel, rot, life, max_life, splat, chick_dir}]
+var _eggs: Array = [] # [{chute, step, timer, vis_step, rot, vis_rot}]
+var _falling: Array = [] # [{pos, vel, rot, life, max_life, splat, chick_dir, trail}]
+var _caught_fly: Array = [] # [{from, side, tier, t, dur, rot}]
 var _hen_pops: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
 var _spawn_t: float = 0.35
+var _spawn_dur: float = 0.35
+var _next_chute: int = -1
 var _last_chute: int = -1
 var _anim_t: float = 0.0
 var _catch_flash: float = 0.0
@@ -95,9 +98,12 @@ func _start_level(lvl: int) -> void:
 	_eggs_resolved = 0
 	_eggs.clear()
 	_falling.clear()
+	_caught_fly.clear()
 	_hen_pops = [0.0, 0.0, 0.0, 0.0]
 	_spawn_t = 0.35
+	_spawn_dur = 0.35
 	_last_chute = -1
+	_next_chute = _pick_next_chute(_spawn_t)
 	_catch_flash = 0.0
 	_miss_flinch = 0.0
 	_level_clear_t = 0.0
@@ -119,6 +125,9 @@ func _on_state_restored() -> void:
 	_vis_tier = float(_wolf_tier)
 	if _hen_pops.size() != 4:
 		_hen_pops = [0.0, 0.0, 0.0, 0.0]
+	_caught_fly.clear()
+	if _eggs_spawned < EGGS_PER_LEVEL and (_next_chute < 0 or _next_chute > 3):
+		_next_chute = _pick_next_chute(_spawn_t)
 	_keys_held.clear()
 	_emit_status()
 
@@ -174,9 +183,9 @@ func on_mouse_click(pos: Vector2) -> void:
 	queue_redraw()
 
 
-func _spawn_next_egg() -> void:
+func _pick_next_chute(delay_s: float = 0.0) -> int:
 	var step_t := get_step_time(_level)
-	var arrive_t := float(STEPS_BEFORE_FALL) * step_t
+	var arrive_t := delay_s + float(STEPS_BEFORE_FALL) * step_t
 	var safe_chutes: Array[int] = []
 	var fallback_chutes: Array[int] = []
 	for c in range(4):
@@ -186,7 +195,7 @@ func _spawn_next_egg() -> void:
 			var eg: Dictionary = eg_v
 			var rem: float = (float(STEPS_BEFORE_FALL - int(eg["step"])) * step_t) - float(eg["timer"])
 			if int(eg["chute"]) == c:
-				if int(eg["step"]) == 0 and float(eg["timer"]) < step_t * 0.85:
+				if (float(int(eg["step"])) * step_t + float(eg["timer"])) < step_t * 0.85 and delay_s < step_t * 0.65:
 					same_busy = true
 			elif absf(rem - arrive_t) < step_t * 0.72:
 				conflict = true
@@ -197,17 +206,25 @@ func _spawn_next_egg() -> void:
 
 	var pool := safe_chutes if not safe_chutes.is_empty() else fallback_chutes
 	if pool.is_empty():
-		_spawn_t = step_t * 0.45
-		return
+		return -1
 
-	# Bias slightly away from exact repeat when multiple safe options exist
 	var choices := pool
 	if pool.size() > 1 and pool.has(_last_chute):
 		choices = []
 		for ch in pool:
 			if ch != _last_chute:
 				choices.append(ch)
-	var chosen: int = choices[randi() % choices.size()]
+	return int(choices[randi() % choices.size()])
+
+
+func _spawn_next_egg() -> void:
+	var step_t := get_step_time(_level)
+	var chosen := _next_chute if (_next_chute >= 0 and _next_chute < 4) else _pick_next_chute(0.0)
+	if chosen < 0:
+		_spawn_t = step_t * 0.45
+		_spawn_dur = _spawn_t
+		return
+
 	_last_chute = chosen
 	_eggs_spawned += 1
 	_hen_pops[chosen] = 1.0
@@ -215,14 +232,24 @@ func _spawn_next_egg() -> void:
 		"chute": chosen,
 		"step": 0,
 		"timer": 0.0,
-		"vis_step": 0.0,
+		"vis_step": -0.28,
 		"rot": 0.0,
+		"vis_rot": 0.0,
 	})
 	AudioSfx.play_tone(780.0, 0.032, "triangle", -1.0, 0.14, -0.55 if (chosen / 2) == 0 else 0.55)
 
-	var frac := float(_eggs_spawned) / float(EGGS_PER_LEVEL)
-	var mult_gap := lerpf(1.38, 0.96, clampf(frac, 0.0, 1.0))
-	_spawn_t = step_t * mult_gap
+	if _eggs_spawned < EGGS_PER_LEVEL:
+		var frac := float(_eggs_spawned) / float(EGGS_PER_LEVEL)
+		var mult_gap := lerpf(1.38, 0.96, clampf(frac, 0.0, 1.0))
+		_spawn_t = step_t * mult_gap
+		_spawn_dur = _spawn_t
+		_next_chute = _pick_next_chute(_spawn_t)
+		if _next_chute < 0:
+			_next_chute = randi() % 4
+	else:
+		_next_chute = -1
+		_spawn_t = 0.0
+		_spawn_dur = 1.0
 
 
 func step_game(delta: float) -> void:
@@ -237,23 +264,38 @@ func step_game(delta: float) -> void:
 	_vis_side = lerpf(_vis_side, float(_wolf_side), minf(1.0, dt * 22.0))
 	_vis_tier = lerpf(_vis_tier, float(_wolf_tier), minf(1.0, dt * 22.0))
 
-	# Update falling/cracked eggs even briefly after level end or game over
+	# Update caught-egg flights into basket & falling/cracked eggs
+	for ci in range(_caught_fly.size() - 1, -1, -1):
+		var cf: Dictionary = _caught_fly[ci]
+		cf["t"] = float(cf["t"]) + dt
+		cf["rot"] = float(cf["rot"]) + 8.5 * dt
+		if float(cf["t"]) >= float(cf["dur"]):
+			_caught_fly.remove_at(ci)
+
 	for fi in range(_falling.size() - 1, -1, -1):
 		var fe: Dictionary = _falling[fi]
 		fe["life"] = float(fe["life"]) - dt
 		if not bool(fe["splat"]):
 			var p: Vector2 = fe["pos"]
 			var v: Vector2 = fe["vel"]
+			var tr: Array = fe.get("trail", [])
+			tr.append(p)
+			if tr.size() > 5:
+				tr.remove_at(0)
+			fe["trail"] = tr
 			v.y += 880.0 * dt
 			p += v * dt
-			fe["rot"] = float(fe["rot"]) + 6.5 * dt
+			fe["rot"] = float(fe["rot"]) + (8.2 if v.x >= 0.0 else -8.2) * dt
 			if p.y >= 342.0:
 				p.y = 342.0
 				fe["splat"] = true
-				fe["life"] = 0.72
+				fe["life"] = 0.85
+				fe["chick_x"] = p.x
 				AudioSfx.play_brick_bump()
 			fe["pos"] = p
 			fe["vel"] = v
+		else:
+			fe["chick_x"] = float(fe.get("chick_x", (fe["pos"] as Vector2).x)) + float(fe.get("chick_dir", 1.0)) * 54.0 * dt
 		if float(fe["life"]) <= 0.0:
 			_falling.remove_at(fi)
 
@@ -286,16 +328,21 @@ func step_game(delta: float) -> void:
 	var step_t := get_step_time(_level)
 	for ei in range(_eggs.size() - 1, -1, -1):
 		var eg: Dictionary = _eggs[ei]
+		var chute := int(eg["chute"])
+		var side := chute / 2
+		var dir_s := 1.0 if side == 0 else -1.0
 		var cur_step := int(eg["step"])
-		eg["vis_step"] = move_toward(float(eg["vis_step"]), float(cur_step), dt / maxf(step_t * 0.22, 0.04))
+		var prev_vis := float(eg["vis_step"])
+		var next_vis := move_toward(prev_vis, float(cur_step), dt / maxf(step_t * 0.56, 0.06))
+		eg["vis_step"] = next_vis
+		var cur_vrot := float(eg.get("vis_rot", float(eg["rot"]))) + (next_vis - prev_vis) * 2.4 * dir_s
+		eg["vis_rot"] = cur_vrot
 		eg["timer"] = float(eg["timer"]) + dt
 		if float(eg["timer"]) >= step_t:
 			eg["timer"] = float(eg["timer"]) - step_t
 			cur_step += 1
 			eg["step"] = cur_step
-			var chute := int(eg["chute"])
-			var side := chute / 2
-			eg["rot"] = float(eg["rot"]) + (1.05 if side == 0 else -1.05)
+			eg["rot"] = float(cur_step) * 2.4 * dir_s
 
 			if cur_step >= STEPS_BEFORE_FALL:
 				var tier := chute % 2
@@ -307,6 +354,14 @@ func step_game(delta: float) -> void:
 					add_score(10 + _level)
 					_catch_flash = 1.0
 					_catch_pos = cg["catch"] as Vector2
+					_caught_fly.append({
+						"from": (cg["end"] as Vector2) + Vector2(0.0, -10.0),
+						"side": side,
+						"tier": tier,
+						"t": 0.0,
+						"dur": 0.20,
+						"rot": cur_vrot,
+					})
 					AudioSfx.play_coin()
 				else:
 					_eggs_missed += 1
@@ -314,13 +369,15 @@ func step_game(delta: float) -> void:
 					_miss_flinch = 1.0
 					var ep: Vector2 = cg["end"] as Vector2
 					_falling.append({
-						"pos": ep,
-						"vel": Vector2(46.0 if side == 0 else -46.0, 95.0),
-						"rot": float(eg["rot"]),
+						"pos": ep + Vector2(0.0, -10.0),
+						"vel": Vector2(86.0 * dir_s, 48.0),
+						"rot": cur_vrot,
 						"life": 1.4,
 						"max_life": 1.4,
 						"splat": false,
 						"chick_dir": 1.0 if ep.x < CANVAS_SIZE.x * 0.5 else -1.0,
+						"chick_x": ep.x,
+						"trail": [],
 					})
 					AudioSfx.play_hit()
 					if _lives <= 0:
@@ -418,16 +475,25 @@ func _draw_hen_and_chute(chute: int) -> void:
 	draw_circle(hc + Vector2(11.0 * sx, -10.5), 2.2, Color.BLACK)
 
 
-func _draw_egg_oval(pos: Vector2, rot: float, sc: float = 1.0) -> void:
+func _draw_egg_oval(pos: Vector2, rot: float, sc: float = 1.0, show_roll: bool = false) -> void:
 	var pts := PackedVector2Array()
+	var cr := cos(rot)
+	var sr := sin(rot)
 	for i in range(16):
 		var a := float(i) / 16.0 * TAU
 		var lx := cos(a) * 9.5 * sc
 		var ly := sin(a) * 12.2 * sc * (0.90 if sin(a) < 0.0 else 1.06)
-		var rx := lx * cos(rot) - ly * sin(rot)
-		var ry := lx * sin(rot) + ly * cos(rot)
+		var rx := lx * cr - ly * sr
+		var ry := lx * sr + ly * cr
 		pts.append(pos + Vector2(rx, ry))
-	draw_colored_polygon(pts, Color(0.97, 0.96, 0.92))
+	draw_colored_polygon(pts, Color(0.97, 0.96, 0.91))
+	if show_roll:
+		# Soft belly band & rotating speckles so egg rolling is unmistakably readable
+		var p_band1 := pos + Vector2(-5.5 * sc * cr + 1.5 * sc * sr, -5.5 * sc * sr - 1.5 * sc * cr)
+		var p_band2 := pos + Vector2(5.5 * sc * cr - 1.5 * sc * sr, 5.5 * sc * sr + 1.5 * sc * cr)
+		draw_line(p_band1, p_band2, Color(0.86, 0.78, 0.58, 0.75), 2.2 * sc)
+		draw_circle(pos + Vector2(-3.2 * sc * sr, 3.2 * sc * cr), 2.0 * sc, Color(0.78, 0.68, 0.48, 0.85))
+		draw_circle(pos + Vector2(2.6 * sc * cr + 3.0 * sc * sr, 2.6 * sc * sr - 3.0 * sc * cr), 1.6 * sc, Color(0.78, 0.68, 0.48, 0.80))
 	draw_circle(pos + Vector2(-2.2 * sc, -3.5 * sc), 2.6 * sc, Color(1.0, 1.0, 1.0, 0.85))
 	draw_polyline(pts, Color(0.24, 0.26, 0.30), 1.5, true)
 
@@ -545,18 +611,41 @@ func _draw() -> void:
 	for c in range(4):
 		_draw_hen_and_chute(c)
 
-	# 3. Rolling Eggs (each step moves 1/3 along chute: step 0, 1, 2)
+	# 2.5 Next-egg preview sitting beside the upcoming shelf nest!
+	if not game_over and _level_clear_t <= 0.0 and _next_chute >= 0 and _eggs_spawned < EGGS_PER_LEVEL:
+		var ncg := _chute_geom(_next_chute)
+		var nsx := 1.0 if int(ncg["side"]) == 0 else -1.0
+		var prep := clampf(1.0 - _spawn_t / maxf(_spawn_dur, 0.05), 0.0, 1.0)
+		var nest_side := (ncg["nest"] as Vector2) + Vector2(18.0 * nsx, 1.0)
+		var ready_edge := (ncg["start"] as Vector2) + Vector2(-10.0 * nsx, -11.0)
+		var preview_pos := nest_side.lerp(ready_edge, prep * 0.55) + Vector2(0.0, -absf(sin(_anim_t * 6.5)) * 2.0)
+		var pulse_a := 0.45 + 0.35 * sin(_anim_t * 8.0)
+		draw_circle(preview_pos, 14.0, Color(1.0, 0.92, 0.36, pulse_a * 0.32))
+		draw_circle(preview_pos, 13.0, Color(1.0, 0.90, 0.28, pulse_a), false, 1.6)
+		_draw_egg_oval(preview_pos, -0.35 * nsx * prep, lerpf(0.76, 0.92, prep), true)
+
+	# 3. Rolling Eggs along wooden chutes (wobble height synced with egg angle)
 	for eg_v in _eggs:
 		var eg: Dictionary = eg_v
 		var cg := _chute_geom(int(eg["chute"]))
 		var start := cg["start"] as Vector2
 		var end := cg["end"] as Vector2
-		var u := clampf((float(eg["vis_step"]) + 0.35) / float(STEPS_BEFORE_FALL), 0.10, 0.96)
-		var pos := start.lerp(end, u) + Vector2(0.0, -10.0)
-		_draw_egg_oval(pos, float(eg["rot"]), 1.0)
+		var u := clampf((float(eg["vis_step"]) + 0.35) / float(STEPS_BEFORE_FALL), -0.06, 0.96)
+		var erot := float(eg.get("vis_rot", float(eg["rot"])))
+		var roll_wobble := -absf(cos(erot)) * 2.2
+		var pos := start.lerp(end, u) + Vector2(0.0, -10.0 + roll_wobble)
+		_draw_egg_oval(pos, erot, 1.0, true)
 
-	# 4. Wolf & Basket
+	# 4. Wolf & Basket + flying caught eggs arcing into basket
 	_draw_wolf()
+	for cf_v in _caught_fly:
+		var cf: Dictionary = cf_v
+		var p_t := clampf(float(cf["t"]) / maxf(float(cf["dur"]), 0.01), 0.0, 1.0)
+		var cg_f := _chute_geom(int(cf["side"]) * 2 + int(cf["tier"]))
+		var p_from := cf["from"] as Vector2
+		var p_to := (cg_f["catch"] as Vector2) + Vector2(0.0, -4.0)
+		var arc_p := p_from.lerp(p_to, p_t) + Vector2(0.0, -sin(p_t * PI) * 20.0)
+		_draw_egg_oval(arc_p, float(cf["rot"]), lerpf(1.0, 0.62, p_t), true)
 
 	# 5. Foreground corner bushes framing the dirt courtyard
 	_draw_bush_cluster(Vector2(42.0, 388.0), 1.0, 1.25)
@@ -564,17 +653,28 @@ func _draw() -> void:
 	_draw_bush_cluster(Vector2(598.0, 388.0), -1.0, 1.25)
 	_draw_bush_cluster(Vector2(536.0, 396.0), -1.0, 1.05)
 
-	# 6. Falling / Cracked Eggs
+	# 6. Flying / Cracked Eggs + escaping chick
 	for fe_v in _falling:
 		var fe: Dictionary = fe_v
 		var fp := fe["pos"] as Vector2
 		if not bool(fe["splat"]):
-			_draw_egg_oval(fp, float(fe["rot"]), 0.95)
+			var tr: Array = fe.get("trail", [])
+			for ti in range(tr.size()):
+				var ta := float(ti + 1) / float(tr.size() + 1) * 0.38
+				draw_circle(tr[ti] as Vector2, 5.5, Color(0.98, 0.96, 0.88, ta))
+			_draw_egg_oval(fp, float(fe["rot"]), 0.95, true)
 		else:
-			var a_k := clampf(float(fe["life"]) / 0.72, 0.0, 1.0)
+			var a_k := clampf(float(fe["life"]) / 0.85, 0.0, 1.0)
 			draw_circle(fp, 14.0, Color(0.98, 0.78, 0.14, a_k))
 			draw_circle(fp + Vector2(-7.0, 1.0), 7.0, Color(0.97, 0.96, 0.92, a_k))
 			draw_circle(fp + Vector2(8.0, 2.0), 6.0, Color(0.97, 0.96, 0.92, a_k))
+			# Tiny yellow chick scurrying off when egg breaks
+			var cx_c := float(fe.get("chick_x", fp.x))
+			var cdir := float(fe.get("chick_dir", 1.0))
+			var cy_c := 336.0 - absf(sin(a_k * 14.0)) * 4.0
+			draw_circle(Vector2(cx_c, cy_c), 5.5, Color(1.0, 0.88, 0.22, a_k))
+			draw_circle(Vector2(cx_c + 4.0 * cdir, cy_c - 4.0), 4.0, Color(1.0, 0.90, 0.26, a_k))
+			draw_circle(Vector2(cx_c + 5.5 * cdir, cy_c - 4.5), 1.1, Color(0.08, 0.08, 0.10, a_k))
 
 	if _catch_flash > 0.0:
 		draw_circle(_catch_pos, 18.0 * (1.2 - _catch_flash * 0.4), Color(1.0, 0.94, 0.42, _catch_flash * 0.8), false, 2.6)

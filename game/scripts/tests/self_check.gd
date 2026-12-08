@@ -2456,30 +2456,36 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	we.handle_input_event(func_make_key(KEY_UP, false))
 	if not _check(we._wolf_side == 0 and we._wolf_tier == 0, "WolfEggs left/up arrows failed"): return
 	we.reset_game()
+	if not _check(we._next_chute >= 0 and we._next_chute < 4, "WolfEggs must preview next upcoming egg chute on start"): return
 	we._eggs.clear()
 	we._eggs_spawned = 1
 	we._spawn_t = 99.0
-	we._eggs.append({"chute": 2, "step": 0, "timer": 0.0, "vis_step": 0.0, "rot": 0.0}) # Right-Top shelf
-	for _ws0 in range(19): # 0.95s -> still at step 0
+	we._eggs.append({"chute": 2, "step": 0, "timer": 0.0, "vis_step": -0.28, "rot": 0.0, "vis_rot": 0.0}) # Right-Top shelf
+	for _ws0 in range(19): # 0.95s -> still at step 0, smoothed roll to step 0
 		we.step_game(0.05)
-	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0, "WolfEggs step 1 must happen at 1.0s on L1"): return
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 0 and absf(float(we._eggs[0]["vis_step"])) < 0.05, "WolfEggs step 1 must happen at 1.0s on L1"): return
 	we.step_game(0.05)
-	we.step_game(0.05) # 1.05s -> step 1
-	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 1, "WolfEggs egg did not advance to step 1 after 1.0s"): return
+	we.step_game(0.05) # 1.05s -> step 1, rolling toward 1
+	var roll_mid: float = float(we._eggs[0]["vis_step"])
+	var rot_mid: float = float(we._eggs[0]["vis_rot"])
+	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 1 and roll_mid > 0.0 and absf(rot_mid) > 0.0, "WolfEggs egg did not roll smoothly toward step 1 after 1.0s"): return
 	for _ws2 in range(20): # +1.0s -> 2.05s -> step 2
 		we.step_game(0.05)
 	if not _check(we._eggs.size() == 1 and int(we._eggs[0]["step"]) == 2, "WolfEggs egg did not reach step 2 after 2.0s"): return
 	we.handle_input_event(func_make_key(KEY_RIGHT, true))
 	we.handle_input_event(func_make_key(KEY_RIGHT, false))
-	for _ws3 in range(20): # +1.0s -> 3.05s -> step 3 -> caught by wolf at Right-Top!
+	for _ws3 in range(20): # +1.0s -> 3.05s -> step 3 -> caught & launched into basket flight!
 		we.step_game(0.05)
-	if not _check(we._eggs.is_empty() and we._eggs_caught == 1 and we._lives == 3 and we.score > 0, "WolfEggs 3rd shelf step at 3.0s failed to catch matching basket"): return
-	# Verify 3 misses trigger game over
+	if not _check(we._eggs.is_empty() and we._eggs_caught == 1 and we._lives == 3 and we.score > 0 and we._caught_fly.size() == 1, "WolfEggs 3rd shelf step at 3.0s failed to catch matching basket & animate flight"): return
+	for _cf_w in range(6):
+		we.step_game(0.05)
+	if not _check(we._caught_fly.is_empty(), "WolfEggs caught basket flight animation failed to finish cleanly"): return
+	# Verify 3 misses trigger game over + falling flight
 	for _wm in range(3):
 		we._wolf_side = 0; we._wolf_tier = 0
-		we._eggs.append({"chute": 3, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 0.0})
+		we._eggs.append({"chute": 3, "step": 2, "timer": 0.98, "vis_step": 2.0, "rot": 4.8, "vis_rot": 4.8})
 		we.step_game(0.05)
-	if not _check(we._lives == 0 and we.game_over and not we._won_all, "WolfEggs 3 missed eggs must end the level"): return
+	if not _check(we._lives == 0 and we.game_over and not we._won_all and we._falling.size() == 3, "WolfEggs 3 missed eggs must spawn falling eggs and end the level"): return
 	# Verify 50th egg clears L1 -> L2 with 3 lives, and 50th egg on L20 wins match
 	we.reset_game()
 	we._eggs_spawned = 50; we._eggs_resolved = 49; we._spawn_t = 99.0; we._wolf_side = 0; we._wolf_tier = 0; we._lives = 1

@@ -71,7 +71,7 @@ var _winner := -1 # -1 ongoing, 0=Player won, 1=AI won
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_volleyball", "Волейбол (Blobby)")
+	return ConfigManager.t("g_volleyball", "Волейбол")
 
 
 func get_controls_hint() -> String:

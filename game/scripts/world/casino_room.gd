@@ -35,7 +35,7 @@ const PAINTING_SPECS: Array[Dictionary] = [
 
 	# 1F East Hall: Ball Sports & Vector Arcade (X: +9 .. +20)
 	{"id": "soccer", "title": "Соккер", "pos": Vector3(11.9, 2.75, -8.68), "yaw": 0.0},
-	{"id": "volleyball", "title": "Волейбол (Blobby)", "pos": Vector3(15.8, 2.75, -8.68), "yaw": 0.0},
+	{"id": "volleyball", "title": "Волейбол", "pos": Vector3(15.8, 2.75, -8.68), "yaw": 0.0},
 	{"id": "billiards", "title": "Більярд 8-Ball", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
 	{"id": "airhockey", "title": "Аерохокей", "pos": Vector3(9.32, 2.75, 5.4), "yaw": PI * 0.5},
 	{"id": "wolfeggs", "title": "Вовк ловить яйця", "pos": Vector3(11.9, 2.75, 8.68), "yaw": PI},
