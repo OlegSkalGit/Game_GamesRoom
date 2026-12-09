@@ -2497,6 +2497,56 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	vb._ball_vel = Vector2(0.0, 120.0)
 	vb._step_sub(0.02)
 	if not _check(vb._score_l == 16 and vb.game_over and vb._winner == 0 and vb.score >= 500, "Volleyball 16:14 must trigger Player match victory"): return
+
+	# Upgraded AI Intelligence: net-bounce prediction, rally defense/return, anti-player aim & 4th-touch avoidance
+	vb.reset_game()
+	vb._diff_idx = 2
+	vb._serving = false
+	vb._ball_pos = Vector2(vb.NET_X - 28.0, vb.NET_TOP_Y + 35.0)
+	vb._ball_vel = Vector2(220.0, 40.0) # Will strike net body and rebound onto player side
+	var ai_net_traj: Dictionary = vb._analyze_ball_for_ai()
+	if not _check(float(ai_net_traj["ground_x"]) < vb.NET_X, "Volleyball AI trajectory analyzer must account for net collisions"): return
+
+	# Live incoming serve onto AI court -> Champion AI defends, sets/attacks & returns cleanly over the net
+	vb.reset_game()
+	vb._diff_idx = 2
+	vb._serving = false
+	vb._ball_pos = Vector2(vb.NET_X + 22.0, 175.0)
+	vb._ball_vel = Vector2(185.0 * vb.BALL_SPD_SCALE, -150.0 * vb.BALL_SPD_SCALE)
+	var ai_returned := false
+	for _ai_step in range(180):
+		vb.step_game(0.02)
+		if vb._ball_pos.x < vb.NET_X - 18.0 and vb._touches_r >= 1 and vb._touches_r <= vb.MAX_TOUCHES and vb._score_l == 0:
+			ai_returned = true
+			break
+	if not _check(ai_returned, "Volleyball Champion AI failed to return incoming shot across net (score=%d:%d touches_r=%d)" % [vb._score_l, vb._score_r, vb._touches_r]): return
+
+	# Anti-player placement: deep player gets shorter drop, forward player gets deep corner drive
+	vb.reset_game()
+	vb._diff_idx = 2; vb._serving = false; vb._touches_r = 2
+	vb._p_pos = Vector2(75.0, vb.FLOOR_Y)
+	vb._ai_pos = Vector2(395.0, vb.FLOOR_Y - 60.0)
+	vb._ball_pos = vb._ai_pos + Vector2(-8.0, vb.BLOB_TOP_DY - vb.BLOB_TOP_R)
+	vb._ball_vel = Vector2(-20.0, 40.0)
+	vb._collide_blob(1, vb._ai_pos, Vector2(0.0, -40.0))
+	var vx_vs_deep: float = float(vb._ball_vel.x)
+	vb._hit_cd_r = 0.0; vb._touches_r = 2
+	vb._p_pos = Vector2(265.0, vb.FLOOR_Y)
+	vb._ball_pos = vb._ai_pos + Vector2(-8.0, vb.BLOB_TOP_DY - vb.BLOB_TOP_R)
+	vb._ball_vel = Vector2(-20.0, 40.0)
+	vb._collide_blob(1, vb._ai_pos, Vector2(0.0, -40.0))
+	var vx_vs_near: float = float(vb._ball_vel.x)
+	if not _check(vx_vs_near < vx_vs_deep - 35.0, "Volleyball Champion AI must vary return speed/depth away from player (deep_vx=%.1f near_vx=%.1f)" % [vx_vs_deep, vx_vs_near]): return
+
+	# 4th-touch avoidance: on 3rd touch heading over net, AI backs off rather than double-touching
+	vb.reset_game()
+	vb._diff_idx = 2; vb._serving = false; vb._touches_r = 3
+	vb._ai_pos = Vector2(440.0, vb.FLOOR_Y)
+	vb._ball_pos = Vector2(420.0, 210.0)
+	vb._ball_vel = Vector2(-130.0 * vb.BALL_SPD_SCALE, -200.0 * vb.BALL_SPD_SCALE)
+	for _ev_i in range(12):
+		vb.step_game(0.02)
+	if not _check(vb._score_l == 0 and vb._ai_pos.x > 445.0, "Volleyball AI on 3rd touch must clear out instead of committing 4th-touch fault"): return
 	host.close_game()
 
 	# Wolf & Eggs: Q/E/A/D and 1/3/4/6 (incl. NumPad) instead of arrows, 20 levels, 3 lives/level, 50 eggs/level, 3 steps/shelf (1s/step=3s at L1), +10% L1 speed per level

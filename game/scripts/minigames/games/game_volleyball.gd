@@ -386,63 +386,178 @@ func _step_sub(dt: float) -> void:
 				_award_point(0, false)
 
 
-func _predict_ball_x_at_y(target_y: float) -> float:
+func _resolve_net_step(p: Vector2, v: Vector2) -> Dictionary:
+	if p.y + BALL_R < NET_TOP_Y - NET_HALF_W:
+		return {"pos": p, "vel": v, "hit": false}
+	var cap_c := Vector2(NET_X, NET_TOP_Y)
+	var d_cap := p - cap_c
+	var dist_c := d_cap.length()
+	if p.y <= NET_TOP_Y and dist_c < NET_HALF_W + BALL_R:
+		var n := (d_cap / dist_c) if dist_c > 0.001 else Vector2.UP
+		return {
+			"pos": cap_c + n * (NET_HALF_W + BALL_R + 0.5),
+			"vel": v.bounce(n) * 0.78,
+			"hit": true,
+		}
+	if p.y >= NET_TOP_Y and absf(p.x - NET_X) < NET_HALF_W + BALL_R:
+		var push_s := -1.0 if p.x < NET_X else 1.0
+		return {
+			"pos": Vector2(NET_X + push_s * (NET_HALF_W + BALL_R + 0.5), p.y),
+			"vel": Vector2(push_s * absf(v.x) * 0.74, v.y),
+			"hit": true,
+		}
+	return {"pos": p, "vel": v, "hit": false}
+
+
+func _analyze_ball_for_ai() -> Dictionary:
 	if _serving:
-		return _ball_pos.x
+		return {
+			"crosses_to_ai": _serve_side == 1,
+			"air_x": _ball_pos.x,
+			"air_y": _ball_pos.y,
+			"air_t": 0.0,
+			"air_ok": false,
+			"bump_x": _ball_pos.x,
+			"bump_t": 0.0,
+			"ground_x": _ball_pos.x,
+			"ground_t": 0.0,
+		}
 	var p := _ball_pos
 	var v := _ball_vel
-	for _i in range(80):
-		v.y += BALL_GRAV * 0.025
-		p += v * 0.025
+	var air_ok := false
+	var air_x := p.x
+	var air_y := p.y
+	var air_t := 0.0
+	var bump_ok := false
+	var bump_x := p.x
+	var bump_t := 0.0
+	var ground_x := p.x
+	var ground_t := 0.0
+	var crosses_to_ai := p.x >= NET_X + NET_HALF_W
+	var dt_s := 0.025
+	for si in range(160):
+		var t_now := float(si + 1) * dt_s
+		v.y += BALL_GRAV * dt_s
+		if v.length() > MAX_BALL_SPD:
+			v = v.normalized() * MAX_BALL_SPD
+		p += v * dt_s
 		if p.x < BALL_R + 4.0:
-			p.x = BALL_R + 4.0; v.x = absf(v.x)
+			p.x = BALL_R + 4.0
+			v.x = absf(v.x) * 0.88
 		elif p.x > CANVAS_SIZE.x - BALL_R - 4.0:
-			p.x = CANVAS_SIZE.x - BALL_R - 4.0; v.x = -absf(v.x)
-		if v.y > 0.0 and p.y >= target_y:
-			return p.x
-	return p.x
+			p.x = CANVAS_SIZE.x - BALL_R - 4.0
+			v.x = -absf(v.x) * 0.88
+		if p.y < BALL_R + 36.0:
+			p.y = BALL_R + 36.0
+			v.y = absf(v.y) * 0.65
+		var nres := _resolve_net_step(p, v)
+		if bool(nres["hit"]):
+			p = nres["pos"] as Vector2
+			v = nres["vel"] as Vector2
+		if p.x >= NET_X + NET_HALF_W + 4.0:
+			crosses_to_ai = true
+			if not air_ok and p.y >= 166.0 and p.y <= 258.0 and v.y >= -30.0 * BALL_SPD_SCALE:
+				air_ok = true
+				air_x = p.x
+				air_y = p.y
+				air_t = t_now
+			if not bump_ok and v.y > 0.0 and p.y >= 286.0:
+				bump_ok = true
+				bump_x = p.x
+				bump_t = t_now
+		if v.y > 0.0 and p.y >= FLOOR_Y - BALL_R:
+			ground_x = p.x
+			ground_t = t_now
+			break
+		ground_x = p.x
+		ground_t = t_now
+	return {
+		"crosses_to_ai": crosses_to_ai,
+		"air_x": air_x,
+		"air_y": air_y,
+		"air_t": air_t,
+		"air_ok": air_ok,
+		"bump_x": bump_x if bump_ok else ground_x,
+		"bump_t": bump_t if bump_ok else ground_t,
+		"ground_x": ground_x,
+		"ground_t": ground_t,
+	}
+
+
+func _predict_ball_x_at_y(target_y: float) -> float:
+	var info := _analyze_ball_for_ai()
+	return float(info["ground_x"]) if target_y >= FLOOR_Y - BALL_R - 8.0 else float(info["bump_x"])
 
 
 func _step_ai_blob(dt: float) -> void:
-	var spd_mult := 0.80 if _diff_idx == 0 else (1.0 if _diff_idx == 1 else 1.15)
+	var spd_mult := 0.78 if _diff_idx == 0 else (1.0 if _diff_idx == 1 else 1.18)
 	var min_x := NET_X + NET_HALF_W + BLOB_BOT_R
 	var max_x := CANVAS_SIZE.x - BLOB_BOT_R - 6.0
-	var target_x := 490.0
+	var max_step := BLOB_SPEED * spd_mult
+	var target_x := 488.0
 	var want_jump := false
+	var want_high_jump := false
 
 	if _serving:
 		if _serve_side == 1:
 			_ai_serve_t -= dt
-			var serve_offset := 8.0 if _diff_idx == 2 else 11.0
+			var serve_offset := 10.0 if _diff_idx == 0 else (14.0 if _p_pos.x < 130.0 else 19.0)
 			target_x = _ball_pos.x + serve_offset
-			if _ai_serve_t <= 0.0 and absf(_ai_pos.x - target_x) < 16.0:
+			if _ai_serve_t <= 0.0 and absf(_ai_pos.x - target_x) < 12.0:
 				want_jump = true
+				want_high_jump = _diff_idx >= 1 and _p_pos.x < 160.0
 		else:
 			target_x = 485.0
 	else:
-		var pred_x := _predict_ball_x_at_y(296.0)
-		var ball_coming := _ball_pos.x >= NET_X - 36.0 or _ball_vel.x > 16.0 * BALL_SPD_SCALE
-		if ball_coming:
-			# On touch 1 or 2, AI sets upward toward net; on touch 3 or spike setup, AI hits over the net
-			var offset := 10.0
-			if _touches_r >= 2:
-				offset = 14.0
-			elif _ball_pos.x > 520.0:
-				offset = 16.0
-			target_x = pred_x + offset
-			if _ball_pos.x > NET_X - 10.0 and _ball_pos.y > 155.0 and _ball_pos.y < 292.0 and absf(_ai_pos.x - _ball_pos.x - 8.0) < 42.0:
-				if _ball_vel.y > -75.0 * BALL_SPD_SCALE or _touches_r >= 1:
-					if _diff_idx >= 1 or _ball_pos.y > 225.0:
-						want_jump = true
-			if _diff_idx == 0 and absf(_ai_pos.x - target_x) < 10.0:
-				want_jump = want_jump and (_touches_r >= 2 or _ball_pos.y > 235.0)
+		var traj := _analyze_ball_for_ai()
+		var ball_coming := bool(traj["crosses_to_ai"]) or _ball_pos.x >= NET_X - 24.0
+		var ignore_early := (_diff_idx == 0 and _ball_pos.x < 165.0 and _ball_vel.x <= 220.0 * BALL_SPD_SCALE)
+		if _touches_r >= MAX_TOUCHES and _ball_pos.x >= NET_X and _ball_vel.x < -25.0 * BALL_SPD_SCALE:
+			# Already on 3rd touch and heading over net: step clear to avoid 4-touch foul
+			target_x = _ball_pos.x + (85.0 if _ai_pos.x >= _ball_pos.x else -85.0)
+		elif ball_coming and not ignore_early:
+			var air_ok := bool(traj["air_ok"])
+			var air_x := float(traj["air_x"])
+			var air_y := float(traj["air_y"])
+			var air_t := float(traj["air_t"])
+			var bump_x := float(traj["bump_x"])
+
+			# Decide whether to go for an aerial spike/attack or a clean dig/pass
+			var can_spike := air_ok and (_diff_idx >= 1 or _touches_r >= 2 or air_x < 405.0)
+			if _diff_idx == 2 and _touches_r == 0 and air_x > 465.0 and float(traj["ground_t"]) > 0.75:
+				# Champion digs deep first balls toward front court for a 2nd-touch spike setup
+				can_spike = false
+
+			var offset := 11.0
+			if can_spike and absf(air_x - _ai_pos.x) <= max_step * maxf(air_t, 0.12) + 26.0:
+				var aim_aggro := 18.0 if (_diff_idx == 2 and _p_pos.x < 155.0) else 13.0
+				offset = clampf(max_x - air_x, 5.0, aim_aggro)
+				target_x = air_x + offset
+				var max_rise_t := 0.56 if air_y < 208.0 else 0.44
+				if _ball_pos.x >= NET_X - 18.0 and absf(_ai_pos.x - target_x) < 26.0 and air_t >= 0.05 and air_t <= max_rise_t:
+					want_jump = true
+					want_high_jump = air_y < 214.0
+			else:
+				if _touches_r == 0 and _diff_idx >= 1 and bump_x > 455.0:
+					offset = 6.0 # Soft upward setup pass toward front-mid court
+				elif _touches_r >= 2:
+					offset = clampf(max_x - bump_x, 5.0, 16.0)
+				else:
+					offset = clampf(max_x - bump_x, 5.0, 13.0)
+				target_x = bump_x + offset
 		else:
-			# Anticipate across court based on player position
-			target_x = clampf(478.0 - (NET_X - _p_pos.x) * 0.14, 415.0, 540.0)
+			# Anticipate across court based on player's position & airborne threat
+			if _diff_idx == 0:
+				target_x = 492.0
+			elif _p_pos.x > 215.0 and _p_pos.y < FLOOR_Y - 22.0:
+				target_x = 510.0 # Shade back to dig fast net spike
+			elif _p_pos.x < 140.0 and _diff_idx == 2:
+				target_x = 438.0 # Step up vs deep lobs
+			else:
+				target_x = clampf(482.0 - (NET_X - _p_pos.x) * 0.16, 422.0, 530.0)
 
 	target_x = clampf(target_x, min_x, max_x)
 	var dx := target_x - _ai_pos.x
-	var max_step := BLOB_SPEED * spd_mult
 	if absf(dx) > 4.0:
 		_ai_vel.x = signf(dx) * minf(max_step, absf(dx) / maxf(dt, 0.008))
 	else:
@@ -451,8 +566,9 @@ func _step_ai_blob(dt: float) -> void:
 	if want_jump and _ai_pos.y >= FLOOR_Y - 1.5:
 		_ai_vel.y = _trigger_blob_jump(_ai_pos, _ai_anim)
 		_ai_squash = -0.25
-		_ai_jump_hold = (_diff_idx >= 1 and _ball_pos.y < 195.0)
-	var ai_wants_hold := _ai_jump_hold and (_diff_idx >= 1 and _ball_pos.y < 195.0)
+		_ai_jump_hold = want_high_jump
+	var need_more_h := _ai_pos.y + BLOB_TOP_DY > (_ball_pos.y + 6.0)
+	var ai_wants_hold := _ai_jump_hold and (_diff_idx >= 1) and (need_more_h or _ball_pos.y < 208.0)
 	if _ai_vel.y >= 0.0 or not ai_wants_hold:
 		_ai_jump_hold = false
 
@@ -529,10 +645,32 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 	elif out_v.y > min_up and absf(out_v.x) < 260.0 * BALL_SPD_SCALE:
 		out_v.y = min_up
 
-	# Help AI clear over the net on its 3rd touch so AI plays smart 1-3 touch volleyball
-	if side == 1 and _touches_r == MAX_TOUCHES:
-		out_v.x = minf(out_v.x, -210.0 * BALL_SPD_SCALE)
-		out_v.y = minf(out_v.y, -310.0 * BALL_SPD_SCALE)
+	# Smart AI 1-2-3 touch tactics: set up front court on touch 1, place away from player on attacks/clears
+	if side == 1:
+		var is_deep_dig := (_touches_r == 1 and _diff_idx >= 1 and _ball_pos.x >= 455.0 and _ai_pos.y >= FLOOR_Y - 14.0)
+		if is_deep_dig:
+			var set_x := 392.0 if _diff_idx == 2 else 406.0
+			out_v.x = clampf((set_x - _ball_pos.x) / 1.75, -140.0 * BALL_SPD_SCALE, -32.0 * BALL_SPD_SCALE)
+			out_v.y = clampf(out_v.y, -460.0 * BALL_SPD_SCALE, -385.0 * BALL_SPD_SCALE)
+		elif (_diff_idx >= 1 and (_ai_pos.y < FLOOR_Y - 26.0 or _touches_r >= 2)) or _touches_r == MAX_TOUCHES:
+			var aim_x := (72.0 if _p_pos.x > 165.0 else 232.0) if _diff_idx >= 1 else 155.0
+			var req_vy := -265.0 * BALL_SPD_SCALE if _ball_pos.y < NET_TOP_Y - 12.0 else -345.0 * BALL_SPD_SCALE
+			var air_t := maxf((-2.0 * req_vy) / BALL_GRAV, 0.72)
+			var req_vx := clampf((aim_x - _ball_pos.x) / air_t, -410.0 * BALL_SPD_SCALE, -185.0 * BALL_SPD_SCALE)
+			var blend := 0.80 if _diff_idx == 2 else (0.52 if _diff_idx == 1 else 0.25)
+			out_v.x = lerpf(out_v.x, req_vx, blend)
+			if _touches_r == MAX_TOUCHES:
+				out_v.x = minf(out_v.x, -195.0 * BALL_SPD_SCALE)
+			elif _diff_idx >= 1:
+				out_v.x = minf(out_v.x, -145.0 * BALL_SPD_SCALE)
+			var dist_net := maxf(_ball_pos.x - NET_X, 18.0)
+			var t_net := clampf(dist_net / maxf(-out_v.x, 40.0), 0.14, 2.4)
+			var clear_y := NET_TOP_Y - NET_HALF_W - BALL_R - 10.0
+			var min_clear_vy := (clear_y - _ball_pos.y - 0.5 * BALL_GRAV * t_net * t_net) / t_net
+			req_vy = minf(req_vy, clampf(min_clear_vy, -465.0 * BALL_SPD_SCALE, -180.0 * BALL_SPD_SCALE))
+			out_v.y = minf(out_v.y, req_vy)
+			if _touches_r == MAX_TOUCHES:
+				out_v.y = minf(out_v.y, clampf(min_clear_vy, -465.0 * BALL_SPD_SCALE, -320.0 * BALL_SPD_SCALE))
 
 	var spd := out_v.length()
 	if spd < 290.0 * BALL_SPD_SCALE:
@@ -551,23 +689,10 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 
 
 func _collide_net() -> void:
-	if _ball_pos.y + BALL_R < NET_TOP_Y - NET_HALF_W:
-		return
-	var cap_c := Vector2(NET_X, NET_TOP_Y)
-	var d_cap := _ball_pos - cap_c
-	var dist_c := d_cap.length()
-	if _ball_pos.y <= NET_TOP_Y and dist_c < NET_HALF_W + BALL_R:
-		var n := (d_cap / dist_c) if dist_c > 0.001 else Vector2.UP
-		_ball_pos = cap_c + n * (NET_HALF_W + BALL_R + 0.5)
-		_ball_vel = _ball_vel.bounce(n) * 0.78
-		if _net_cd <= 0.0:
-			_net_cd = 0.10
-			AudioSfx.play_brick_bump()
-		return
-	if _ball_pos.y >= NET_TOP_Y and absf(_ball_pos.x - NET_X) < NET_HALF_W + BALL_R:
-		var push_s := -1.0 if _ball_pos.x < NET_X else 1.0
-		_ball_pos.x = NET_X + push_s * (NET_HALF_W + BALL_R + 0.5)
-		_ball_vel.x = push_s * absf(_ball_vel.x) * 0.74
+	var nres := _resolve_net_step(_ball_pos, _ball_vel)
+	if bool(nres["hit"]):
+		_ball_pos = nres["pos"] as Vector2
+		_ball_vel = nres["vel"] as Vector2
 		if _net_cd <= 0.0:
 			_net_cd = 0.10
 			AudioSfx.play_brick_bump()
