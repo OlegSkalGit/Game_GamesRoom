@@ -4,12 +4,17 @@ extends MinigameBase
 
 const BOARD_ORG := Vector2(100.0, 34.0)
 const BOARD_SZ := 332.0
-const BTN_MODE := Rect2(470, 96, 144, 40)
-const BTN_FIRST := Rect2(470, 152, 144, 40)
-const BTN_NEW := Rect2(470, 208, 144, 40)
+const BTN_2P := Rect2(470, 76, 144, 34)
+const BTN_MODE := Rect2(470, 120, 144, 34)
+const BTN_FIRST := Rect2(470, 164, 144, 34)
+const BTN_NEW := Rect2(470, 208, 144, 34)
 
+var _two_player: bool = false
+var _turn: int = 1 # 1=Player 1 (X), 2=Player 2 / AI (O)
+var _cursor: Vector2i = Vector2i(1, 1)
+var _show_cursor: bool = false
 var _n: int = 3 # 3x3 (3-in-row) or 5x5 (4-in-row!)
-var _grid: Array[int] = [] # 0=empty, 1=Player(X), 2=AI(O)
+var _grid: Array[int] = [] # 0=empty, 1=Player(X), 2=AI/P2(O)
 var _ai_first: bool = false
 var _win_line: Array[Vector2i] = []
 var _wins_p: int = 0
@@ -36,16 +41,52 @@ func _new_round() -> void:
 	for _i: int in range(_n * _n):
 		_grid.append(0)
 	_win_line.clear()
+	_cursor = Vector2i(_n / 2, _n / 2)
+	_show_cursor = false
 	game_over = false
 	score_changed.emit(score)
-	if _ai_first:
+	_turn = (2 if _ai_first else 1) if _two_player else 1
+	if not _two_player and _ai_first:
 		_ai_move()
 	else:
+		_emit_turn_status()
+	queue_redraw()
+
+
+func _emit_turn_status() -> void:
+	if _two_player:
+		var mark := "X" if _turn == 1 else "O"
+		var key := "mg_ttt_turn_p1" if _turn == 1 else "mg_ttt_turn_p2"
+		var def := "Хід Гравця 1 (%s) • %d : %d (Нічиї: %d)" if _turn == 1 else "Хід Гравця 2 (%s) • %d : %d (Нічиї: %d)"
+		status_changed.emit(ConfigManager.t(key, def) % [mark, _wins_p, _wins_ai, _draws])
+	else:
 		status_changed.emit("Ваш хід (X) • Ви %d : %d Бот (Нічиї: %d)" % [_wins_p, _wins_ai, _draws])
+
+
+func _place_cell(c: int, r: int) -> void:
+	if game_over or c < 0 or c >= _n or r < 0 or r >= _n:
+		return
+	var idx := r * _n + c
+	if _grid[idx] != 0:
+		return
+	var mover := _turn if _two_player else 1
+	_grid[idx] = mover
+	AudioSfx.play_puzzle_snap()
+	if not _check_end(mover):
+		if _two_player:
+			_turn = 2 if _turn == 1 else 1
+			_emit_turn_status()
+		else:
+			_ai_move()
 	queue_redraw()
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_2P.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
+		return
 	if BTN_MODE.has_point(pos):
 		_n = 5 if _n == 3 else 3
 		AudioSfx.play_ui_click()
@@ -67,13 +108,23 @@ func on_mouse_click(pos: Vector2) -> void:
 		var cell := BOARD_SZ / float(_n)
 		var c := int(rel.x / cell)
 		var r := int(rel.y / cell)
-		var idx := r * _n + c
-		if _grid[idx] == 0:
-			_grid[idx] = 1
-			AudioSfx.play_puzzle_snap()
-			if not _check_end(1):
-				_ai_move()
-			queue_redraw()
+		_cursor = Vector2i(c, r)
+		_place_cell(c, r)
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if game_over:
+		return
+	var active_p := 1 if (_two_player and _turn == 2) else 0
+	var step := get_key_move_step(phys_key, active_p, _two_player)
+	if step != Vector2i.ZERO:
+		_cursor = Vector2i(clampi(_cursor.x + step.x, 0, _n - 1), clampi(_cursor.y + step.y, 0, _n - 1))
+		_show_cursor = true
+		queue_redraw()
+		return
+	if is_player_action_key(phys_key, active_p, _two_player):
+		_show_cursor = true
+		_place_cell(_cursor.x, _cursor.y)
 
 
 func _find_win(player_val: int) -> Array[Vector2i]:
@@ -103,18 +154,21 @@ func _check_end(who: int) -> bool:
 			_wins_p += 1
 			add_score(150)
 			AudioSfx.play_fanfare()
-			status_changed.emit("ВИ ПЕРЕМОГЛИ! • Ви %d : %d Бот | R — ще" % [_wins_p, _wins_ai])
+			var m1 := ConfigManager.t("mg_ttt_p1_win", "ПЕРЕМІГ ГРАВЕЦЬ 1 (X)! • %d : %d | R — ще") if _two_player else "ВИ ПЕРЕМОГЛИ! • Ви %d : %d Бот | R — ще"
+			status_changed.emit(m1 % [_wins_p, _wins_ai])
 		else:
 			_wins_ai += 1
-			AudioSfx.play_hit()
-			status_changed.emit("БОТ ПЕРЕМІГ • Ви %d : %d Бот | R — реванш" % [_wins_p, _wins_ai])
+			AudioSfx.play_fanfare() if _two_player else AudioSfx.play_hit()
+			var m2 := ConfigManager.t("mg_ttt_p2_win", "ПЕРЕМІГ ГРАВЕЦЬ 2 (O)! • %d : %d | R — реванш") if _two_player else "БОТ ПЕРЕМІГ • Ви %d : %d Бот | R — реванш"
+			status_changed.emit(m2 % [_wins_p, _wins_ai])
 		return true
 	if not (0 in _grid):
 		_draws += 1
 		game_over = true
 		add_score(30)
 		AudioSfx.play_coin()
-		status_changed.emit("НІЧИЯ! • Ви %d : %d Бот | R — ще" % [_wins_p, _wins_ai])
+		var md := ConfigManager.t("mg_ttt_draw", "НІЧИЯ! • %d : %d | R — ще") if _two_player else "НІЧИЯ! • Ви %d : %d Бот | R — ще"
+		status_changed.emit(md % [_wins_p, _wins_ai])
 		return true
 	return false
 
@@ -195,8 +249,15 @@ func _draw() -> void:
 		var b := BOARD_ORG + (Vector2(_win_line[_win_line.size() - 1]) + Vector2(0.5, 0.5)) * cell
 		draw_line(a, b, Color(0.98, 0.88, 0.22), 6.0)
 
+	if _show_cursor and not game_over:
+		var csq := Rect2(BOARD_ORG.x + _cursor.x * cell + 3, BOARD_ORG.y + _cursor.y * cell + 3, cell - 6, cell - 6)
+		draw_rect(csq, Color(0.24, 0.78, 0.98) if _turn == 1 else Color(0.96, 0.36, 0.34), false, 2.5)
+
 	var f := ConfigManager.get_ui_font()
-	draw_string(f, Vector2(470, 56), "ВИ %d : %d БОТ" % [_wins_p, _wins_ai], HORIZONTAL_ALIGNMENT_CENTER, 144, 18, Color(0.98, 0.84, 0.34))
+	var sc_str := ("Г1 %d : %d Г2" if _two_player else "ВИ %d : %d БОТ") % [_wins_p, _wins_ai]
+	draw_string(f, Vector2(470, 56), sc_str, HORIZONTAL_ALIGNMENT_CENTER, 144, 18, Color(0.98, 0.84, 0.34))
+	MinigameBase.draw_mode_btn(self, BTN_2P, _two_player)
 	MinigameBase.draw_ui_btn(self, BTN_MODE, "Поле: %dx%d" % [_n, _n], true, Color(0.32, 0.84, 0.96))
-	MinigameBase.draw_ui_btn(self, BTN_FIRST, "Перший: " + ("Бот" if _ai_first else "Ви"), true)
+	var f_lbl := ("Гр.2" if _ai_first else "Гр.1") if _two_player else ("Бот" if _ai_first else "Ви")
+	MinigameBase.draw_ui_btn(self, BTN_FIRST, "Перший: " + f_lbl, true)
 	MinigameBase.draw_ui_btn(self, BTN_NEW, "Новий раунд [R]", true, Color(0.24, 0.88, 0.48))

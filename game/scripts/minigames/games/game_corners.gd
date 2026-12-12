@@ -4,8 +4,12 @@ extends MinigameBase
 const CELL := 44.0
 const OX := 52.0
 const OY := 24.0
+const BTN_MODE := Rect2(446, 296, 160, 32)
 
-var _board: Array = [] # 0=empty, 1=Player(bottom-left), -1=AI(top-right)
+var _two_player: bool = false
+var _cursor: Vector2i = Vector2i(1, 6)
+var _show_cursor: bool = false
+var _board: Array = [] # 0=empty, 1=Player(bottom-left), -1=AI/P2(top-right)
 var _turn: int = 1
 var _selected: Vector2i = Vector2i(-1, -1)
 var _reachable: Array[Vector2i] = []
@@ -15,7 +19,7 @@ var _banner: String = ""
 
 
 func get_game_title() -> String:
-	return "Уголки (проти ШІ)"
+	return ConfigManager.t("g_corners", "Уголки")
 
 
 func get_controls_hint() -> String:
@@ -32,9 +36,10 @@ func reset_game() -> void:
 			else: row.append(0)
 		_board.append(row)
 	_turn = 1; _selected = Vector2i(-1, -1); _reachable.clear()
+	_cursor = Vector2i(1, 6); _show_cursor = false
 	_turns_count = 0; _ai_timer = 0.0; _banner = ""
 	super.reset_game()
-	status_changed.emit("Ваш хід — займіть верхній правий кут!")
+	status_changed.emit(ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)") if _two_player else "Ваш хід — займіть верхній правий кут!")
 
 
 func _in_b(r: int, c: int) -> bool:
@@ -91,10 +96,10 @@ func _do_move(from_p: Vector2i, to_p: Vector2i) -> void:
 		game_over = true
 		if _turn == 1:
 			add_score(500); AudioSfx.play_fanfare()
-			_banner = "ПЕРЕМОГА ЗА %d ХОДІВ!" % _turns_count
+			_banner = (ConfigManager.t("mg_p1_wins_turns", "ПЕРЕМІГ ГРАВЕЦЬ 1 (%d ХОДІВ)!") % _turns_count) if _two_player else ("ПЕРЕМОГА ЗА %d ХОДІВ!" % _turns_count)
 		else:
-			AudioSfx.play_hit()
-			_banner = "ШІ ЗІБРАВ КУТ ПЕРШИМ!"
+			AudioSfx.play_fanfare() if _two_player else AudioSfx.play_hit()
+			_banner = ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else "ШІ ЗІБРАВ КУТ ПЕРШИМ!"
 		status_changed.emit(_banner)
 		queue_redraw()
 		return
@@ -103,10 +108,13 @@ func _do_move(from_p: Vector2i, to_p: Vector2i) -> void:
 	_selected = Vector2i(-1, -1)
 	_reachable.clear()
 	if _turn == -1:
-		_ai_timer = 0.25
-		status_changed.emit("Хід суперника...")
+		if _two_player:
+			status_changed.emit(ConfigManager.t("mg_cor_turn_p2", "Хід Гравця 2 (Сині) — нижній лівий кут"))
+		else:
+			_ai_timer = 0.25
+			status_changed.emit("Хід суперника...")
 	else:
-		status_changed.emit("Ваш хід (ходів: %d)" % _turns_count)
+		status_changed.emit((ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)")) if _two_player else ("Ваш хід (ходів: %d)" % _turns_count))
 	queue_redraw()
 
 
@@ -133,25 +141,47 @@ func _ai_move() -> void:
 
 func step_game(delta: float) -> void:
 	if game_over: return
-	if _turn == -1:
+	if _turn == -1 and not _two_player:
 		_ai_timer -= delta
 		if _ai_timer <= 0.0:
 			_ai_move()
 
 
-func on_mouse_click(pos: Vector2) -> void:
-	if game_over or _turn != 1: return
-	var gc := floori((pos.x - OX) / CELL)
-	var gr := floori((pos.y - OY) / CELL)
-	if not _in_b(gr, gc): return
+func _click_cell(gc: int, gr: int) -> void:
+	if not _in_b(gr, gc) or game_over or (not _two_player and _turn != 1): return
 	var clicked := Vector2i(gc, gr)
 	if _reachable.has(clicked) and _selected.x >= 0:
 		_do_move(_selected, clicked)
 		return
-	if int(_board[gr][gc]) == 1:
+	if int(_board[gr][gc]) == _turn:
 		_selected = clicked
 		_reachable = _get_moves_from(_board, _selected)
 		queue_redraw()
+
+
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
+	var gc := floori((pos.x - OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
+	if _in_b(gr, gc):
+		_cursor = Vector2i(gc, gr)
+	_click_cell(gc, gr)
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if game_over or (not _two_player and _turn != 1):
+		return
+	var active_p := 1 if (_two_player and _turn == -1) else 0
+	var step := get_key_move_step(phys_key, active_p, _two_player)
+	if step != Vector2i.ZERO:
+		_cursor = Vector2i(clampi(_cursor.x + step.x, 0, 7), clampi(_cursor.y + step.y, 0, 7))
+		_show_cursor = true
+		queue_redraw()
+		return
+	if is_player_action_key(phys_key, active_p, _two_player):
+		_show_cursor = true
+		_click_cell(_cursor.x, _cursor.y)
 
 
 func _draw() -> void:
@@ -181,11 +211,16 @@ func _draw() -> void:
 		var ctr := Vector2(OX + dp.x * CELL + CELL * 0.5, OY + dp.y * CELL + CELL * 0.5)
 		draw_circle(ctr, 6.5, Color(0.24, 0.92, 0.40, 0.85))
 
+	if _show_cursor and not game_over and (_two_player or _turn == 1):
+		draw_rect(Rect2(OX + _cursor.x * CELL + 2, OY + _cursor.y * CELL + 2, CELL - 4, CELL - 4), Color(0.95, 0.78, 0.22) if _turn == 1 else Color(0.32, 0.72, 0.98), false, 2.5)
+
 	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.06, 0.08, 0.07))
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
 	draw_string(f, Vector2(446, 56), "УГОЛКИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
 	draw_string(f, Vector2(446, 98), "Ходів: %d" % _turns_count, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.86, 0.94, 0.86))
-	draw_string(f, Vector2(446, 138), "Ваша ціль:", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
-	draw_string(f, Vector2(446, 155), "верхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30))
+	var ct_lbl := (ConfigManager.t("mg_cor_turn_p1", "Хід Гр.1 (Золоті)") if _turn == 1 else ConfigManager.t("mg_cor_turn_p2", "Хід Гр.2 (Сині)")) if _two_player else "Ваша ціль:"
+	draw_string(f, Vector2(446, 138), ct_lbl, HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30) if _turn == 1 else Color(0.38, 0.76, 1.0))
+	draw_string(f, Vector2(446, 155), "в лівий низ" if (_two_player and _turn == -1) else "верхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.85, 0.88, 0.85))
+	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

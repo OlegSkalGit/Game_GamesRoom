@@ -22,11 +22,13 @@ const TOTAL_LEVELS := 15 # 1-12: Verified Tactics Puzzles, 13-15: AI Duels (Easy
 
 const BOARD_POS := Vector2(44.0, 56.0)
 const CELL := 48.0
+const BTN_2P := Rect2(416.0, 234.0, 192.0, 30.0)
 const BTN_PREV := Rect2(416.0, 314.0, 92.0, 30.0)
 const BTN_NEXT := Rect2(516.0, 314.0, 92.0, 30.0)
 const BTN_UNDO := Rect2(416.0, 276.0, 92.0, 30.0)
 const BTN_HINT := Rect2(516.0, 276.0, 92.0, 30.0)
 
+var _two_player: bool = false
 var _grid: Array = []
 var _lvl: int = 1
 var _hover_col: int = 3
@@ -135,7 +137,7 @@ func _do_undo() -> void:
 	var st: Dictionary = _undo_stack.pop_back()
 	_grid = st["grid"]
 	_moves_used = int(st["moves"])
-	_player_turn = true
+	_player_turn = bool(st.get("turn", true)) if _two_player else true
 	_ai_timer = 0.0
 	_drop_anim.clear()
 	_hint_col = -1
@@ -149,9 +151,10 @@ func _place_disc(col: int, player: int) -> bool:
 	var r := _drop_row(col)
 	if r < 0:
 		return false
-	if player == 1:
+	if player == 1 or _two_player:
 		_push_undo()
-		_moves_used += 1
+		if player == 1:
+			_moves_used += 1
 	_drop_anim = {"r": r, "c": col, "y": BOARD_POS.y - CELL * 0.5, "target_y": BOARD_POS.y + (float(r) + 0.5) * CELL, "p": player}
 	_hint_col = -1
 	_player_turn = false
@@ -181,22 +184,30 @@ func _finish_drop() -> void:
 				pts = 180 if _moves_used <= int(PUZZLES[_lvl - 1]["max_moves"]) else 100
 			add_score(pts)
 			AudioSfx.play_fanfare()
-			status_changed.emit(ConfigManager.t("mg_c4_win_status", "ПЕРЕМОГА на рівні %d! Клацніть «Далі» або [PgDn]") % _lvl)
+			var m1 := ConfigManager.t("mg_p1_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 1!") if _two_player else (ConfigManager.t("mg_c4_win_status", "ПЕРЕМОГА на рівні %d! Клацніть «Далі» або [PgDn]") % _lvl)
+			status_changed.emit(m1)
 		else:
 			game_over = true
-			AudioSfx.play_hit()
-			status_changed.emit(ConfigManager.t("mg_c4_lose_status", "Суперник зібрав 4 в ряд! [R] — ще раз"))
+			if _two_player:
+				AudioSfx.play_fanfare()
+				status_changed.emit(ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!"))
+			else:
+				AudioSfx.play_hit()
+				status_changed.emit(ConfigManager.t("mg_c4_lose_status", "Суперник зібрав 4 в ряд! [R] — ще раз"))
 	elif _is_board_full():
 		_winner = -1
 		game_over = true
 		status_changed.emit(ConfigManager.t("mg_c4_draw_status", "Нічия! Дошка заповнена. [R] — ще раз"))
 	elif player == 1:
 		_player_turn = false
-		_ai_timer = 0.22
-		status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
+		if _two_player:
+			status_changed.emit(ConfigManager.t("mg_c4_turn_p2", "Хід Гравця 2 (Жовті)!"))
+		else:
+			_ai_timer = 0.22
+			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
 	else:
 		_player_turn = true
-		status_changed.emit(ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used)
+		status_changed.emit(ConfigManager.t("mg_c4_turn_p1", "Хід Гравця 1 (Червоні)!") if _two_player else (ConfigManager.t("mg_c4_your_turn", "Ваш хід! (Зроблено ходів: %d)") % _moves_used))
 	queue_redraw()
 
 
@@ -329,6 +340,13 @@ func on_mouse_move(pos: Vector2) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_2P.has_point(pos):
+		_two_player = not _two_player
+		if _two_player and _lvl <= PUZZLES.size():
+			_lvl = PUZZLES.size() + 1
+		AudioSfx.play_ui_click()
+		reset_game()
+		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1)
 		AudioSfx.play_ui_click()
@@ -343,13 +361,13 @@ func on_mouse_click(pos: Vector2) -> void:
 	if BTN_HINT.has_point(pos):
 		_trigger_hint()
 		return
-	if game_over or _winner != 0 or not _player_turn or not _drop_anim.is_empty():
+	if game_over or _winner != 0 or (not _player_turn and not _two_player) or not _drop_anim.is_empty():
 		return
 	var brect := Rect2(BOARD_POS, Vector2(float(COLS) * CELL, float(ROWS) * CELL))
 	if brect.has_point(pos) or (pos.x >= BOARD_POS.x and pos.x <= brect.end.x and pos.y >= 10.0 and pos.y <= brect.end.y):
 		var col := clampi(int((pos.x - BOARD_POS.x) / CELL), 0, COLS - 1)
 		_hover_col = col
-		_place_disc(col, 1)
+		_place_disc(col, 1 if _player_turn else 2)
 
 
 func on_key_pressed(phys_key: int) -> void:
@@ -367,16 +385,15 @@ func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_H:
 		_trigger_hint()
 		return
-	if game_over or _winner != 0 or not _player_turn or not _drop_anim.is_empty():
+	if game_over or _winner != 0 or (not _player_turn and not _two_player) or not _drop_anim.is_empty():
 		return
-	if is_left_key(phys_key):
-		_hover_col = clampi(_hover_col - 1, 0, COLS - 1)
+	var active_p := 1 if (_two_player and not _player_turn) else 0
+	var step := get_key_move_step(phys_key, active_p, _two_player)
+	if step.x != 0:
+		_hover_col = clampi(_hover_col + step.x, 0, COLS - 1)
 		queue_redraw()
-	elif is_right_key(phys_key):
-		_hover_col = clampi(_hover_col + 1, 0, COLS - 1)
-		queue_redraw()
-	elif is_action_key(phys_key) or is_down_key(phys_key):
-		_place_disc(_hover_col, 1)
+	elif is_player_action_key(phys_key, active_p, _two_player) or step.y > 0:
+		_place_disc(_hover_col, 1 if _player_turn else 2)
 
 
 func step_game(delta: float) -> void:
@@ -389,7 +406,7 @@ func step_game(delta: float) -> void:
 		else:
 			queue_redraw()
 		return
-	if _winner == 0 and not game_over and not _player_turn:
+	if _winner == 0 and not game_over and not _player_turn and not _two_player:
 		_ai_timer -= delta
 		if _ai_timer <= 0.0:
 			var col := _choose_ai_col()
@@ -402,9 +419,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.13))
 
 	# Drop preview disc above column
-	if _winner == 0 and not game_over and _player_turn and _drop_row(_hover_col) >= 0:
+	if _winner == 0 and not game_over and (_player_turn or _two_player) and _drop_row(_hover_col) >= 0:
 		var hx := BOARD_POS.x + (float(_hover_col) + 0.5) * CELL
-		draw_circle(Vector2(hx, 30.0), 17.0, Color(0.95, 0.24, 0.22, 0.90))
+		var prev_col := Color(0.95, 0.24, 0.22, 0.90) if _player_turn else Color(0.98, 0.80, 0.16, 0.92)
+		draw_circle(Vector2(hx, 30.0), 17.0, prev_col)
 		draw_circle(Vector2(hx, 30.0), 17.0, Color(1.0, 0.85, 0.65, 0.85), false, 2.0)
 
 	# Hint outline above column
@@ -452,12 +470,13 @@ func _draw() -> void:
 	draw_string(f, Vector2(414, 108), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.86, 0.92, 0.96))
 
 	draw_circle(Vector2(436, 146), 12.0, Color(0.92, 0.20, 0.20))
-	draw_string(f, Vector2(458, 151), ConfigManager.t("mg_c4_you", "Ви (Червоні)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
+	draw_string(f, Vector2(458, 151), ConfigManager.t("mg_c4_p1", "Гр.1 (Червоні)") if _two_player else ConfigManager.t("mg_c4_you", "Ви (Червоні)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
 	draw_circle(Vector2(436, 178), 12.0, Color(0.98, 0.80, 0.16))
-	draw_string(f, Vector2(458, 183), ConfigManager.t("mg_c4_opp", "Суперник (Жовті)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
+	draw_string(f, Vector2(458, 183), ConfigManager.t("mg_c4_p2", "Гр.2 (Жовті)") if _two_player else ConfigManager.t("mg_c4_opp", "Суперник (Жовті)"), HORIZONTAL_ALIGNMENT_LEFT, 150, 14, Color.WHITE)
 
-	draw_string(f, Vector2(414, 224), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.95, 0.60))
+	draw_string(f, Vector2(414, 214), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.95, 0.60))
 
+	draw_mode_btn(self, BTN_2P, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _winner == 0, Color(0.32, 0.68, 0.92))
 	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint_h", "Підказка [H]"), _winner == 0 and _player_turn, Color(0.28, 0.86, 0.48))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))

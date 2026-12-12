@@ -7,8 +7,10 @@ const GOAL_BOT := 262.0
 const MALLET_R := 20.0
 const PUCK_R := 13.0
 const BTN_PREV := Rect2(14.0, 10.0, 82.0, 26.0)
+const BTN_MODE := Rect2(420.0, 10.0, 114.0, 26.0)
 const BTN_NEXT := Rect2(544.0, 10.0, 82.0, 26.0)
 
+var _two_player: bool = false
 var _lvl: int = 1
 var _p_pos: Vector2 = Vector2(120, 204)
 var _p_vel: Vector2 = Vector2.ZERO
@@ -93,10 +95,13 @@ func _hit_mallet(m_pos: Vector2, m_vel: Vector2) -> void:
 
 
 func on_mouse_move(pos: Vector2) -> void:
+	if _two_player:
+		return
 	_mouse_target = Vector2(clampf(pos.x, RINK.position.x + MALLET_R, 320.0 - MALLET_R), clampf(pos.y, RINK.position.y + MALLET_R, RINK.end.y - MALLET_R))
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos): _two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
 	if BTN_PREV.has_point(pos): _load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1); AudioSfx.play_ui_click(); return
 	if BTN_NEXT.has_point(pos): _load_level(1 if _lvl >= TOTAL_LEVELS else _lvl + 1); AudioSfx.play_ui_click(); return
 	on_mouse_move(pos)
@@ -111,31 +116,34 @@ func step_game(delta: float) -> void:
 	if game_over or _stage_clear:
 		queue_redraw(); return
 
-	# Move player mallet (WASD or mouse)
-	var kdir := Vector2.ZERO
-	if is_left_held(): kdir.x -= 1.0
-	if is_right_held(): kdir.x += 1.0
-	if is_up_held(): kdir.y -= 1.0
-	if is_down_held(): kdir.y += 1.0
+	# Move P1 mallet (1P: WASD/Arrows/mouse; 2P: WASD + Space sprint)
+	var kdir := get_move_vec(0, _two_player)
 	var old_p := _p_pos
+	var p1_spd := 500.0 if (_two_player and is_player_action_held(0, true)) else 380.0
 	if kdir.length() > 0.1:
-		_p_pos += kdir.normalized() * 380.0 * delta
+		_p_pos += kdir.normalized() * p1_spd * delta
 		_mouse_target = _p_pos
-	else:
+	elif not _two_player:
 		_p_pos = _p_pos.move_toward(_mouse_target, 560.0 * delta)
 	_p_pos.x = clampf(_p_pos.x, RINK.position.x + MALLET_R, 320.0 - MALLET_R)
 	_p_pos.y = clampf(_p_pos.y, RINK.position.y + MALLET_R, RINK.end.y - MALLET_R)
 	_p_vel = (_p_pos - old_p) / maxf(delta, 0.001)
 
-	# AI Mallet (tracks puck offensively if on right side, defends center goal if on left)
+	# Move P2 mallet (2P: Arrows + Ctrl/NumPad0 sprint; 1P: AI)
 	var old_ai := _ai_pos
-	var ai_spd := 220.0 + float(_lvl) * 28.0
-	var ai_tx := 536.0
-	var ai_ty := clampf(_puck_pos.y, GOAL_TOP + 12.0, GOAL_BOT - 12.0)
-	if _puck_pos.x > 310.0 and _puck_pos.x < _ai_pos.x + 10.0:
-		ai_tx = clampf(_puck_pos.x + 12.0, 320.0 + MALLET_R, RINK.end.x - MALLET_R)
-		ai_ty = clampf(_puck_pos.y, RINK.position.y + MALLET_R, RINK.end.y - MALLET_R)
-	_ai_pos = _ai_pos.move_toward(Vector2(ai_tx, ai_ty), ai_spd * delta)
+	if _two_player:
+		var kdir2 := get_move_vec(1, true)
+		var p2_spd := 500.0 if is_player_action_held(1, true) else 380.0
+		if kdir2.length() > 0.1:
+			_ai_pos += kdir2.normalized() * p2_spd * delta
+	else:
+		var ai_spd := 220.0 + float(_lvl) * 28.0
+		var ai_tx := 536.0
+		var ai_ty := clampf(_puck_pos.y, GOAL_TOP + 12.0, GOAL_BOT - 12.0)
+		if _puck_pos.x > 310.0 and _puck_pos.x < _ai_pos.x + 10.0:
+			ai_tx = clampf(_puck_pos.x + 12.0, 320.0 + MALLET_R, RINK.end.x - MALLET_R)
+			ai_ty = clampf(_puck_pos.y, RINK.position.y + MALLET_R, RINK.end.y - MALLET_R)
+		_ai_pos = _ai_pos.move_toward(Vector2(ai_tx, ai_ty), ai_spd * delta)
 	_ai_pos.x = clampf(_ai_pos.x, 320.0 + MALLET_R, RINK.end.x - MALLET_R)
 	_ai_pos.y = clampf(_ai_pos.y, RINK.position.y + MALLET_R, RINK.end.y - MALLET_R)
 	_ai_vel = (_ai_pos - old_ai) / maxf(delta, 0.001)
@@ -166,10 +174,13 @@ func step_game(delta: float) -> void:
 		if _puck_pos.x < RINK.position.x + PUCK_R:
 			if in_goal_y:
 				_ai_goals += 1
-				AudioSfx.play_hit()
+				AudioSfx.play_fanfare() if (_two_player and _ai_goals >= _target_goals) else AudioSfx.play_hit()
 				if _ai_goals >= _target_goals:
 					game_over = true
-					status_changed.emit(ConfigManager.t("mg_ah_lose", "AI переміг %d:%d! [R] — реванш") % [_p_goals, _ai_goals])
+					if _two_player:
+						status_changed.emit(ConfigManager.t("mg_p2_wins_score", "ПЕРЕМОГА ГРАВЦЯ 2 (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
+					else:
+						status_changed.emit(ConfigManager.t("mg_ah_lose", "AI переміг %d:%d! [R] — реванш") % [_p_goals, _ai_goals])
 				else:
 					_reset_round(1)
 				queue_redraw(); return
@@ -180,11 +191,16 @@ func step_game(delta: float) -> void:
 				add_score(120)
 				AudioSfx.play_goal()
 				if _p_goals >= _target_goals:
-					_stage_clear = true
-					_solved_lvls[_lvl] = true
-					add_score(200)
-					AudioSfx.play_fanfare()
-					status_changed.emit(ConfigManager.t("mg_ah_win", "ПЕРЕМОГА на Арені %d! Натисніть «Наст. ▶» або [PgDn]") % _lvl)
+					if _two_player:
+						game_over = true
+						AudioSfx.play_fanfare()
+						status_changed.emit(ConfigManager.t("mg_p1_wins_score", "ПЕРЕМОГА ГРАВЦЯ 1 (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
+					else:
+						_stage_clear = true
+						_solved_lvls[_lvl] = true
+						add_score(200)
+						AudioSfx.play_fanfare()
+						status_changed.emit(ConfigManager.t("mg_ah_win", "ПЕРЕМОГА на Арені %d! Натисніть «Наст. ▶» або [PgDn]") % _lvl)
 				else:
 					_reset_round(-1)
 				queue_redraw(); return
@@ -236,10 +252,15 @@ func _draw() -> void:
 	draw_string(f, Vector2(110, 28), ConfigManager.t("mg_ah_arena", "АРЕНА %d/%d") % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_LEFT, 130, 15, Color(0.36, 0.88, 1.0))
 	draw_string(f, Vector2(240, 29), ConfigManager.t("mg_ah_score", "%d  :  %d   (до %d)") % [_p_goals, _ai_goals, _target_goals], HORIZONTAL_ALIGNMENT_CENTER, 160, 17, Color(1.0, 0.88, 0.38))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
+	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _stage_clear else Color(0.82, 0.66, 0.28))
 
 	if _stage_clear:
 		draw_rect(Rect2(130, 368, 380, 28), Color(0.10, 0.44, 0.20, 0.94))
 		draw_string(f, Vector2(130, 387), ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА %d:%d! «Наст. ▶» або [PgDn]") % [_p_goals, _ai_goals], HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
 	elif game_over:
-		draw_game_over_banner()
+		if _two_player:
+			var ov := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_goals > _ai_goals else ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)")) % [_p_goals, _ai_goals]
+			draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ov)
+		else:
+			draw_game_over_banner()

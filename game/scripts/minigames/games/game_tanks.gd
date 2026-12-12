@@ -5,6 +5,9 @@ const ROWS := 12
 const CELL := 32.0
 const OX := 64.0
 const OY := 8.0
+const BTN_MODE := Rect2(2.0, 10.0, 60.0, 26.0)
+const P1_SPAWN := Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+const P2_SPAWN := Vector2(OX + 10 * CELL + 16, OY + 10 * CELL + 16)
 
 const MAPS := [
 	["................", "..BB.B....B.BB..", "..BB.B....B.BB..", "................", ".F............F.", ".......SS.......", "..BB.B....B.BB..", "..BB.B....B.BB..", "................", "................", "......BBBB......", "......BEEB......"],
@@ -22,11 +25,17 @@ const MAPS := [
 ]
 
 # 0=empty, 1=brick, 2=steel, 3=base eagle, 4=water moat, 5=camo foliage
+var _two_player: bool = false
 var _grid: Array = []
-var _p_pos: Vector2 = Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+var _p_pos: Vector2 = P1_SPAWN
 var _p_dir: Vector2 = Vector2(0, -1)
 var _shoot_cd: float = 0.0
 var _lives: int = 3
+var _p2_pos: Vector2 = P2_SPAWN
+var _p2_dir: Vector2 = Vector2(0, -1)
+var _p2_shoot_cd: float = 0.0
+var _p2_lives: int = 3
+var _p2_star_lvl: int = 0
 var _wave: int = 1
 var _star_lvl: int = 0
 var _shovel_t: float = 0.0
@@ -46,13 +55,24 @@ func get_controls_hint() -> String:
 
 
 func reset_game() -> void:
-	_lives = 3; _wave = 1; _star_lvl = 0; _shovel_t = 0.0
+	_lives = 3; _p2_lives = 3; _wave = 1; _star_lvl = 0; _p2_star_lvl = 0; _shovel_t = 0.0
 	_build_map()
-	_p_pos = Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+	_p_pos = P1_SPAWN
 	_p_dir = Vector2(0, -1)
+	_shoot_cd = 0.0
+	_p2_pos = P2_SPAWN
+	_p2_dir = Vector2(0, -1)
+	_p2_shoot_cd = 0.0
 	_bullets.clear(); _booms.clear(); _drops.clear()
 	_spawn_enemies()
 	super.reset_game()
+
+
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
 
 
 func _build_map() -> void:
@@ -124,6 +144,36 @@ func on_key_pressed(phys_key: int) -> void:
 		_build_map(); _spawn_enemies(); _bullets.clear(); queue_redraw()
 
 
+func _step_human_tank(pos: Vector2, dir: Vector2, cd: float, star: int, lives: int, player_idx: int, delta: float) -> Dictionary:
+	cd = maxf(0.0, cd - delta)
+	if lives <= 0:
+		return {"pos": pos, "dir": dir, "cd": cd, "star": star, "lives": lives}
+	var raw_mv := get_move_vec(player_idx, _two_player)
+	var mv := Vector2.ZERO
+	if absf(raw_mv.x) > 0.1: mv = Vector2(signf(raw_mv.x), 0.0)
+	elif absf(raw_mv.y) > 0.1: mv = Vector2(0.0, signf(raw_mv.y))
+	if mv != Vector2.ZERO:
+		dir = mv
+		var np := pos + mv * 128.0 * delta
+		if not _collides_world(np, 12.5):
+			pos = np
+	for di in range(_drops.size() - 1, -1, -1):
+		if pos.distance_to(_drops[di]["pos"]) < 20.0:
+			var dk := str(_drops[di]["kind"])
+			if dk == "star": star = mini(star + 1, 2)
+			elif dk == "shovel": _shovel_t = 12.0; _set_fortress(2)
+			else: lives += 1
+			add_score(100)
+			AudioSfx.play_powerup()
+			_drops.remove_at(di)
+	var reload_t := 0.19 if star >= 1 else 0.34
+	if is_player_action_held(player_idx, _two_player) and cd <= 0.0:
+		cd = reload_t
+		_bullets.append({"pos": pos + dir * 13.0, "vel": dir * (360.0 if star >= 1 else 310.0), "from_player": true, "pierce": star >= 2})
+		AudioSfx.play_explosion()
+	return {"pos": pos, "dir": dir, "cd": cd, "star": star, "lives": lives}
+
+
 func step_game(delta: float) -> void:
 	_anim_t += delta
 	for i in range(_booms.size() - 1, -1, -1):
@@ -138,34 +188,11 @@ func step_game(delta: float) -> void:
 		if _shovel_t <= 0.0:
 			_set_fortress(1)
 
-	var mv := Vector2.ZERO
-	if is_left_held(): mv = Vector2(-1, 0)
-	elif is_right_held(): mv = Vector2(1, 0)
-	elif is_up_held(): mv = Vector2(0, -1)
-	elif is_down_held(): mv = Vector2(0, 1)
-
-	if mv != Vector2.ZERO:
-		_p_dir = mv
-		var np := _p_pos + mv * 128.0 * delta
-		if not _collides_world(np, 12.5):
-			_p_pos = np
-
-	for di in range(_drops.size() - 1, -1, -1):
-		if _p_pos.distance_to(_drops[di]["pos"]) < 20.0:
-			var dk := str(_drops[di]["kind"])
-			if dk == "star": _star_lvl = mini(_star_lvl + 1, 2)
-			elif dk == "shovel": _shovel_t = 12.0; _set_fortress(2)
-			else: _lives += 1
-			add_score(100)
-			AudioSfx.play_powerup()
-			_drops.remove_at(di)
-
-	_shoot_cd = maxf(0.0, _shoot_cd - delta)
-	var reload_t := 0.19 if _star_lvl >= 1 else 0.34
-	if is_action_held() and _shoot_cd <= 0.0:
-		_shoot_cd = reload_t
-		_bullets.append({"pos": _p_pos + _p_dir * 13.0, "vel": _p_dir * (360.0 if _star_lvl >= 1 else 310.0), "from_player": true, "pierce": _star_lvl >= 2})
-		AudioSfx.play_explosion()
+	var r1 := _step_human_tank(_p_pos, _p_dir, _shoot_cd, _star_lvl, _lives, 0, delta)
+	_p_pos = r1["pos"]; _p_dir = r1["dir"]; _shoot_cd = float(r1["cd"]); _star_lvl = int(r1["star"]); _lives = int(r1["lives"])
+	if _two_player:
+		var r2 := _step_human_tank(_p2_pos, _p2_dir, _p2_shoot_cd, _p2_star_lvl, _p2_lives, 1, delta)
+		_p2_pos = r2["pos"]; _p2_dir = r2["dir"]; _p2_shoot_cd = float(r2["cd"]); _p2_star_lvl = int(r2["star"]); _p2_lives = int(r2["lives"])
 
 	for e in _enemies:
 		var ep: Vector2 = e["pos"]
@@ -253,30 +280,41 @@ func step_game(delta: float) -> void:
 			if hit_e:
 				_bullets.remove_at(bi)
 		else:
-			if bp.distance_to(_p_pos) < 15.0:
+			if _lives > 0 and bp.distance_to(_p_pos) < 15.0:
 				_booms.append({"pos": _p_pos, "t": 0.35})
 				_bullets.remove_at(bi)
 				_lives -= 1
 				_star_lvl = 0
 				AudioSfx.play_hit()
-				if _lives <= 0:
-					game_over = true
-					status_changed.emit("Танк знищено!")
-				else:
-					_p_pos = Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+				_p_pos = P1_SPAWN
+			elif _two_player and _p2_lives > 0 and bp.distance_to(_p2_pos) < 15.0:
+				_booms.append({"pos": _p2_pos, "t": 0.35})
+				_bullets.remove_at(bi)
+				_p2_lives -= 1
+				_p2_star_lvl = 0
+				AudioSfx.play_hit()
+				_p2_pos = P2_SPAWN
+			if _lives <= 0 and (not _two_player or _p2_lives <= 0):
+				game_over = true
+				status_changed.emit("Танк знищено!" if not _two_player else ConfigManager.t("mg_tanks_both_lost", "Обидва танки знищено!"))
 
 	if _enemies.is_empty() and not game_over:
 		_wave += 1
 		add_score(250 + _wave * 40)
 		AudioSfx.play_fanfare()
 		_bullets.clear()
-		_p_pos = Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
+		_p_pos = P1_SPAWN
 		_p_dir = Vector2.UP
+		_p2_pos = P2_SPAWN
+		_p2_dir = Vector2.UP
 		_build_map()
 		_spawn_enemies()
 
 	if not game_over:
-		status_changed.emit("Хвиля %d/%d  |  Життів: %d  |  Рівень гармати: %d" % [_wave, MAPS.size(), _lives, _star_lvl + 1])
+		if _two_player:
+			status_changed.emit(ConfigManager.t("mg_tanks_status_2p", "Хвиля %d/%d  |  Гр.1 ♥%d  Гр.2 ♥%d") % [_wave, MAPS.size(), maxi(0, _lives), maxi(0, _p2_lives)])
+		else:
+			status_changed.emit("Хвиля %d/%d  |  Життів: %d  |  Рівень гармати: %d" % [_wave, MAPS.size(), _lives, _star_lvl + 1])
 	queue_redraw()
 
 
@@ -319,7 +357,10 @@ func _draw() -> void:
 					p + Vector2(16, 22), p + Vector2(10, 26), p + Vector2(5, 14)
 				]), Color(0.95, 0.78, 0.20))
 
-	_draw_tank(_p_pos, _p_dir, Color(0.84, 0.70, 0.22))
+	if _lives > 0:
+		_draw_tank(_p_pos, _p_dir, Color(0.84, 0.70, 0.22))
+	if _two_player and _p2_lives > 0:
+		_draw_tank(_p2_pos, _p2_dir, Color(0.22, 0.78, 0.92))
 	for e in _enemies:
 		var k := int(e.get("kind", 0))
 		var ecol := Color(0.66, 0.72, 0.78)
@@ -346,4 +387,11 @@ func _draw() -> void:
 	for bm in _booms:
 		var t := float(bm["t"])
 		draw_circle(bm["pos"], (0.35 - t) * 55.0 + 4.0, Color(1.0, 0.55, 0.14, t * 2.5))
+	draw_ui_btn(self, BTN_MODE, "2P" if _two_player else "1P", _two_player, Color(0.28, 0.86, 0.56) if _two_player else Color(0.45, 0.74, 0.98))
+	draw_string(f, Vector2(4, 56), "P1 ♥%d" % maxi(0, _lives), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.95, 0.82, 0.34))
+	draw_string(f, Vector2(4, 72), "★%d" % (_star_lvl + 1), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.95, 0.82, 0.34))
+	draw_string(f, Vector2(580, 26), "W%d" % _wave, HORIZONTAL_ALIGNMENT_CENTER, 56, 13, Color(0.85, 0.90, 0.95))
+	if _two_player:
+		draw_string(f, Vector2(580, 56), "P2 ♥%d" % maxi(0, _p2_lives), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.32, 0.86, 0.98))
+		draw_string(f, Vector2(580, 72), "★%d" % (_p2_star_lvl + 1), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.32, 0.86, 0.98))
 	draw_game_over_banner()

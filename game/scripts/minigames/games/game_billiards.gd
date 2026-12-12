@@ -14,7 +14,12 @@ const POCKETS := [
 ]
 
 const BTN_PREV := Rect2(14.0, 12.0, 80.0, 26.0)
+const BTN_MODE := Rect2(316.0, 12.0, 108.0, 26.0)
 const BTN_NEXT := Rect2(546.0, 12.0, 80.0, 26.0)
+
+var _two_player: bool = false
+var _kb_power: float = 560.0
+var _winner_2p: int = 0
 
 # Curated Trick-Shot & Clear Levels (1-10) + Full 8-Ball Racks (11-12)
 # Types: 0=cue, 1..7=solid, 8=8-ball, 9..15=stripe
@@ -96,6 +101,7 @@ func _load_level(lv: int) -> void:
 	_potted_this_turn.clear()
 	_scratch_this_turn = false
 	_won_stage = false
+	_winner_2p = 0
 	game_over = false
 	var spec: Dictionary = LEVELS[_lvl - 1]
 	_shots_left = int(spec.get("shots", 10))
@@ -154,7 +160,7 @@ func _shoot(dir: Vector2, power: float) -> void:
 	_pull_power = 0.0
 	_potted_this_turn.clear()
 	_scratch_this_turn = false
-	if _player_turn and _lvl <= 10:
+	if _player_turn and not _two_player and _lvl <= 10:
 		_shots_left -= 1
 	AudioSfx.play_paddle_hit()
 
@@ -162,6 +168,7 @@ func _shoot(dir: Vector2, power: float) -> void:
 func _resolve_turn_end() -> void:
 	var potted_8 := 8 in _potted_this_turn
 	var is_duel := bool(LEVELS[_lvl - 1].get("rack", false))
+	var turn_based := is_duel or _two_player
 	var actor_group := _player_group if _player_turn else (0 if _player_group == 0 else (3 - _player_group))
 
 	# Assign group on first non-8 pot in 8-Ball Duel
@@ -184,13 +191,20 @@ func _resolve_turn_end() -> void:
 			_balls[ci]["alive"] = true
 			_balls[ci]["v"] = Vector2.ZERO
 			_balls[ci]["p"] = Vector2(180.0, 200.0)
-			_ball_in_hand = _player_turn or not is_duel
+			_ball_in_hand = _player_turn or _two_player or not is_duel
 
 	if potted_8:
 		var had_own := _remaining_targets(actor_group) > 0
 		# Check if actor cleared group BEFORE this turn ended (note remaining checks alive balls now; if no targets remain & no scratch, legal 8-ball!)
 		if _scratch_this_turn or had_own:
-			if _player_turn or not is_duel:
+			if _two_player:
+				_winner_2p = 2 if _player_turn else 1
+				game_over = true
+				AudioSfx.play_fanfare()
+				var k_f := "mg_bl_2p_foul_p1" if _player_turn else "mg_bl_2p_foul_p2"
+				var def_f := "ФОЛ ГРАВЦЯ 1 НА 8-ЦІ! ПЕРЕМІГ ГРАВЕЦЬ 2!" if _player_turn else "ФОЛ ГРАВЦЯ 2 НА 8-ЦІ! ПЕРЕМІГ ГРАВЕЦЬ 1!"
+				status_changed.emit(ConfigManager.t(k_f, def_f))
+			elif _player_turn or not is_duel:
 				game_over = true
 				AudioSfx.play_hit()
 				status_changed.emit(ConfigManager.t("mg_bl_foul8", "ФОЛ НА 8-ЦІ! Передчасне забиття чорної кулі. [R] — заново"))
@@ -201,7 +215,14 @@ func _resolve_turn_end() -> void:
 				AudioSfx.play_fanfare()
 				status_changed.emit(ConfigManager.t("mg_bl_ai_foul8", "AI сфолив на 8-ці! ПЕРЕМОГА!"))
 		else:
-			if _player_turn or not is_duel:
+			if _two_player:
+				_winner_2p = 1 if _player_turn else 2
+				game_over = true
+				AudioSfx.play_fanfare()
+				var k_w := "mg_p1_wins_title" if _player_turn else "mg_p2_wins_title"
+				var def_w := "ПЕРЕМІГ ГРАВЕЦЬ 1!" if _player_turn else "ПЕРЕМІГ ГРАВЕЦЬ 2!"
+				status_changed.emit(ConfigManager.t(k_w, def_w))
+			elif _player_turn or not is_duel:
 				_won_stage = true
 				_solved_lvls[_lvl] = true
 				add_score(250 + maxi(0, _shots_left) * 40)
@@ -214,7 +235,7 @@ func _resolve_turn_end() -> void:
 		queue_redraw()
 		return
 
-	if not is_duel and _shots_left <= 0:
+	if not turn_based and _shots_left <= 0:
 		game_over = true
 		AudioSfx.play_hit()
 		status_changed.emit(ConfigManager.t("mg_bl_no_shots", "Удари закінчились! [R] — повторити рівень"))
@@ -228,15 +249,21 @@ func _resolve_turn_end() -> void:
 		elif actor_group == 1 and ti >= 1 and ti <= 7: potted_own = true
 		elif actor_group == 2 and ti >= 9 and ti <= 15: potted_own = true
 
-	if is_duel:
+	if turn_based:
 		if _scratch_this_turn or not potted_own:
 			_player_turn = not _player_turn
-			_ball_in_hand = _scratch_this_turn and _player_turn
-		if not _player_turn:
+			_ball_in_hand = _scratch_this_turn
+		if not _player_turn and not _two_player:
 			_ai_wait = 0.65
 			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника AI..."))
 		else:
-			status_changed.emit(ConfigManager.t("mg_bl_your_turn", "Ваш хід! %s") % (ConfigManager.t("mg_bl_ball_in_hand", "(Куля в руці: клік по столу)") if _ball_in_hand else ""))
+			var bih := ConfigManager.t("mg_bl_ball_in_hand", "(Куля в руці: клік по столу)") if _ball_in_hand else ""
+			if _two_player:
+				var tk := "mg_bl_turn_p1" if _player_turn else "mg_bl_turn_p2"
+				var tdef := "Хід Гравця 1! %s" if _player_turn else "Хід Гравця 2! %s"
+				status_changed.emit(ConfigManager.t(tk, tdef) % bih)
+			else:
+				status_changed.emit(ConfigManager.t("mg_bl_your_turn", "Ваш хід! %s") % bih)
 	else:
 		status_changed.emit(ConfigManager.t("mg_bl_shots_rem", "Залишилось ударів: %d | Цільових куль: %d") % [_shots_left, _remaining_targets(actor_group)])
 	queue_redraw()
@@ -276,7 +303,16 @@ func _ai_shoot() -> void:
 	_shoot(best_dir, clampf(480.0 + randf_range(-60, 120), 340.0, 680.0))
 
 
+func _is_cue_spot_clear(ci: int, pos: Vector2) -> bool:
+	for i in range(_balls.size()):
+		if i != ci and bool(_balls[i]["alive"]) and pos.distance_to(_balls[i]["p"]) < BALL_RAD * 2.2:
+			return false
+	return true
+
+
 func on_mouse_move(pos: Vector2) -> void:
+	if not _player_turn and not _two_player:
+		return
 	_aim_pos = pos
 	if _pulling and not _moving:
 		var ci := _cue_idx()
@@ -287,11 +323,18 @@ func on_mouse_move(pos: Vector2) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		if _two_player and _lvl < 11:
+			_lvl = 11
+		AudioSfx.play_ui_click()
+		reset_game()
+		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1); AudioSfx.play_ui_click(); return
 	if BTN_NEXT.has_point(pos):
 		_load_level(1 if _lvl >= TOTAL_LEVELS else _lvl + 1); AudioSfx.play_ui_click(); return
-	if _moving or _won_stage or game_over or not _player_turn:
+	if _moving or _won_stage or game_over or (not _player_turn and not _two_player):
 		return
 	var ci := _cue_idx()
 	if ci < 0: return
@@ -300,11 +343,7 @@ func on_mouse_click(pos: Vector2) -> void:
 			clampf(pos.x, TABLE_RECT.position.x + BALL_RAD + 2.0, TABLE_RECT.end.x - BALL_RAD - 2.0),
 			clampf(pos.y, TABLE_RECT.position.y + BALL_RAD + 2.0, TABLE_RECT.end.y - BALL_RAD - 2.0)
 		)
-		var clear := true
-		for i in range(_balls.size()):
-			if i != ci and bool(_balls[i]["alive"]) and clamped.distance_to(_balls[i]["p"]) < BALL_RAD * 2.2:
-				clear = false; break
-		if clear:
+		if _is_cue_spot_clear(ci, clamped):
 			_balls[ci]["p"] = clamped
 			_ball_in_hand = false
 			AudioSfx.play_switch()
@@ -316,7 +355,7 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func on_mouse_release(_pos: Vector2) -> void:
-	if _pulling and not _moving and not _won_stage and not game_over and _player_turn:
+	if _pulling and not _moving and not _won_stage and not game_over and (_player_turn or _two_player):
 		var ci := _cue_idx()
 		if ci >= 0:
 			var d := _aim_pos - (_balls[ci]["p"] as Vector2)
@@ -328,20 +367,48 @@ func on_mouse_release(_pos: Vector2) -> void:
 func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_PAGEUP: _load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1); return
 	if phys_key == KEY_PAGEDOWN: _load_level(1 if _lvl >= TOTAL_LEVELS else _lvl + 1); return
-	if is_action_key(phys_key) and not _moving and not _won_stage and not game_over and _player_turn:
+	if _moving or _won_stage or game_over or (not _player_turn and not _two_player):
+		return
+	var active_p := 1 if (_two_player and not _player_turn) else 0
+	if is_player_action_key(phys_key, active_p, _two_player):
 		var ci := _cue_idx()
 		if ci >= 0:
+			if _ball_in_hand:
+				if _is_cue_spot_clear(ci, _balls[ci]["p"]):
+					_ball_in_hand = false
+					AudioSfx.play_switch()
+					queue_redraw()
+				return
 			var d := _aim_pos - (_balls[ci]["p"] as Vector2)
 			if d.length() < 4.0: d = Vector2.RIGHT
-			_shoot(d, 560.0)
+			_shoot(d, _kb_power)
 
 
 func step_game(delta: float) -> void:
-	if not _player_turn and not _moving and not _won_stage and not game_over:
+	if not _player_turn and not _two_player and not _moving and not _won_stage and not game_over:
 		_ai_wait -= delta
 		if _ai_wait <= 0.0:
 			_ai_shoot()
 		return
+	if not _moving and not _won_stage and not game_over and (_player_turn or _two_player):
+		var active_p := 1 if (_two_player and not _player_turn) else 0
+		var mv := get_move_vec(active_p, _two_player)
+		if mv != Vector2.ZERO:
+			var ci := _cue_idx()
+			if ci >= 0:
+				var cp: Vector2 = _balls[ci]["p"]
+				if _ball_in_hand:
+					cp += mv.normalized() * 190.0 * delta
+					cp.x = clampf(cp.x, TABLE_RECT.position.x + BALL_RAD + 2.0, TABLE_RECT.end.x - BALL_RAD - 2.0)
+					cp.y = clampf(cp.y, TABLE_RECT.position.y + BALL_RAD + 2.0, TABLE_RECT.end.y - BALL_RAD - 2.0)
+					_balls[ci]["p"] = cp
+				else:
+					var d := _aim_pos - cp
+					var ang := d.angle() if d.length_squared() > 1.0 else 0.0
+					ang += mv.x * 1.9 * delta
+					_aim_pos = cp + Vector2.from_angle(ang) * 145.0
+					_kb_power = clampf(_kb_power - mv.y * 340.0 * delta, 160.0, 840.0)
+				queue_redraw()
 	if not _moving:
 		return
 
@@ -447,7 +514,7 @@ func _draw() -> void:
 			draw_string(f, p + Vector2(-4.5, 3.2), str(t), HORIZONTAL_ALIGNMENT_CENTER, 9, 8, Color.BLACK)
 
 	# Aim guide & cue stick
-	if not _moving and not _won_stage and not game_over and _player_turn:
+	if not _moving and not _won_stage and not game_over and (_player_turn or _two_player):
 		var ci := _cue_idx()
 		if ci >= 0:
 			var cp: Vector2 = _balls[ci]["p"]
@@ -455,15 +522,22 @@ func _draw() -> void:
 			if dir.length() > 3.0:
 				var u := dir.normalized()
 				draw_line(cp, cp + u * 210.0, Color(1.0, 1.0, 1.0, 0.40), 1.5)
-				var back_off := 16.0 + (_pull_power / 840.0) * 46.0 if _pulling else 18.0
-				draw_line(cp - u * back_off, cp - u * (back_off + 125.0), Color(0.84, 0.66, 0.36), 5.0)
-				draw_line(cp - u * back_off, cp - u * (back_off + 14.0), Color(0.22, 0.66, 0.92), 5.0)
+				var disp_pwr := _pull_power if _pulling else _kb_power
+				var back_off := 16.0 + (disp_pwr / 840.0) * 46.0 if (_pulling or not is_equal_approx(_kb_power, 560.0)) else 18.0
+				draw_line(cp - u * back_off, cp - u * (back_off + 125.0), Color(0.84, 0.66, 0.36) if _player_turn else Color(0.76, 0.44, 0.36), 5.0)
+				draw_line(cp - u * back_off, cp - u * (back_off + 14.0), Color(0.22, 0.66, 0.92) if _player_turn else Color(0.96, 0.36, 0.34), 5.0)
 
 	# Top HUD bar
-	draw_string(f, Vector2(104, 30), ConfigManager.t("mg_bl_lvl_hdr", "Рівень %d/%d: %s") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(LEVELS[_lvl - 1]["name"]))], HORIZONTAL_ALIGNMENT_LEFT, 290, 14, Color(1.0, 0.86, 0.38))
-	var grp_str := ConfigManager.t("mg_bl_grp_any", "Усі") if _player_group == 0 else (ConfigManager.t("mg_bl_grp_solids", "Цілі") if _player_group == 1 else ConfigManager.t("mg_bl_grp_stripes", "Смугасті"))
-	var right_info := (ConfigManager.t("mg_bl_shots", "Удари: %d") % _shots_left) if _lvl <= 10 else (ConfigManager.t("mg_bl_group", "Група: %s") % grp_str)
-	draw_string(f, Vector2(360, 30), right_info, HORIZONTAL_ALIGNMENT_RIGHT, 175, 14, Color(0.36, 0.92, 1.0))
+	draw_string(f, Vector2(100, 30), ConfigManager.t("mg_bl_lvl_hdr", "Рівень %d/%d: %s") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(LEVELS[_lvl - 1]["name"]))], HORIZONTAL_ALIGNMENT_LEFT, 212, 13, Color(1.0, 0.86, 0.38))
+	draw_mode_btn(self, BTN_MODE, _two_player)
+	var active_grp := _player_group if (_player_turn or not _two_player or _player_group == 0) else (3 - _player_group)
+	var grp_str := ConfigManager.t("mg_bl_grp_any", "Усі") if active_grp == 0 else (ConfigManager.t("mg_bl_grp_solids", "Цілі") if active_grp == 1 else ConfigManager.t("mg_bl_grp_stripes", "Смугасті"))
+	var right_info := ""
+	if _two_player:
+		right_info = "%s: %s" % [ConfigManager.t("mg_p1_label", "Гр.1") if _player_turn else ConfigManager.t("mg_p2_label", "Гр.2"), grp_str]
+	else:
+		right_info = (ConfigManager.t("mg_bl_shots", "Удари: %d") % _shots_left) if _lvl <= 10 else (ConfigManager.t("mg_bl_group", "Група: %s") % grp_str)
+	draw_string(f, Vector2(428, 30), right_info, HORIZONTAL_ALIGNMENT_RIGHT, 112, 13, Color(0.36, 0.92, 1.0) if _player_turn else Color(1.0, 0.56, 0.36))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _won_stage else Color(0.82, 0.66, 0.28))
 
@@ -471,4 +545,8 @@ func _draw() -> void:
 		draw_rect(Rect2(130, 368, 380, 26), Color(0.10, 0.44, 0.20, 0.92))
 		draw_string(f, Vector2(130, 386), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 380, 13, Color.WHITE)
 	elif game_over:
-		draw_game_over_banner()
+		if _winner_2p > 0:
+			var ov := ConfigManager.t("mg_p1_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 1!") if _winner_2p == 1 else ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!")
+			draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ov)
+		else:
+			draw_game_over_banner()

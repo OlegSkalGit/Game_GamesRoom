@@ -4,7 +4,9 @@ const TOTAL_STAGES := 8
 const PADDLE_H := 82.0
 const PADDLE_W := 14.0
 const BALL_R := 8.5
+const BTN_MODE := Rect2(496.0, 14.0, 118.0, 24.0)
 
+var _two_player: bool = false
 var _stage: int = 1
 var _p_y: float = 200.0
 var _ai_y: float = 200.0
@@ -57,12 +59,19 @@ func _serve(to_right: bool) -> void:
 	var spd := 305.0 + float(_stage - 1) * 20.0
 	_vel = Vector2(cos(ang) * (1.0 if to_right else -1.0), sin(ang)) * spd
 	_trail.clear()
-	status_changed.emit("Турнір %d/%d  |  Рахунок: Ви %d — %d Бот" % [_stage, TOTAL_STAGES, _p_pts, _ai_pts])
+	status_changed.emit(ConfigManager.t("mg_pong_status_2p", "Етап %d/%d  |  Гр.1 %d — %d Гр.2") % [_stage, TOTAL_STAGES, _p_pts, _ai_pts] if _two_player else "Турнір %d/%d  |  Рахунок: Ви %d — %d Бот" % [_stage, TOTAL_STAGES, _p_pts, _ai_pts])
 	queue_redraw()
 
 
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
+
+
 func on_mouse_move(pos: Vector2) -> void:
-	if game_over:
+	if game_over or _two_player:
 		return
 	_p_y = clampf(pos.y, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
 
@@ -78,15 +87,17 @@ func step_game(delta: float) -> void:
 	_anim_t += delta
 	if game_over or _stage_clear:
 		return
-	var move_dir := 0.0
-	if _keys_held.get(KEY_W, false) or _keys_held.get(KEY_UP, false): move_dir -= 1.0
-	if _keys_held.get(KEY_S, false) or _keys_held.get(KEY_DOWN, false): move_dir += 1.0
+	var move_dir := get_move_vec(0, _two_player).y
 	_p_y = clampf(_p_y + move_dir * 400.0 * delta, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
 
-	var ai_spd := 255.0 + float(_stage) * 24.0
-	var target_ai := _ball.y if _vel.x > 0.0 else 200.0
-	_ai_y = move_toward(_ai_y, target_ai, ai_spd * delta)
-	_ai_y = clampf(_ai_y, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
+	if _two_player:
+		var mv2 := get_move_vec(1, true).y
+		_ai_y = clampf(_ai_y + mv2 * 400.0 * delta, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
+	else:
+		var ai_spd := 255.0 + float(_stage) * 24.0
+		var target_ai := _ball.y if _vel.x > 0.0 else 200.0
+		_ai_y = move_toward(_ai_y, target_ai, ai_spd * delta)
+		_ai_y = clampf(_ai_y, PADDLE_H * 0.5 + 10.0, CANVAS_SIZE.y - PADDLE_H * 0.5 - 10.0)
 
 	_ball += _vel * delta
 	_trail.push_front(_ball)
@@ -115,7 +126,8 @@ func step_game(delta: float) -> void:
 	if _vel.x < 0.0 and _ball.x - BALL_R <= 32.0 + PADDLE_W and _ball.x > 20.0:
 		if absf(_ball.y - _p_y) <= PADDLE_H * 0.5 + BALL_R:
 			var rel := clampf((_ball.y - _p_y) / (PADDLE_H * 0.5), -1.0, 1.0)
-			var spd := minf(_vel.length() * 1.06, 650.0)
+			var boost := 1.12 if is_player_action_held(0, _two_player) else 1.06
+			var spd := minf(_vel.length() * boost, 650.0)
 			var ang := rel * 0.95
 			_vel = Vector2(cos(ang), sin(ang)) * spd
 			_ball.x = 32.0 + PADDLE_W + BALL_R
@@ -125,7 +137,8 @@ func step_game(delta: float) -> void:
 	if _vel.x > 0.0 and _ball.x + BALL_R >= 594.0 and _ball.x < 620.0:
 		if absf(_ball.y - _ai_y) <= PADDLE_H * 0.5 + BALL_R:
 			var rel := clampf((_ball.y - _ai_y) / (PADDLE_H * 0.5), -1.0, 1.0)
-			var spd := minf(_vel.length() * 1.05, 650.0)
+			var boost2 := 1.12 if (_two_player and is_player_action_held(1, true)) else 1.05
+			var spd := minf(_vel.length() * boost2, 650.0)
 			var ang := rel * 0.95
 			_vel = Vector2(-cos(ang), sin(ang)) * spd
 			_ball.x = 594.0 - BALL_R
@@ -137,7 +150,11 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_hit()
 		if _ai_pts >= win_pts:
 			game_over = true
-			status_changed.emit("Бот виграв етап %d (%d:%d)! R — реванш" % [_stage, _p_pts, _ai_pts])
+			if _two_player:
+				AudioSfx.play_fanfare()
+				status_changed.emit(ConfigManager.t("mg_p2_wins_score", "ПЕРЕМОГА ГРАВЦЯ 2 (%d:%d)! [R] — реванш") % [_p_pts, _ai_pts])
+			else:
+				status_changed.emit("Бот виграв етап %d (%d:%d)! R — реванш" % [_stage, _p_pts, _ai_pts])
 		else:
 			_serve(true)
 	elif _ball.x > CANVAS_SIZE.x + 12.0:
@@ -147,7 +164,10 @@ func step_game(delta: float) -> void:
 		if _p_pts >= win_pts:
 			add_score(250 + _stage * 60)
 			AudioSfx.play_fanfare()
-			if _stage < TOTAL_STAGES:
+			if _two_player:
+				game_over = true
+				status_changed.emit(ConfigManager.t("mg_p1_wins_score", "ПЕРЕМОГА ГРАВЦЯ 1 (%d:%d)! [R] — реванш") % [_p_pts, _ai_pts])
+			elif _stage < TOTAL_STAGES:
 				_start_stage(_stage + 1)
 			else:
 				game_over = true
@@ -174,4 +194,9 @@ func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(20, 34), "Етап %d/%d" % [_stage, TOTAL_STAGES], HORIZONTAL_ALIGNMENT_LEFT, 160, 15, Color(0.36, 0.88, 1.0))
 	draw_string(f, Vector2(210, 56), "%d   :   %d" % [_p_pts, _ai_pts], HORIZONTAL_ALIGNMENT_CENTER, 220, 34, Color(0.98, 0.92, 0.56))
-	draw_game_over_banner()
+	draw_mode_btn(self, BTN_MODE, _two_player)
+	if _two_player and game_over:
+		var ov := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_pts > _ai_pts else ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)")) % [_p_pts, _ai_pts]
+		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ov)
+	else:
+		draw_game_over_banner()

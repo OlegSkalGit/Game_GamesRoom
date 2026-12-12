@@ -3006,3 +3006,233 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	host.close_game()
 	ConfigManager.set_language(saved_lang, false)
 	print("[PASS] Water Plunge, Boundary 180°, Horror Labyrinth, Tree/Flora LODs, Puzzle, 45 Minigame Help Manuals & Save/Resume")
+
+	# Two-Player Mode (2P Local: WASD+Space vs Arrows+Ctrl/KP_0) across all 13 games
+	var _click_pt := func(g, pt: Vector2):
+		g.on_mouse_click(pt)
+
+	# 1. Volleyball 2P
+	if not _check(host.open_game("volleyball"), "2P test open volleyball"): return
+	var vb2 = host.get_active_game()
+	_click_pt.call(vb2, vb2.BTN_MODE.get_center())
+	if not _check(vb2._two_player, "Volleyball BTN_MODE failed to toggle 2P"): return
+	var vb1_x: float = vb2._p_pos.x; var vb2_x: float = vb2._ai_pos.x
+	vb2.handle_input_event(func_make_key(KEY_D, true))
+	vb2.step_game(0.10)
+	vb2.handle_input_event(func_make_key(KEY_D, false))
+	if not _check(vb2._p_pos.x > vb1_x + 8.0 and is_equal_approx(vb2._ai_pos.x, vb2_x), "Volleyball 2P: P1 WASD must move only P1"): return
+	vb1_x = vb2._p_pos.x
+	vb2.handle_input_event(func_make_key(KEY_LEFT, true))
+	vb2.handle_input_event(func_make_key(KEY_UP, true))
+	vb2.step_game(0.10)
+	vb2.handle_input_event(func_make_key(KEY_LEFT, false))
+	vb2.handle_input_event(func_make_key(KEY_UP, false))
+	if not _check(vb2._ai_pos.x < vb2_x - 8.0 and vb2._ai_pos.y < vb2.FLOOR_Y and is_equal_approx(vb2._p_pos.x, vb1_x), "Volleyball 2P: P2 Arrows must move/jump only P2"): return
+	vb2._serve_side = 1; vb2._serving = true; vb2._point_pause = 0.0
+	vb2.handle_input_event(func_make_key(KEY_CTRL, true))
+	vb2.handle_input_event(func_make_key(KEY_CTRL, false))
+	if not _check(not vb2._serving and vb2._ball_vel.x < 0.0, "Volleyball 2P: P2 Ctrl serve failed"): return
+	host.close_game()
+
+	# 2. Pong 2P
+	if not _check(host.open_game("pong"), "2P test open pong"): return
+	var pg2 = host.get_active_game()
+	_click_pt.call(pg2, pg2.BTN_MODE.get_center())
+	if not _check(pg2._two_player, "Pong BTN_MODE failed"): return
+	var py1: float = pg2._p_y; var py2: float = pg2._ai_y
+	pg2.on_mouse_move(Vector2(100, 50))
+	if not _check(is_equal_approx(pg2._p_y, py1), "Pong 2P must ignore mouse paddle hijack"): return
+	pg2.handle_input_event(func_make_key(KEY_W, true))
+	pg2.handle_input_event(func_make_key(KEY_DOWN, true))
+	pg2.step_game(0.12)
+	pg2.handle_input_event(func_make_key(KEY_W, false))
+	pg2.handle_input_event(func_make_key(KEY_DOWN, false))
+	if not _check(pg2._p_y < py1 - 10.0 and pg2._ai_y > py2 + 10.0, "Pong 2P W/Down paddles failed"): return
+	host.close_game()
+
+	# 3. Air Hockey 2P
+	if not _check(host.open_game("airhockey"), "2P test open airhockey"): return
+	var ah2 = host.get_active_game()
+	_click_pt.call(ah2, ah2.BTN_MODE.get_center())
+	if not _check(ah2._two_player, "AirHockey BTN_MODE failed"): return
+	var ap1: Vector2 = ah2._p_pos; var ap2: Vector2 = ah2._ai_pos
+	ah2.handle_input_event(func_make_key(KEY_W, true))
+	ah2.handle_input_event(func_make_key(KEY_DOWN, true))
+	ah2.step_game(0.12)
+	ah2.handle_input_event(func_make_key(KEY_W, false))
+	ah2.handle_input_event(func_make_key(KEY_DOWN, false))
+	if not _check(ah2._p_pos.y < ap1.y - 10.0 and ah2._ai_pos.y > ap2.y + 10.0, "AirHockey 2P W/Down mallets failed"): return
+	host.close_game()
+
+	# 4. Soccer 2P
+	if not _check(host.open_game("soccer"), "2P test open soccer"): return
+	var sc2 = host.get_active_game()
+	_click_pt.call(sc2, sc2.BTN_MODE.get_center())
+	if not _check(sc2._two_player, "Soccer BTN_MODE failed"): return
+	var sp1: Vector2 = sc2._p_pos; var sp2: Vector2 = sc2._ai_pos
+	sc2.handle_input_event(func_make_key(KEY_D, true))
+	sc2.handle_input_event(func_make_key(KEY_LEFT, true))
+	sc2.step_game(0.12)
+	sc2.handle_input_event(func_make_key(KEY_D, false))
+	sc2.handle_input_event(func_make_key(KEY_LEFT, false))
+	if not _check(sc2._p_pos.x > sp1.x + 8.0 and sc2._ai_pos.x < sp2.x - 8.0, "Soccer 2P D/Left movement failed"): return
+	sc2._ball_pos = sc2._ai_pos + Vector2(-20, 0); sc2._ball_vel = Vector2.ZERO
+	sc2.handle_input_event(func_make_key(KEY_KP_0, true))
+	sc2.handle_input_event(func_make_key(KEY_KP_0, false))
+	if not _check(sc2._ball_vel.x < -200.0, "Soccer 2P P2 NumPad0 kick failed"): return
+	host.close_game()
+
+	# 5. Tanks 2P
+	if not _check(host.open_game("tanks"), "2P test open tanks"): return
+	var tk2 = host.get_active_game()
+	_click_pt.call(tk2, tk2.BTN_MODE.get_center())
+	if not _check(tk2._two_player, "Tanks BTN_MODE failed"): return
+	var tp1: Vector2 = tk2._p_pos; var tp2: Vector2 = tk2._p2_pos
+	tk2.handle_input_event(func_make_key(KEY_A, true))
+	tk2.handle_input_event(func_make_key(KEY_RIGHT, true))
+	tk2.step_game(0.10)
+	tk2.handle_input_event(func_make_key(KEY_A, false))
+	tk2.handle_input_event(func_make_key(KEY_RIGHT, false))
+	tk2.handle_input_event(func_make_key(KEY_SPACE, true))
+	tk2.handle_input_event(func_make_key(KEY_CTRL, true))
+	tk2.step_game(0.05)
+	tk2.handle_input_event(func_make_key(KEY_SPACE, false))
+	tk2.handle_input_event(func_make_key(KEY_CTRL, false))
+	var p_bullets: int = 0
+	for _tb in tk2._bullets:
+		if bool(_tb["from_player"]):
+			p_bullets += 1
+	if not _check(tk2._p_pos.x < tp1.x - 4.0 and tk2._p2_pos.x > tp2.x + 4.0 and p_bullets >= 2, "Tanks 2P both tanks move & fire failed"): return
+	host.close_game()
+
+	# 6. Chess 2P
+	if not _check(host.open_game("chess"), "2P test open chess"): return
+	var ch2 = host.get_active_game()
+	_click_pt.call(ch2, ch2.BTN_MODE.get_center())
+	if not _check(ch2._two_player and ch2._turn == 1, "Chess BTN_MODE failed"): return
+	ch2.handle_input_event(func_make_key(KEY_SPACE, true)) # select e2 (4,6)
+	ch2.handle_input_event(func_make_key(KEY_W, true))
+	ch2.handle_input_event(func_make_key(KEY_W, true))
+	ch2.handle_input_event(func_make_key(KEY_SPACE, true)) # e2->e4
+	ch2.step_game(0.5)
+	if not _check(ch2._turn == -1 and int(ch2._board[4][4]) == 1, "Chess 2P: AI must wait for P2 move"): return
+	ch2._cursor = Vector2i(4, 1)
+	ch2.handle_input_event(func_make_key(KEY_CTRL, true)) # select e7
+	ch2.handle_input_event(func_make_key(KEY_DOWN, true))
+	ch2.handle_input_event(func_make_key(KEY_KP_0, true)) # e7->e6
+	if not _check(ch2._turn == 1 and int(ch2._board[2][4]) == -1, "Chess 2P: P2 Arrows+Ctrl/KP_0 move failed"): return
+	host.close_game()
+
+	# 7. Checkers 2P
+	if not _check(host.open_game("checkers"), "2P test open checkers"): return
+	var ck2 = host.get_active_game()
+	_click_pt.call(ck2, ck2.BTN_MODE.get_center())
+	if not _check(ck2._two_player and ck2._turn == 1, "Checkers BTN_MODE failed"): return
+	ck2._cursor = Vector2i(2, 5)
+	ck2.handle_input_event(func_make_key(KEY_SPACE, true))
+	ck2._cursor = Vector2i(3, 4)
+	ck2.handle_input_event(func_make_key(KEY_SPACE, true))
+	ck2.step_game(0.6)
+	if not _check(ck2._turn == -1 and int(ck2._board[4][3]) == 1, "Checkers 2P must wait for P2 move"): return
+	ck2._cursor = Vector2i(1, 2)
+	ck2.handle_input_event(func_make_key(KEY_CTRL, true))
+	ck2.handle_input_event(func_make_key(KEY_DOWN, true))
+	ck2.handle_input_event(func_make_key(KEY_RIGHT, true))
+	ck2.handle_input_event(func_make_key(KEY_KP_0, true))
+	if not _check(ck2._turn == 1 and int(ck2._board[3][2]) == -1, "Checkers 2P P2 Arrows+Ctrl/KP_0 failed"): return
+	host.close_game()
+
+	# 8. Corners 2P
+	if not _check(host.open_game("corners"), "2P test open corners"): return
+	var co2 = host.get_active_game()
+	_click_pt.call(co2, co2.BTN_MODE.get_center())
+	if not _check(co2._two_player and co2._turn == 1, "Corners BTN_MODE failed"): return
+	co2._cursor = Vector2i(2, 5)
+	co2.handle_input_event(func_make_key(KEY_SPACE, true))
+	co2.handle_input_event(func_make_key(KEY_W, true))
+	co2.handle_input_event(func_make_key(KEY_SPACE, true))
+	co2.step_game(0.5)
+	if not _check(co2._turn == -1 and int(co2._board[4][2]) == 1, "Corners 2P must wait for P2"): return
+	co2._cursor = Vector2i(5, 2)
+	co2.handle_input_event(func_make_key(KEY_CTRL, true))
+	co2.handle_input_event(func_make_key(KEY_DOWN, true))
+	co2.handle_input_event(func_make_key(KEY_CTRL, true))
+	if not _check(co2._turn == 1 and int(co2._board[3][5]) == -1, "Corners 2P P2 move failed"): return
+	host.close_game()
+
+	# 9. Tic-Tac-Toe 2P
+	if not _check(host.open_game("tictactoe"), "2P test open tictactoe"): return
+	var tt2 = host.get_active_game()
+	_click_pt.call(tt2, tt2.BTN_2P.get_center())
+	if not _check(tt2._two_player and tt2._turn == 1, "TicTacToe BTN_2P failed"): return
+	tt2.handle_input_event(func_make_key(KEY_SPACE, true)) # center (1,1) = X
+	if not _check(tt2._grid[4] == 1 and tt2._turn == 2, "TicTacToe 2P P1 move failed"): return
+	tt2.handle_input_event(func_make_key(KEY_LEFT, true))
+	tt2.handle_input_event(func_make_key(KEY_UP, true))
+	tt2.handle_input_event(func_make_key(KEY_KP_0, true)) # (0,0) = O
+	if not _check(tt2._grid[0] == 2 and tt2._turn == 1, "TicTacToe 2P P2 move failed"): return
+	host.close_game()
+
+	# 10. Connect4 2P
+	if not _check(host.open_game("connect4"), "2P test open connect4"): return
+	var c4_2 = host.get_active_game()
+	_click_pt.call(c4_2, c4_2.BTN_2P.get_center())
+	if not _check(c4_2._two_player and c4_2._lvl > c4_2.PUZZLES.size(), "Connect4 BTN_2P failed"): return
+	c4_2.handle_input_event(func_make_key(KEY_SPACE, true))
+	for _c4s in range(25): c4_2.step_game(0.05)
+	c4_2.step_game(0.5)
+	if not _check(not c4_2._player_turn and int(c4_2._grid[5][3]) == 1 and int(c4_2._grid[4][3]) == 0, "Connect4 2P must wait for P2 after P1 drop"): return
+	c4_2.handle_input_event(func_make_key(KEY_RIGHT, true))
+	c4_2.handle_input_event(func_make_key(KEY_CTRL, true))
+	for _c4s2 in range(25): c4_2.step_game(0.05)
+	if not _check(c4_2._player_turn and int(c4_2._grid[5][4]) == 2, "Connect4 2P P2 drop failed"): return
+	host.close_game()
+
+	# 11. Reversi 2P
+	if not _check(host.open_game("reversi"), "2P test open reversi"): return
+	var rv2 = host.get_active_game()
+	_click_pt.call(rv2, rv2.BTN_MODE.get_center())
+	if not _check(rv2._two_player and rv2._player_turn, "Reversi BTN_MODE failed"): return
+	var rv_m1: Array = rv2._legal_moves(rv2._grid, 1)
+	rv2._cur = rv_m1[0]
+	rv2.handle_input_event(func_make_key(KEY_SPACE, true))
+	rv2.step_game(0.5)
+	if not _check(not rv2._player_turn, "Reversi 2P must wait for P2"): return
+	var rv_m2: Array = rv2._legal_moves(rv2._grid, 2)
+	rv2._cur = rv_m2[0]
+	rv2.handle_input_event(func_make_key(KEY_CTRL, true))
+	if not _check(rv2._player_turn, "Reversi 2P P2 Ctrl move failed"): return
+	host.close_game()
+
+	# 12. Billiards 8-Ball 2P
+	if not _check(host.open_game("billiards"), "2P test open billiards"): return
+	var bl2 = host.get_active_game()
+	_click_pt.call(bl2, bl2.BTN_MODE.get_center())
+	if not _check(bl2._two_player and bl2._lvl >= 11, "Billiards BTN_MODE failed"): return
+	bl2._aim_pos = bl2._balls[bl2._cue_idx()]["p"] + Vector2(-120, 0) # slow away shot -> miss -> hand turn to P2
+	bl2._kb_power = 95.0
+	bl2.handle_input_event(func_make_key(KEY_SPACE, true))
+	for _bls in range(40): bl2.step_game(0.05)
+	bl2.step_game(1.0)
+	if not _check(not bl2._player_turn and not bl2._moving, "Billiards 2P must wait for P2 after P1 miss"): return
+	bl2.handle_input_event(func_make_key(KEY_CTRL, true))
+	if not _check(bl2._moving, "Billiards 2P P2 Ctrl shot failed"): return
+	host.close_game()
+
+	# 13. Balda 2P
+	if not _check(host.open_game("balda"), "2P test open balda"): return
+	var ba2 = host.get_active_game()
+	_click_pt.call(ba2, ba2.BTN_MODE.get_center())
+	if not _check(ba2._two_player and ba2._turn == 1, "Balda BTN_MODE failed"): return
+	_click_pt.call(ba2, ba2.BTN_PASS.get_center())
+	if not _check(ba2._turn == 2 and not ba2.game_over, "Balda 2P pass must switch to P2"): return
+	ba2._cursor = Vector2i(0, 1)
+	ba2.handle_input_event(func_make_key(KEY_CTRL, true)) # select cell (0,1)
+	if not _check(ba2._placed_idx == 5, "Balda 2P P2 Ctrl cell pick failed"): return
+	ba2.handle_input_event(func_make_key(KEY_KP_0, true)) # pick first alphabet letter А
+	if not _check(ba2._board[5] != "", "Balda 2P P2 KP_0 letter pick failed"): return
+	_click_pt.call(ba2, ba2.BTN_PASS.get_center()) # 2nd consecutive pass finishes game cleanly
+	if not _check(ba2.game_over, "Balda 2P 2nd pass must finish match"): return
+	host.close_game()
+
+	print("[PASS] Two-Player Mode (WASD+Space vs Arrows+Ctrl/KP_0) verified across all 13 games!")

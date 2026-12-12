@@ -3,10 +3,12 @@ extends MinigameBase
 const TOTAL_LEVELS := 12
 const BOARD_ORIGIN := Vector2(46.0, 28.0)
 const BOARD_PX := 344.0
+const BTN_MODE := Rect2(420.0, 236.0, 192.0, 30.0)
 const BTN_PREV := Rect2(420.0, 314.0, 92.0, 30.0)
 const BTN_NEXT := Rect2(520.0, 314.0, 92.0, 30.0)
 const BTN_UNDO := Rect2(420.0, 274.0, 192.0, 30.0)
 
+var _two_player: bool = false
 var _n: int = 8
 var _lvl: int = 1
 var _grid: Array = [] # 0=empty, 1=Black(Player), 2=White(AI)
@@ -76,7 +78,10 @@ func _load_level(lv: int) -> void:
 	_win_state = 0
 	game_over = false
 	var mode_n := ConfigManager.t("mg_rv_6x6", "6x6 Старт") if _n == 6 else (ConfigManager.t("mg_rv_classic_ai", "Класика AI Lv.%d") % ((_lvl - 1) / 3 + 1))
-	status_changed.emit(ConfigManager.t("mg_rv_start", "Рівень %d/%d (%s) — Ваш хід (Чорні)!") % [_lvl, TOTAL_LEVELS, mode_n])
+	if _two_player:
+		status_changed.emit(ConfigManager.t("mg_rv_start_2p", "Рівень %d/%d — Хід Гравця 1 (Чорні)!") % [_lvl, TOTAL_LEVELS])
+	else:
+		status_changed.emit(ConfigManager.t("mg_rv_start", "Рівень %d/%d (%s) — Ваш хід (Чорні)!") % [_lvl, TOTAL_LEVELS, mode_n])
 	queue_redraw()
 
 
@@ -127,12 +132,17 @@ func _finish_match() -> void:
 		_solved_lvls[_lvl] = true
 		add_score((cnt.x - cnt.y) * 15 + 200)
 		AudioSfx.play_fanfare()
-		status_changed.emit(ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]") % [cnt.x, cnt.y])
+		var msg1 := ConfigManager.t("mg_rv_p1_win", "ПЕРЕМІГ ГРАВЕЦЬ 1 (Чорні)! %d:%d") % [cnt.x, cnt.y] if _two_player else (ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]") % [cnt.x, cnt.y])
+		status_changed.emit(msg1)
 	elif cnt.y > cnt.x:
 		_win_state = 2
 		game_over = true
-		AudioSfx.play_hit()
-		status_changed.emit(ConfigManager.t("mg_rv_lose", "Поразка %d : %d. [R] — ще раз") % [cnt.x, cnt.y])
+		if _two_player:
+			AudioSfx.play_fanfare()
+			status_changed.emit(ConfigManager.t("mg_rv_p2_win", "ПЕРЕМІГ ГРАВЕЦЬ 2 (Білі)! %d:%d [R] — ще") % [cnt.x, cnt.y])
+		else:
+			AudioSfx.play_hit()
+			status_changed.emit(ConfigManager.t("mg_rv_lose", "Поразка %d : %d. [R] — ще раз") % [cnt.x, cnt.y])
 	else:
 		_win_state = 3
 		_solved_lvls[_lvl] = true
@@ -148,10 +158,13 @@ func _advance_turn() -> void:
 	if not nxt_moves.is_empty():
 		_player_turn = (nxt == 1)
 		if not _player_turn:
-			_ai_timer = 0.25
-			status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
+			if _two_player:
+				status_changed.emit(ConfigManager.t("mg_rv_turn_p2", "Хід Гравця 2 (Білі)"))
+			else:
+				_ai_timer = 0.25
+				status_changed.emit(ConfigManager.t("mg_turn_ai", "Хід суперника..."))
 		else:
-			status_changed.emit(ConfigManager.t("mg_turn_you", "Ваш хід"))
+			status_changed.emit(ConfigManager.t("mg_rv_turn_p1", "Хід Гравця 1 (Чорні)") if _two_player else ConfigManager.t("mg_turn_you", "Ваш хід"))
 		return
 	var other_moves := _legal_moves(_grid, 3 - nxt)
 	if other_moves.is_empty():
@@ -160,21 +173,24 @@ func _advance_turn() -> void:
 		# Official Reversi Pass rule: opponent has no moves so current side plays again
 		_player_turn = (nxt == 2)
 		if not _player_turn:
-			_ai_timer = 0.28
-			status_changed.emit(ConfigManager.t("mg_rv_pass_you", "Немає ходів — пас! Знову ходить AI..."))
+			if _two_player:
+				status_changed.emit(ConfigManager.t("mg_rv_pass_p1_2p", "Чорні пасують — хід Білих!"))
+			else:
+				_ai_timer = 0.28
+				status_changed.emit(ConfigManager.t("mg_rv_pass_you", "Немає ходів — пас! Знову ходить AI..."))
 		else:
-			status_changed.emit(ConfigManager.t("mg_rv_pass_ai", "AI пропускає хід — Ваш хід знову!"))
+			status_changed.emit(ConfigManager.t("mg_rv_pass_p2_2p", "Білі пасують — хід Чорних!") if _two_player else ConfigManager.t("mg_rv_pass_ai", "AI пропускає хід — Ваш хід знову!"))
 
 
 func _apply_move(c: int, r: int, p: int) -> bool:
 	var flips := _flips_for(_grid, r, c, p)
 	if flips.is_empty():
 		return false
-	if p == 1:
+	if p == 1 or _two_player:
 		var snap: Array = []
 		for rr in range(_n):
 			snap.append((_grid[rr] as Array).duplicate())
-		_undo_stack.append(snap)
+		_undo_stack.append({"g": snap, "p": p})
 		if _undo_stack.size() > 24:
 			_undo_stack.pop_front()
 	_grid[r][c] = p
@@ -249,7 +265,25 @@ func _choose_ai_move() -> Vector2i:
 	return best_m
 
 
+func _pop_undo() -> void:
+	var ent = _undo_stack.pop_back()
+	if ent is Dictionary:
+		_grid = ent["g"]
+		_player_turn = int(ent.get("p", 1)) == 1
+	else:
+		_grid = ent
+		_player_turn = true
+	_ai_timer = 0.0
+	AudioSfx.play_ui_click()
+	queue_redraw()
+
+
 func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
+		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1)
 		AudioSfx.play_ui_click()
@@ -259,19 +293,16 @@ func on_mouse_click(pos: Vector2) -> void:
 		AudioSfx.play_ui_click()
 		return
 	if BTN_UNDO.has_point(pos) and not _undo_stack.is_empty() and _win_state == 0:
-		_grid = _undo_stack.pop_back()
-		_player_turn = true
-		_ai_timer = 0.0
-		AudioSfx.play_ui_click()
-		queue_redraw()
+		_pop_undo()
 		return
-	if _win_state != 0 or game_over or not _player_turn:
+	if _win_state != 0 or game_over or (not _player_turn and not _two_player):
 		return
 	var cs := BOARD_PX / float(_n)
 	var c := int(floorf((pos.x - BOARD_ORIGIN.x) / cs))
 	var r := int(floorf((pos.y - BOARD_ORIGIN.y) / cs))
 	if c >= 0 and c < _n and r >= 0 and r < _n:
-		_apply_move(c, r, 1)
+		_cur = Vector2i(c, r)
+		_apply_move(c, r, 1 if _player_turn else 2)
 
 
 func on_key_pressed(phys_key: int) -> void:
@@ -280,18 +311,20 @@ func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_PAGEDOWN:
 		_load_level(1 if _lvl >= TOTAL_LEVELS else _lvl + 1); return
 	if phys_key == KEY_Z and not _undo_stack.is_empty() and _win_state == 0:
-		_grid = _undo_stack.pop_back(); _player_turn = true; queue_redraw(); return
-	if _win_state != 0 or game_over or not _player_turn:
+		_pop_undo(); return
+	if _win_state != 0 or game_over or (not _player_turn and not _two_player):
 		return
-	if is_left_key(phys_key): _cur.x = maxi(0, _cur.x - 1); queue_redraw()
-	elif is_right_key(phys_key): _cur.x = mini(_n - 1, _cur.x + 1); queue_redraw()
-	elif is_up_key(phys_key): _cur.y = maxi(0, _cur.y - 1); queue_redraw()
-	elif is_down_key(phys_key): _cur.y = mini(_n - 1, _cur.y + 1); queue_redraw()
-	elif is_action_key(phys_key): _apply_move(_cur.x, _cur.y, 1)
+	var active_p := 1 if (_two_player and not _player_turn) else 0
+	var step := get_key_move_step(phys_key, active_p, _two_player)
+	if step != Vector2i.ZERO:
+		_cur = Vector2i(clampi(_cur.x + step.x, 0, _n - 1), clampi(_cur.y + step.y, 0, _n - 1))
+		queue_redraw()
+	elif is_player_action_key(phys_key, active_p, _two_player):
+		_apply_move(_cur.x, _cur.y, 1 if _player_turn else 2)
 
 
 func step_game(delta: float) -> void:
-	if _win_state == 0 and not game_over and not _player_turn:
+	if _win_state == 0 and not game_over and not _player_turn and not _two_player:
 		_ai_timer -= delta
 		if _ai_timer <= 0.0:
 			var m := _choose_ai_move()
@@ -305,7 +338,8 @@ func _draw() -> void:
 
 	var cs := BOARD_PX / float(_n)
 	draw_rect(Rect2(BOARD_ORIGIN - Vector2(6, 6), Vector2(BOARD_PX + 12, BOARD_PX + 12)), Color(0.26, 0.16, 0.08))
-	var valid := _legal_moves(_grid, 1) if _player_turn and _win_state == 0 else []
+	var active_stone := 1 if _player_turn else 2
+	var valid := _legal_moves(_grid, active_stone) if (_player_turn or _two_player) and _win_state == 0 else []
 
 	for r in range(_n):
 		for c in range(_n):
@@ -326,8 +360,8 @@ func _draw() -> void:
 				draw_circle(ctr, cs * 0.14, Color(0.98, 0.82, 0.24, 0.72))
 			if _last_move == Vector2i(c, r):
 				draw_rect(cr.grow(-2.0), Color(0.98, 0.82, 0.28, 0.7), false, 2.0)
-			if _cur == Vector2i(c, r) and _win_state == 0 and _player_turn:
-				draw_rect(cr.grow(-1.0), Color(0.32, 0.88, 1.0, 0.65), false, 1.5)
+			if _cur == Vector2i(c, r) and _win_state == 0 and (_player_turn or _two_player):
+				draw_rect(cr.grow(-1.0), Color(0.32, 0.88, 1.0, 0.72) if _player_turn else Color(0.98, 0.82, 0.24, 0.82), false, 1.8)
 
 	var cnt := _counts()
 	draw_rect(Rect2(408, 28, 214, 336), Color(0.07, 0.14, 0.10))
@@ -337,14 +371,16 @@ func _draw() -> void:
 
 	draw_circle(Vector2(444, 126), 14.0, Color(0.10, 0.12, 0.15))
 	draw_circle(Vector2(444, 126), 14.0, Color(0.45, 0.50, 0.56), false, 1.5)
-	draw_string(f, Vector2(468, 132), ConfigManager.t("mg_rv_you", "Ви (Чорні): %d") % cnt.x, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
+	draw_string(f, Vector2(468, 132), (ConfigManager.t("mg_rv_p1", "Гр.1 (Чорні): %d") if _two_player else ConfigManager.t("mg_rv_you", "Ви (Чорні): %d")) % cnt.x, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
 
 	draw_circle(Vector2(444, 166), 14.0, Color(0.95, 0.94, 0.88))
-	draw_string(f, Vector2(468, 172), ConfigManager.t("mg_rv_ai", "AI (Білі): %d") % cnt.y, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
+	draw_string(f, Vector2(468, 172), (ConfigManager.t("mg_rv_p2", "Гр.2 (Білі): %d") if _two_player else ConfigManager.t("mg_rv_ai", "AI (Білі): %d")) % cnt.y, HORIZONTAL_ALIGNMENT_LEFT, 150, 15, Color.WHITE)
 
-	draw_string(f, Vector2(416, 218), ConfigManager.t("mg_rv_avail", "Доступних ходів: %d") % valid.size(), HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.98, 0.84, 0.32))
-	draw_string(f, Vector2(416, 246), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.96, 0.56))
+	draw_string(f, Vector2(416, 200), ConfigManager.t("mg_rv_avail", "Доступних ходів: %d") % valid.size(), HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.98, 0.84, 0.32))
+	var mid_txt := ((ConfigManager.t("mg_rv_turn_p1", "Хід Гр.1 (Чорні)") if _player_turn else ConfigManager.t("mg_rv_turn_p2", "Хід Гр.2 (Білі)")) if _two_player else (ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS]))
+	draw_string(f, Vector2(416, 224), mid_txt, HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.45, 0.96, 0.56))
 
+	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _win_state == 0, Color(0.32, 0.68, 0.92))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _win_state == 1 else Color(0.82, 0.66, 0.28))
@@ -353,4 +389,8 @@ func _draw() -> void:
 		draw_rect(Rect2(46, 376, 344, 20), Color(0.10, 0.46, 0.20, 0.95))
 		draw_string(f, Vector2(46, 391), ConfigManager.t("mg_victory_score_next", "ПЕРЕМОГА! %d:%d — «Наст. ▶» або [PgDn]") % [cnt.x, cnt.y], HORIZONTAL_ALIGNMENT_CENTER, 344, 12, Color.WHITE)
 	elif game_over:
-		draw_game_over_banner()
+		if _two_player:
+			var ov := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if cnt.x > cnt.y else (ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)") if cnt.y > cnt.x else ConfigManager.t("mg_draw_score_short", "НІЧИЯ (%d:%d)"))) % [cnt.x, cnt.y]
+			draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ov)
+		else:
+			draw_game_over_banner()

@@ -3,8 +3,10 @@ extends MinigameBase
 const PITCH := Rect2(44, 34, 552, 332)
 const GOAL_TOP := 128.0
 const GOAL_BOT := 272.0
+const BTN_MODE := Rect2(263.0, 5.0, 114.0, 24.0)
 
 const TOTAL_CUPS := 8
+var _two_player: bool = false
 var _cup_stage: int = 1
 var _p_pos: Vector2 = Vector2(160, 200)
 var _p_gk_pos: Vector2 = Vector2(56, 200)
@@ -45,6 +47,28 @@ func _reset_kickoff() -> void:
 	_ball_vel = Vector2.ZERO
 
 
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
+
+
+func _kick_ball_from(kicker_pos: Vector2, attack_sign: float) -> void:
+	if kicker_pos.distance_to(_ball_pos) >= 42.0:
+		return
+	var raw_dir := _ball_pos - kicker_pos
+	var kick_dir := raw_dir.normalized() if raw_dir.length_squared() > 0.01 else Vector2(attack_sign, 0.0)
+	if kick_dir.x * attack_sign > -0.15:
+		var corner_bias := kick_dir.y * 68.0
+		var target_y := clampf(_ball_pos.y + corner_bias, GOAL_TOP + 18.0, GOAL_BOT - 18.0)
+		var target_x := PITCH.end.x + 12.0 if attack_sign > 0.0 else PITCH.position.x - 12.0
+		var goal_dir := (Vector2(target_x, target_y) - _ball_pos).normalized()
+		kick_dir = kick_dir.lerp(goal_dir, 0.72).normalized()
+	_ball_vel = kick_dir * 565.0
+	AudioSfx.play_kick()
+
+
 func on_key_pressed(phys_key: int) -> void:
 	if phys_key == KEY_PAGEDOWN:
 		_cup_stage = 1 if _cup_stage >= TOTAL_CUPS else _cup_stage + 1
@@ -54,17 +78,10 @@ func on_key_pressed(phys_key: int) -> void:
 		reset_game(); return
 	if game_over:
 		return
-	if is_action_key(phys_key) and _p_pos.distance_to(_ball_pos) < 42.0:
-		var raw_dir := (_ball_pos - _p_pos)
-		var kick_dir := raw_dir.normalized() if raw_dir.length_squared() > 0.01 else Vector2(1, 0)
-		if kick_dir.x > -0.15:
-			# On attack, guide shot cleanly inside the goal frame toward the aimed corner
-			var corner_bias := kick_dir.y * 68.0
-			var target_y := clampf(_ball_pos.y + corner_bias, GOAL_TOP + 18.0, GOAL_BOT - 18.0)
-			var goal_dir := (Vector2(PITCH.end.x + 12.0, target_y) - _ball_pos).normalized()
-			kick_dir = kick_dir.lerp(goal_dir, 0.72).normalized()
-		_ball_vel = kick_dir * 565.0
-		AudioSfx.play_kick()
+	if is_player_action_key(phys_key, 0, _two_player):
+		_kick_ball_from(_p_pos, 1.0)
+	if _two_player and is_player_action_key(phys_key, 1, true):
+		_kick_ball_from(_ai_pos, -1.0)
 
 
 func step_game(delta: float) -> void:
@@ -76,7 +93,7 @@ func step_game(delta: float) -> void:
 	_match_t -= delta
 	if _match_t <= 0.0:
 		_match_t = 0.0
-		if _p_goals > _ai_goals and _cup_stage < TOTAL_CUPS:
+		if not _two_player and _p_goals > _ai_goals and _cup_stage < TOTAL_CUPS:
 			_cup_stage += 1
 			add_score(300 + _cup_stage * 50)
 			_p_goals = 0; _ai_goals = 0; _match_t = 90.0
@@ -86,35 +103,47 @@ func step_game(delta: float) -> void:
 		else:
 			game_over = true
 			AudioSfx.play_whistle()
-			status_changed.emit("ФІНАЛ КУБКУ %d: %d:%d" % [_cup_stage, _p_goals, _ai_goals])
+			if _two_player:
+				if _p_goals > _ai_goals:
+					status_changed.emit(ConfigManager.t("mg_p1_wins_score", "ПЕРЕМОГА ГРАВЦЯ 1 (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
+				elif _ai_goals > _p_goals:
+					status_changed.emit(ConfigManager.t("mg_p2_wins_score", "ПЕРЕМОГА ГРАВЦЯ 2 (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
+				else:
+					status_changed.emit(ConfigManager.t("mg_draw_score", "НІЧИЯ (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
+			else:
+				status_changed.emit("ФІНАЛ КУБКУ %d: %d:%d" % [_cup_stage, _p_goals, _ai_goals])
 		queue_redraw()
 		return
 
-	var mv := Vector2.ZERO
-	if is_left_held(): mv.x -= 1.0
-	if is_right_held(): mv.x += 1.0
-	if is_up_held(): mv.y -= 1.0
-	if is_down_held(): mv.y += 1.0
+	var mv := get_move_vec(0, _two_player)
 	if mv.length_squared() > 0.01:
 		_p_pos += mv.normalized() * 228.0 * delta
 	_p_pos.x = clampf(_p_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
 	_p_pos.y = clampf(_p_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
 
-	var ai_target := _ball_pos + Vector2(24, 0) if _ball_pos.x < 510 else Vector2(410, 200)
-	var ai_dir := ai_target - _ai_pos
-	var ai_spd := 105.0 + float(_cup_stage) * 14.0
-	if ai_dir.length() > 6.0:
-		_ai_pos += ai_dir.normalized() * ai_spd * delta
-	_ai_pos.x = clampf(_ai_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
-	_ai_pos.y = clampf(_ai_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
-	if _ai_kick_cd <= 0.0 and _ai_pos.distance_to(_ball_pos) < 25.0:
-		_ai_kick_cd = maxf(0.45, 0.78 - float(_cup_stage) * 0.04)
-		var shot := (Vector2(PITCH.position.x, randf_range(GOAL_TOP + 20.0, GOAL_BOT - 20.0)) - _ball_pos).normalized()
-		_ball_vel = shot * (275.0 + float(_cup_stage) * 18.0)
-		AudioSfx.play_kick()
+	if _two_player:
+		var mv2 := get_move_vec(1, true)
+		if mv2.length_squared() > 0.01:
+			_ai_pos += mv2.normalized() * 228.0 * delta
+		_ai_pos.x = clampf(_ai_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
+		_ai_pos.y = clampf(_ai_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
+	else:
+		var ai_target := _ball_pos + Vector2(24, 0) if _ball_pos.x < 510 else Vector2(410, 200)
+		var ai_dir := ai_target - _ai_pos
+		var ai_spd := 105.0 + float(_cup_stage) * 14.0
+		if ai_dir.length() > 6.0:
+			_ai_pos += ai_dir.normalized() * ai_spd * delta
+		_ai_pos.x = clampf(_ai_pos.x, PITCH.position.x + 14, PITCH.end.x - 14)
+		_ai_pos.y = clampf(_ai_pos.y, PITCH.position.y + 14, PITCH.end.y - 14)
+		if _ai_kick_cd <= 0.0 and _ai_pos.distance_to(_ball_pos) < 25.0:
+			_ai_kick_cd = maxf(0.45, 0.78 - float(_cup_stage) * 0.04)
+			var shot := (Vector2(PITCH.position.x, randf_range(GOAL_TOP + 20.0, GOAL_BOT - 20.0)) - _ball_pos).normalized()
+			_ball_vel = shot * (275.0 + float(_cup_stage) * 18.0)
+			AudioSfx.play_kick()
 
 	_p_gk_pos.y = move_toward(_p_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), 86.0 * delta)
-	_gk_pos.y = move_toward(_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), (68.0 + float(_cup_stage) * 7.5) * delta)
+	var r_gk_spd := 86.0 if _two_player else (68.0 + float(_cup_stage) * 7.5)
+	_gk_pos.y = move_toward(_gk_pos.y, clampf(_ball_pos.y, GOAL_TOP + 22.0, GOAL_BOT - 22.0), r_gk_spd * delta)
 
 	# Soft player dribble vs firm GK/AI deflections
 	var dp := _ball_pos - _p_pos
@@ -122,7 +151,14 @@ func step_game(delta: float) -> void:
 	if dp_len < 19.0 and dp_len > 0.01:
 		_ball_pos = _p_pos + dp.normalized() * 19.0
 		_ball_vel = dp.normalized() * clampf(maxf(_ball_vel.length() * 0.75, 130.0), 130.0, 260.0)
-	for actor_info: Array in [[_ai_pos, 18.0], [_gk_pos, 15.0], [_p_gk_pos, 15.0]]:
+	if _two_player:
+		var dp2 := _ball_pos - _ai_pos
+		var dp2_len := dp2.length()
+		if dp2_len < 19.0 and dp2_len > 0.01:
+			_ball_pos = _ai_pos + dp2.normalized() * 19.0
+			_ball_vel = dp2.normalized() * clampf(maxf(_ball_vel.length() * 0.75, 130.0), 130.0, 260.0)
+	var deflectors: Array = [[_gk_pos, 15.0], [_p_gk_pos, 15.0]] if _two_player else [[_ai_pos, 18.0], [_gk_pos, 15.0], [_p_gk_pos, 15.0]]
+	for actor_info: Array in deflectors:
 		var actor: Vector2 = actor_info[0]
 		var rad: float = float(actor_info[1])
 		var d := _ball_pos - actor
@@ -194,4 +230,13 @@ func _draw() -> void:
 	draw_circle(_ball_pos, 8.0, Color(0.98, 0.98, 0.98))
 	draw_circle(_ball_pos, 3.0, Color(0.12, 0.12, 0.15))
 	draw_arc(_ball_pos, 8.0, 0, TAU, 16, Color(0.1, 0.1, 0.12), 1.5)
-	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ("%d : %d" % [_p_goals, _ai_goals]))
+	var f := ConfigManager.get_ui_font()
+	var sc_txt := (ConfigManager.t("mg_soc_score_2p", "ГР.1  %d : %d  ГР.2") % [_p_goals, _ai_goals]) if _two_player else ("%d : %d" % [_p_goals, _ai_goals])
+	draw_string(f, Vector2(54, 23), sc_txt, HORIZONTAL_ALIGNMENT_LEFT, 195, 14, Color(0.95, 0.98, 0.92))
+	draw_string(f, Vector2(400, 23), "%dс" % ceili(_match_t), HORIZONTAL_ALIGNMENT_RIGHT, 185, 14, Color(1.0, 0.88, 0.42))
+	draw_mode_btn(self, BTN_MODE, _two_player)
+	if _two_player:
+		var res_str := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_goals > _ai_goals else (ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)") if _ai_goals > _p_goals else ConfigManager.t("mg_draw_score_short", "НІЧИЯ (%d:%d)"))) % [_p_goals, _ai_goals]
+		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % res_str)
+	else:
+		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ("%d : %d" % [_p_goals, _ai_goals]))

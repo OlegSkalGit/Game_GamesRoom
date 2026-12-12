@@ -7,8 +7,11 @@ const OX := 52.0
 const OY := 24.0
 const PIECE_VALS := [0, 100, 320, 330, 500, 900, 20000]
 
+var _two_player: bool = false
+var _cursor: Vector2i = Vector2i(4, 6)
+var _show_cursor: bool = false
 var _board: Array = [] # 8x8 ints
-var _turn: int = 1 # 1=White (Player), -1=Black (AI)
+var _turn: int = 1 # 1=White (Player), -1=Black (AI / Player 2)
 var _selected: Vector2i = Vector2i(-1, -1)
 var _legal_for_sel: Array[Dictionary] = []
 var _last_from: Vector2i = Vector2i(-1, -1)
@@ -21,15 +24,16 @@ var _cap_white: Array[int] = []
 var _cap_black: Array[int] = []
 var _banner: String = ""
 var _undo_stack: Array = []
+const BTN_MODE := Rect2(446, 258, 160, 32)
 const BTN_UNDO := Rect2(446, 304, 160, 32)
 
 
 func get_game_title() -> String:
-	return "Шахи (проти ШІ)"
+	return ConfigManager.t("g_chess", "Шахи")
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — обрати фігуру та походити | Z — хід назад | R — нова партія"
+	return ConfigManager.t("mg_hint_chess", "ЛКМ або WASD+Пробіл / Стрілки+Ctrl(0) — хід | Z — назад | R — нова партія")
 
 
 func reset_game() -> void:
@@ -51,8 +55,9 @@ func reset_game() -> void:
 	_en_passant = Vector2i(-1, -1)
 	_castle_wk = true; _castle_wq = true; _castle_bk = true; _castle_bq = true
 	_ai_timer = 0.0; _cap_white.clear(); _cap_black.clear(); _banner = ""
+	_cursor = Vector2i(4, 6); _show_cursor = false
 	super.reset_game()
-	status_changed.emit("Ваш хід (Білі)")
+	status_changed.emit(ConfigManager.t("mg_chess_turn_p1", "Хід Гравця 1 (Білі)") if _two_player else "Ваш хід (Білі)")
 
 
 func _clone_board(b: Array) -> Array:
@@ -257,18 +262,22 @@ func _execute_move(mv: Dictionary) -> void:
 		if _in_check(_board, _turn):
 			if _turn == -1:
 				add_score(500); AudioSfx.play_fanfare()
-				_banner = "ШАХ І МАТ! ВИ ПЕРЕМОГЛИ!"
+				_banner = ConfigManager.t("mg_chess_mate_p1", "ШАХ І МАТ! ПЕРЕМІГ ГРАВЕЦЬ 1!") if _two_player else "ШАХ І МАТ! ВИ ПЕРЕМОГЛИ!"
 			else:
-				AudioSfx.play_hit()
-				_banner = "ШАХ І МАТ! ПЕРЕМІГ ШІ"
+				AudioSfx.play_fanfare() if _two_player else AudioSfx.play_hit()
+				_banner = ConfigManager.t("mg_chess_mate_p2", "ШАХ І МАТ! ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else "ШАХ І МАТ! ПЕРЕМІГ ШІ"
 		else:
 			_banner = "ПАТ — НІЧИЯ"
 		status_changed.emit(_banner)
 	elif _turn == -1:
-		_ai_timer = 0.28
-		status_changed.emit("Хід комп'ютера..." + (" (ШАХ!)" if _in_check(_board, -1) else ""))
+		if _two_player:
+			status_changed.emit((ConfigManager.t("mg_chess_turn_p2", "Хід Гравця 2 (Чорні)")) + (" (ШАХ!)" if _in_check(_board, -1) else ""))
+		else:
+			_ai_timer = 0.28
+			status_changed.emit("Хід комп'ютера..." + (" (ШАХ!)" if _in_check(_board, -1) else ""))
 	else:
-		status_changed.emit("Ваш хід" + (" (ШАХ ВАМ!)" if _in_check(_board, 1) else ""))
+		var lbl1 := ConfigManager.t("mg_chess_turn_p1", "Хід Гравця 1 (Білі)") if _two_player else "Ваш хід"
+		status_changed.emit(lbl1 + (" (ШАХ!)" if _in_check(_board, 1) else ""))
 	queue_redraw()
 
 
@@ -339,7 +348,7 @@ func _pick_ai_move() -> Dictionary:
 func step_game(delta: float) -> void:
 	if game_over:
 		return
-	if _turn == -1:
+	if _turn == -1 and not _two_player:
 		_ai_timer -= delta
 		if _ai_timer <= 0.0:
 			var mv := _pick_ai_move()
@@ -348,7 +357,7 @@ func step_game(delta: float) -> void:
 
 
 func _do_undo() -> void:
-	if _undo_stack.is_empty() or _turn != 1 or game_over:
+	if _undo_stack.is_empty() or (not _two_player and _turn != 1) or game_over:
 		return
 	var st: Dictionary = _undo_stack.pop_back()
 	_board = st["b"]; _en_passant = st["ep"]
@@ -356,28 +365,17 @@ func _do_undo() -> void:
 	_castle_bk = bool(st["cbk"]); _castle_bq = bool(st["cbq"])
 	_cap_white.assign(st["cw"]); _cap_black.assign(st["cb"])
 	_last_from = st["lf"]; _last_to = st["lt"]
-	_turn = 1; _selected = Vector2i(-1, -1); _legal_for_sel.clear()
+	_turn = int(st.get("t", 1)); _selected = Vector2i(-1, -1); _legal_for_sel.clear()
 	AudioSfx.play_ui_click(); queue_redraw()
 
 
-func on_key_pressed(phys_key: int) -> void:
-	if phys_key == KEY_Z:
-		_do_undo()
-
-
-func on_mouse_click(pos: Vector2) -> void:
-	if BTN_UNDO.has_point(pos):
-		_do_undo(); return
-	if game_over or _turn != 1:
-		return
-	var gc := floori((pos.x - OX) / CELL)
-	var gr := floori((pos.y - OY) / CELL)
-	if not _in_b(gr, gc):
+func _click_cell(gc: int, gr: int) -> void:
+	if not _in_b(gr, gc) or game_over or (not _two_player and _turn != 1):
 		return
 	for mv in _legal_for_sel:
 		if (mv["to"] as Vector2i) == Vector2i(gc, gr):
 			_undo_stack.append({
-				"b": _clone_board(_board), "ep": _en_passant,
+				"b": _clone_board(_board), "ep": _en_passant, "t": _turn,
 				"cwk": _castle_wk, "cwq": _castle_wq, "cbk": _castle_bk, "cbq": _castle_bq,
 				"cw": _cap_white.duplicate(), "cb": _cap_black.duplicate(),
 				"lf": _last_from, "lt": _last_to
@@ -386,14 +384,43 @@ func on_mouse_click(pos: Vector2) -> void:
 			_execute_move(mv)
 			return
 	var clicked := int(_board[gr][gc])
-	if clicked > 0:
+	if clicked * _turn > 0:
 		_selected = Vector2i(gc, gr)
 		_legal_for_sel.clear()
-		var all := _legal_moves(_board, 1, _en_passant, _castle_wk, _castle_wq, _castle_bk, _castle_bq)
+		var all := _legal_moves(_board, _turn, _en_passant, _castle_wk, _castle_wq, _castle_bk, _castle_bq)
 		for mv in all:
 			if (mv["from"] as Vector2i) == _selected:
 				_legal_for_sel.append(mv)
 		queue_redraw()
+
+
+func on_key_pressed(phys_key: int) -> void:
+	if phys_key == KEY_Z:
+		_do_undo(); return
+	if game_over or (not _two_player and _turn != 1):
+		return
+	var active_p := 1 if (_two_player and _turn == -1) else 0
+	var step := get_key_move_step(phys_key, active_p, _two_player)
+	if step != Vector2i.ZERO:
+		_cursor = Vector2i(clampi(_cursor.x + step.x, 0, 7), clampi(_cursor.y + step.y, 0, 7))
+		_show_cursor = true
+		queue_redraw()
+		return
+	if is_player_action_key(phys_key, active_p, _two_player):
+		_show_cursor = true
+		_click_cell(_cursor.x, _cursor.y)
+
+
+func on_mouse_click(pos: Vector2) -> void:
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
+	if BTN_UNDO.has_point(pos):
+		_do_undo(); return
+	var gc := floori((pos.x - OX) / CELL)
+	var gr := floori((pos.y - OY) / CELL)
+	if _in_b(gr, gc):
+		_cursor = Vector2i(gc, gr)
+	_click_cell(gc, gr)
 
 
 func _draw_staunton(center: Vector2, p: int) -> void:
@@ -470,6 +497,10 @@ func _draw() -> void:
 		else:
 			draw_circle(ctr, 6.5, Color(0.18, 0.78, 0.34, 0.78))
 
+	if _show_cursor and not game_over and (_two_player or _turn == 1):
+		var csq := Rect2(OX + _cursor.x * CELL + 2, OY + _cursor.y * CELL + 2, CELL - 4, CELL - 4)
+		draw_rect(csq, Color(0.98, 0.88, 0.25) if _turn == 1 else Color(0.38, 0.84, 1.0), false, 2.5)
+
 	for c in range(8):
 		draw_string(f, Vector2(OX + c * CELL + 17, OY + CELL * 8 + 18), char(65 + c), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.84, 0.76, 0.60))
 
@@ -477,11 +508,16 @@ func _draw() -> void:
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.08, 0.06, 0.05))
 	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
 	draw_string(f, Vector2(446, 54), "ШАХИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
-	var turn_txt := "Ваш хід (Білі)" if _turn == 1 else "Думає ШІ..."
+	var turn_txt := ""
+	if _two_player:
+		turn_txt = ConfigManager.t("mg_chess_turn_p1", "Гр.1 (Білі)") if _turn == 1 else ConfigManager.t("mg_chess_turn_p2", "Гр.2 (Чорні)")
+	else:
+		turn_txt = "Ваш хід (Білі)" if _turn == 1 else "Думає ШІ..."
 	draw_string(f, Vector2(446, 92), turn_txt, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(0.86, 0.94, 0.86))
 	draw_string(f, Vector2(446, 135), "Взяті білими: %d" % _cap_black.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
 	draw_string(f, Vector2(446, 160), "Взяті чорними: %d" % _cap_white.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.85))
-	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and _turn == 1 and not game_over, Color(0.32, 0.68, 0.92))
+	draw_mode_btn(self, BTN_MODE, _two_player)
+	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
 
 	if game_over:
 		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

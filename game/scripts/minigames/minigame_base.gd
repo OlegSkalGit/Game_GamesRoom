@@ -277,6 +277,65 @@ static func is_action_key(phys: int) -> bool:
 	return phys == KEY_SPACE or phys == KEY_ENTER
 
 
+func get_move_vec(player: int = 0, two_player: bool = false) -> Vector2:
+	var v := Vector2.ZERO
+	if not two_player and player == 0:
+		if is_left_held(): v.x -= 1.0
+		if is_right_held(): v.x += 1.0
+		if is_up_held(): v.y -= 1.0
+		if is_down_held(): v.y += 1.0
+		return v
+	if player == 0:
+		if is_phys_held(KEY_A): v.x -= 1.0
+		if is_phys_held(KEY_D): v.x += 1.0
+		if is_phys_held(KEY_W): v.y -= 1.0
+		if is_phys_held(KEY_S): v.y += 1.0
+	elif player == 1:
+		if is_phys_held(KEY_LEFT): v.x -= 1.0
+		if is_phys_held(KEY_RIGHT): v.x += 1.0
+		if is_phys_held(KEY_UP): v.y -= 1.0
+		if is_phys_held(KEY_DOWN): v.y += 1.0
+	return v
+
+
+func is_player_action_held(player: int = 0, two_player: bool = false) -> bool:
+	if player == 0:
+		return is_phys_held(KEY_SPACE) if two_player else is_action_held()
+	return is_phys_held(KEY_CTRL) or is_phys_held(KEY_KP_0)
+
+
+static func get_key_move_step(phys: int, player: int = 0, two_player: bool = false) -> Vector2i:
+	if not two_player and player == 0:
+		if is_left_key(phys): return Vector2i(-1, 0)
+		if is_right_key(phys): return Vector2i(1, 0)
+		if is_up_key(phys): return Vector2i(0, -1)
+		if is_down_key(phys): return Vector2i(0, 1)
+		return Vector2i.ZERO
+	if player == 0:
+		if phys == KEY_A: return Vector2i(-1, 0)
+		if phys == KEY_D: return Vector2i(1, 0)
+		if phys == KEY_W: return Vector2i(0, -1)
+		if phys == KEY_S: return Vector2i(0, 1)
+	elif player == 1:
+		if phys == KEY_LEFT: return Vector2i(-1, 0)
+		if phys == KEY_RIGHT: return Vector2i(1, 0)
+		if phys == KEY_UP: return Vector2i(0, -1)
+		if phys == KEY_DOWN: return Vector2i(0, 1)
+	return Vector2i.ZERO
+
+
+static func is_player_action_key(phys: int, player: int = 0, two_player: bool = false) -> bool:
+	if player == 0:
+		return phys == KEY_SPACE if two_player else is_action_key(phys)
+	return phys == KEY_CTRL or phys == KEY_KP_0
+
+
+static func draw_mode_btn(ci: CanvasItem, rect: Rect2, two_player: bool) -> void:
+	var txt := ConfigManager.t("mg_mode_2p", "2P: Удвох") if two_player else ConfigManager.t("mg_mode_1p", "1P: ШІ")
+	var col := Color(0.28, 0.86, 0.56) if two_player else Color(0.45, 0.74, 0.98)
+	draw_ui_btn(ci, rect, txt, two_player, col)
+
+
 func draw_game_over_banner(msg: String = "") -> void:
 	if not game_over:
 		return

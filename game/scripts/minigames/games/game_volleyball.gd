@@ -29,8 +29,10 @@ const MAX_TOUCHES := 3
 
 const DIFF_NAMES_KEYS := ["mg_vb_d1", "mg_vb_d2", "mg_vb_d3"]
 const DIFF_DEFAULTS := ["Любитель", "Профі", "Чемпіон"]
-const BTN_DIFF := Rect2(246.0, 6.0, 148.0, 24.0)
+const BTN_MODE := Rect2(200.0, 6.0, 112.0, 24.0)
+const BTN_DIFF := Rect2(318.0, 6.0, 124.0, 24.0)
 
+var _two_player: bool = false
 var _diff_idx: int = 1 # 0=Easy, 1=Normal, 2=Pro
 var _p_pos := Vector2(150.0, FLOOR_Y)
 var _p_vel := Vector2.ZERO
@@ -102,15 +104,19 @@ func _on_state_restored() -> void:
 
 
 func _emit_status() -> void:
-	var d_lbl := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+	var tag := ConfigManager.t("mg_mode_2p", "2P: Удвох") if _two_player else ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
 	if _winner == 0:
-		status_changed.emit(ConfigManager.t("mg_vb_win", "ПЕРЕМОГА У МАТЧІ! %d:%d (%s) — [R] Реванш") % [_score_l, _score_r, d_lbl])
+		var k := "mg_vb_p1_win" if _two_player else "mg_vb_win"
+		var def := "ПЕРЕМОГА ГРАВЦЯ 1! %d:%d (%s) — [R] Реванш" if _two_player else "ПЕРЕМОГА У МАТЧІ! %d:%d (%s) — [R] Реванш"
+		status_changed.emit(ConfigManager.t(k, def) % [_score_l, _score_r, tag])
 	elif _winner == 1:
-		status_changed.emit(ConfigManager.t("mg_vb_lose", "ПОРАЗКА %d:%d (%s) — [R] Спробувати ще") % [_score_l, _score_r, d_lbl])
+		var k := "mg_vb_p2_win" if _two_player else "mg_vb_lose"
+		var def := "ПЕРЕМОГА ГРАВЦЯ 2! %d:%d (%s) — [R] Реванш" if _two_player else "ПОРАЗКА %d:%d (%s) — [R] Спробувати ще"
+		status_changed.emit(ConfigManager.t(k, def) % [_score_l, _score_r, tag])
 	elif _score_l >= WIN_POINTS - 1 and _score_r >= WIN_POINTS - 1:
-		status_changed.emit(ConfigManager.t("mg_vb_deuce", "БОРОТЬБА ЗА ПЕРЕВАГУ (+2): %d:%d | %s") % [_score_l, _score_r, d_lbl])
+		status_changed.emit(ConfigManager.t("mg_vb_deuce", "БОРОТЬБА ЗА ПЕРЕВАГУ (+2): %d:%d | %s") % [_score_l, _score_r, tag])
 	else:
-		status_changed.emit(ConfigManager.t("mg_vb_play_to", "Гра до %d (різниця ≥2) | %d:%d | %s") % [WIN_POINTS, _score_l, _score_r, d_lbl])
+		status_changed.emit(ConfigManager.t("mg_vb_play_to", "Гра до %d (різниця ≥2) | %d:%d | %s") % [WIN_POINTS, _score_l, _score_r, tag])
 
 
 func _make_blob_anim(phase0: float = 0.0) -> Dictionary:
@@ -160,51 +166,67 @@ func _cycle_diff(step_d: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_DIFF.has_point(pos):
+	if BTN_MODE.has_point(pos):
+		_two_player = not _two_player
+		AudioSfx.play_ui_click()
+		reset_game()
+		return
+	if not _two_player and BTN_DIFF.has_point(pos):
 		_cycle_diff(1)
 
 
 func on_key_pressed(phys_key: int) -> void:
-	if phys_key == KEY_PAGEDOWN or phys_key == KEY_TAB:
-		_cycle_diff(1)
-		return
-	elif phys_key == KEY_PAGEUP:
-		_cycle_diff(-1)
-		return
-	elif phys_key == KEY_1:
-		_diff_idx = 0; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
-	elif phys_key == KEY_2:
-		_diff_idx = 1; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
-	elif phys_key == KEY_3:
-		_diff_idx = 2; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+	if not _two_player:
+		if phys_key == KEY_PAGEDOWN or phys_key == KEY_TAB:
+			_cycle_diff(1)
+			return
+		elif phys_key == KEY_PAGEUP:
+			_cycle_diff(-1)
+			return
+		elif phys_key == KEY_1:
+			_diff_idx = 0; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+		elif phys_key == KEY_2:
+			_diff_idx = 1; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+		elif phys_key == KEY_3:
+			_diff_idx = 2; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
 
 	if game_over:
 		return
 
-	if is_up_key(phys_key) and _p_pos.y >= FLOOR_Y - 1.5 and _point_pause <= 0.0:
+	if get_key_move_step(phys_key, 0, _two_player).y < 0 and _p_pos.y >= FLOOR_Y - 1.5 and _point_pause <= 0.0:
 		_p_vel.y = _trigger_blob_jump(_p_pos, _p_anim)
 		_p_squash = -0.25
 		_p_jump_hold = true
 
-	if is_action_key(phys_key) and _serving and _serve_side == 0 and _point_pause <= 0.0:
-		# Optional Space tap tosses / launches player serve cleanly upward-forward
+	if _two_player and get_key_move_step(phys_key, 1, true).y < 0 and _ai_pos.y >= FLOOR_Y - 1.5 and _point_pause <= 0.0:
+		_ai_vel.y = _trigger_blob_jump(_ai_pos, _ai_anim)
+		_ai_squash = -0.25
+		_ai_jump_hold = true
+
+	if is_player_action_key(phys_key, 0, _two_player) and _serving and _serve_side == 0 and _point_pause <= 0.0:
 		_serving = false
 		_touches_l = 1
 		_hit_cd_l = 0.16
 		_ball_vel = Vector2(195.0, -390.0) * BALL_SPD_SCALE
 		AudioSfx.play_kick()
+	elif _two_player and is_player_action_key(phys_key, 1, true) and _serving and _serve_side == 1 and _point_pause <= 0.0:
+		_serving = false
+		_touches_r = 1
+		_hit_cd_r = 0.16
+		_ball_vel = Vector2(-195.0, -390.0) * BALL_SPD_SCALE
+		AudioSfx.play_kick()
 
 
 func _is_player_left() -> bool:
-	return is_left_held() or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+	return get_move_vec(0, _two_player).x < 0.0 or Input.is_physical_key_pressed(KEY_A) or (not _two_player and Input.is_physical_key_pressed(KEY_LEFT))
 
 
 func _is_player_right() -> bool:
-	return is_right_held() or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+	return get_move_vec(0, _two_player).x > 0.0 or Input.is_physical_key_pressed(KEY_D) or (not _two_player and Input.is_physical_key_pressed(KEY_RIGHT))
 
 
 func _is_player_jump() -> bool:
-	return is_up_held() or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+	return get_move_vec(0, _two_player).y < 0.0 or Input.is_physical_key_pressed(KEY_W) or (not _two_player and Input.is_physical_key_pressed(KEY_UP))
 
 
 func _trigger_blob_jump(pos: Vector2, anim: Dictionary) -> float:
@@ -336,8 +358,11 @@ func _step_sub(dt: float) -> void:
 	if _p_pos.y >= FLOOR_Y:
 		_p_jump_hold = false
 
-	# 2. Computer AI movement & 1-3 touch intelligence
-	_step_ai_blob(dt)
+	# 2. Right blob movement (Player 2 controls in 2P mode, otherwise Computer AI)
+	if _two_player:
+		_step_p2_blob(dt)
+	else:
+		_step_ai_blob(dt)
 
 	# 3. Ball physics
 	if _serving:
@@ -487,6 +512,29 @@ func _analyze_ball_for_ai() -> Dictionary:
 func _predict_ball_x_at_y(target_y: float) -> float:
 	var info := _analyze_ball_for_ai()
 	return float(info["ground_x"]) if target_y >= FLOOR_Y - BALL_R - 8.0 else float(info["bump_x"])
+
+
+func _step_p2_blob(dt: float) -> void:
+	var min_x := NET_X + NET_HALF_W + BLOB_BOT_R
+	var max_x := CANVAS_SIZE.x - BLOB_BOT_R - 6.0
+	var mv2 := get_move_vec(1, true)
+	var mv_x := mv2.x
+	if Input.is_physical_key_pressed(KEY_LEFT): mv_x = -1.0
+	elif Input.is_physical_key_pressed(KEY_RIGHT): mv_x = 1.0
+	_ai_vel.x = mv_x * BLOB_SPEED
+	var jump_held := mv2.y < 0.0 or Input.is_physical_key_pressed(KEY_UP)
+	if jump_held and _ai_pos.y >= FLOOR_Y - 1.5:
+		_ai_vel.y = _trigger_blob_jump(_ai_pos, _ai_anim)
+		_ai_squash = -0.25
+		_ai_jump_hold = true
+	if _ai_vel.y >= 0.0 or not jump_held:
+		_ai_jump_hold = false
+	var res := _step_blob_vertical(_ai_pos, _ai_vel, min_x, max_x, _ai_jump_hold, _ai_squash, _ai_anim, dt)
+	_ai_pos = res["pos"]
+	_ai_vel = res["vel"]
+	_ai_squash = float(res["squash"])
+	if _ai_pos.y >= FLOOR_Y:
+		_ai_jump_hold = false
 
 
 func _step_ai_blob(dt: float) -> void:
@@ -680,7 +728,7 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 		out_v.y = min_up
 
 	# Smart AI 1-2-3 touch tactics: set up front court on touch 1, place away from player on attacks/clears
-	if side == 1:
+	if side == 1 and not _two_player:
 		var is_deep_dig := (_touches_r == 1 and _diff_idx >= 1 and _ball_pos.x >= 455.0 and _ai_pos.y >= FLOOR_Y - 14.0)
 		if is_deep_dig:
 			var set_x := 392.0 if _diff_idx == 2 else 406.0
@@ -747,7 +795,9 @@ func _award_point(winner_side: int, is_four_touches: bool) -> void:
 		_banner_col = Color(1.0, 0.42, 0.32) if winner_side == 1 else Color(0.32, 0.96, 0.56)
 	else:
 		AudioSfx.play_goal() if winner_side == 0 else AudioSfx.play_hit()
-		_banner_msg = ConfigManager.t("mg_vb_point_you", "ОЧКО ВАМ! (%d : %d)") % [_score_l, _score_r] if winner_side == 0 else ConfigManager.t("mg_vb_point_ai", "ОЧКО КОМП'ЮТЕРУ! (%d : %d)") % [_score_l, _score_r]
+		_banner_msg = ConfigManager.t("mg_vb_point_you", "ОЧКО ВАМ! (%d : %d)") % [_score_l, _score_r] if winner_side == 0 else (ConfigManager.t("mg_vb_point_p2", "ОЧКО ГРАВЦЮ 2! (%d : %d)") % [_score_l, _score_r] if _two_player else ConfigManager.t("mg_vb_point_ai", "ОЧКО КОМП'ЮТЕРУ! (%d : %d)") % [_score_l, _score_r])
+		if _two_player and winner_side == 0:
+			_banner_msg = ConfigManager.t("mg_vb_point_p1", "ОЧКО ГРАВЦЮ 1! (%d : %d)") % [_score_l, _score_r]
 		_banner_col = Color(0.35, 0.88, 1.0) if winner_side == 0 else Color(1.0, 0.50, 0.36)
 	_banner_t = 1.45
 
@@ -945,7 +995,8 @@ func _draw() -> void:
 
 	if _serving and _point_pause <= 0.0:
 		var arrow_y := _ball_pos.y - BALL_R - 14.0 + sin(_anim_t * 6.0) * 3.0
-		draw_string(f, Vector2(_ball_pos.x - 70.0, arrow_y), ConfigManager.t("mg_vb_serve_you", "ПОДАЧА!") if _serve_side == 0 else ConfigManager.t("mg_vb_serve_ai", "ПОДАЧА КОМПА"), HORIZONTAL_ALIGNMENT_CENTER, 140.0, 12, Color.WHITE)
+		var srv_txt := ConfigManager.t("mg_vb_serve_p1", "ПОДАЧА ГР.1!") if (_two_player and _serve_side == 0) else (ConfigManager.t("mg_vb_serve_p2", "ПОДАЧА ГР.2!") if _two_player else (ConfigManager.t("mg_vb_serve_you", "ПОДАЧА!") if _serve_side == 0 else ConfigManager.t("mg_vb_serve_ai", "ПОДАЧА КОМПА")))
+		draw_string(f, Vector2(_ball_pos.x - 70.0, arrow_y), srv_txt, HORIZONTAL_ALIGNMENT_CENTER, 140.0, 12, Color.WHITE)
 
 	if _hit_flash > 0.0:
 		draw_circle(_hit_flash_pos, 18.0 * (1.2 - _hit_flash * 0.5), Color(1.0, 0.95, 0.65, _hit_flash * 0.75), false, 2.4)
@@ -954,13 +1005,17 @@ func _draw() -> void:
 		for pf in [-14.0, -5.0, 6.0, 15.0]:
 			draw_circle(Vector2(_sand_puff_x + pf * (1.5 - _sand_puff_t), FLOOR_Y - (1.0 - _sand_puff_t) * 14.0), 4.5 * _sand_puff_t, Color(0.92, 0.84, 0.48, _sand_puff_t * 0.8))
 
-	# 7. Clean Top Scoreboard & Touch Bar + AI Difficulty Button
+	# 7. Clean Top Scoreboard & Touch Bar + 1P/2P Mode & AI Difficulty Button
 	draw_rect(Rect2(0, 0, CANVAS_SIZE.x, 36), Color(0.05, 0.09, 0.18, 0.84))
 	draw_line(Vector2(0, 36), Vector2(CANVAS_SIZE.x, 36), Color(0.45, 0.74, 0.98, 0.55), 1.5)
-	draw_string(f, Vector2(18, 24), ConfigManager.t("mg_vb_you", "ВИ: %d") % _score_l, HORIZONTAL_ALIGNMENT_LEFT, 160, 17, Color(0.42, 0.82, 1.0))
-	draw_string(f, Vector2(CANVAS_SIZE.x - 178, 24), ConfigManager.t("mg_vb_ai", "КОМП: %d") % _score_r, HORIZONTAL_ALIGNMENT_RIGHT, 160, 17, Color(1.0, 0.45, 0.42))
-	var diff_txt := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
-	draw_ui_btn(self, BTN_DIFF, diff_txt, true, Color(0.96, 0.80, 0.28))
+	var lbl_l := (ConfigManager.t("mg_vb_p1", "ГР.1: %d") if _two_player else ConfigManager.t("mg_vb_you", "ВИ: %d")) % _score_l
+	var lbl_r := (ConfigManager.t("mg_vb_p2", "ГР.2: %d") if _two_player else ConfigManager.t("mg_vb_ai", "КОМП: %d")) % _score_r
+	draw_string(f, Vector2(18, 24), lbl_l, HORIZONTAL_ALIGNMENT_LEFT, 160, 17, Color(0.42, 0.82, 1.0))
+	draw_string(f, Vector2(CANVAS_SIZE.x - 178, 24), lbl_r, HORIZONTAL_ALIGNMENT_RIGHT, 160, 17, Color(1.0, 0.45, 0.42))
+	draw_mode_btn(self, BTN_MODE, _two_player)
+	if not _two_player:
+		var diff_txt := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+		draw_ui_btn(self, BTN_DIFF, diff_txt, true, Color(0.96, 0.80, 0.28))
 
 	draw_string(f, Vector2(18, 56), ConfigManager.t("mg_vb_touches", "Дотики:"), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
 	draw_string(f, Vector2(444, 56), "%d/%d" % [_touches_r, MAX_TOUCHES], HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
@@ -972,7 +1027,11 @@ func _draw() -> void:
 		draw_string(f, Vector2(134, 123), _banner_msg, HORIZONTAL_ALIGNMENT_CENTER, 372, 15, _banner_col)
 
 	if game_over:
-		var ov_msg := ConfigManager.t("mg_vb_over_win", "ПЕРЕМОГА %d:%d! [R] Реванш") % [_score_l, _score_r] if _winner == 0 else ConfigManager.t("mg_vb_over_lose", "ПОРАЗКА %d:%d! [R] Реванш") % [_score_l, _score_r]
+		var ov_msg := ""
+		if _two_player:
+			ov_msg = (ConfigManager.t("mg_vb_over_p1", "ПЕРЕМОГА ГРАВЦЯ 1! %d:%d [R] Реванш") if _winner == 0 else ConfigManager.t("mg_vb_over_p2", "ПЕРЕМОГА ГРАВЦЯ 2! %d:%d [R] Реванш")) % [_score_l, _score_r]
+		else:
+			ov_msg = (ConfigManager.t("mg_vb_over_win", "ПЕРЕМОГА %d:%d! [R] Реванш") if _winner == 0 else ConfigManager.t("mg_vb_over_lose", "ПОРАЗКА %d:%d! [R] Реванш")) % [_score_l, _score_r]
 		draw_game_over_banner(ov_msg)
 
 
