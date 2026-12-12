@@ -884,8 +884,9 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
 	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
 		if not _check(sld != null and not sld.scrollable and sld.get_parent().get_child_count() == 2, "Graphics slider row missing, scrollable, or invalid child count"): return
-	if not _check(main._menu._opt_weather is OptionButton and main._menu._opt_weather.item_count == ConfigManager.WEATHER_MODE_NAMES.size(), "Weather control must be an OptionButton combo with %d items" % ConfigManager.WEATHER_MODE_NAMES.size()): return
-	if not _check(main._menu._opt_time is OptionButton and main._menu._opt_time.item_count == ConfigManager.TIME_MODE_NAMES.size(), "Day/Night control must be an OptionButton combo with %d items" % ConfigManager.TIME_MODE_NAMES.size()): return
+	if not _check(main._menu._opt_weather is OptionButton and main._menu._opt_weather.item_count == ConfigManager.WEATHER_MODE_NAMES.size() and main._menu._opt_weather.get_item_text(0) == ConfigManager.t("w_0"), "Weather control must be an OptionButton combo with localized auto label"): return
+	if not _check(main._menu._opt_time is OptionButton and main._menu._opt_time.item_count == ConfigManager.TIME_MODE_NAMES.size() and main._menu._opt_time.get_item_text(0) == ConfigManager.t("t_0"), "Day/Night control must be an OptionButton combo with localized auto label"): return
+	if not _check(ConfigManager.WEATHER_MODE_NAMES[0] == "Авто" and ConfigManager.TIME_MODE_NAMES[0] == "Авто", "Default auto mode labels must simply read Авто"): return
 	await get_tree().process_frame
 	var pre_wheel_val: float = main._menu._sld_scale.value
 	var wheel_ev := InputEventMouseButton.new()
@@ -2902,9 +2903,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	main._player.set_controls_active(true)
 	if not _check(int(ConfigManager.load_minigame_state("tetris").get("score", 0)) == 250 and ConfigManager.minigame_states.size() == 1, "Unified save across locations must preserve latest 250 points in one slot"): return
 	# Random altar launch uses the same shared save if that game was previously played
-	ConfigManager.save_minigame_state("pacman", {"score": 333, "game_over": false, "_state_ver": MinigameBase.STATE_VERSION})
+	ConfigManager.save_minigame_state("chess", {"score": 333, "game_over": false, "_state_ver": MinigameBase.STATE_VERSION})
 	main._last_altar_game_id = "mario"
-	main._open_minigame_world("pacman", null, false)
+	main._open_minigame_world("chess", null, false)
 	var tw_r := 0
 	while (main._transitioning or not host.is_active()) and tw_r < 60:
 		await get_tree().create_timer(0.03).timeout

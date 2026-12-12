@@ -72,7 +72,7 @@ const VSYNC_NAMES: Array[String] = [
 ]
 
 const WEATHER_MODE_NAMES: Array[String] = [
-	"Динамічна (Авто-цикл)",
+	"Авто",
 	"Ясно (Сонячно)",
 	"Хмарно",
 	"Туман",
@@ -81,7 +81,7 @@ const WEATHER_MODE_NAMES: Array[String] = [
 ]
 
 const TIME_MODE_NAMES: Array[String] = [
-	"Авто (Цикл доби)",
+	"Авто",
 	"Ранок (06:00)",
 	"День (13:00)",
 	"Захід (19:35)",
