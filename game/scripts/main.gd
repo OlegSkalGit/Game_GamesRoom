@@ -4,6 +4,7 @@ const RaceCarScript := preload("res://scripts/player/race_car.gd")
 const QuestMgrScript := preload("res://scripts/autoload/quest_manager.gd")
 const IntroSplashScript := preload("res://scripts/ui/intro_splash.gd")
 const RouletteOverlayScript := preload("res://scripts/ui/roulette_overlay.gd")
+const GamesMapOverlayScript := preload("res://scripts/ui/games_map_overlay.gd")
 
 var _world: WorldBuilder
 var _player: PlayerController
@@ -51,6 +52,9 @@ var _games_map_panel: PanelContainer
 var _games_map_lbl: Label
 var _games_map_title: Label
 var _games_map_hint: Label
+var _games_map_view
+var _games_map_tab_btns: Array[Button] = []
+var _games_map_close_btn: Button
 var _quest_journal_title: Label
 var _quest_journal_hint: Label
 var _roulette_ui
@@ -423,37 +427,81 @@ func _build_hud() -> void:
 	_quest_journal_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.76))
 	jv.add_child(_quest_journal_hint)
 
-	# Interactive Games Directory Map Overlay
+	# Interactive Games Directory Real Floorplan Map Overlay
 	_games_map_panel = PanelContainer.new()
 	_games_map_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_games_map_panel.offset_left = -360
-	_games_map_panel.offset_right = 360
-	_games_map_panel.offset_top = -255
-	_games_map_panel.offset_bottom = 255
+	_games_map_panel.offset_left = -580
+	_games_map_panel.offset_right = 580
+	_games_map_panel.offset_top = -345
+	_games_map_panel.offset_bottom = 345
 	_games_map_panel.add_theme_stylebox_override("panel", jsb)
 	_games_map_panel.visible = false
 	_hud_layer.add_child(_games_map_panel)
 	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 10)
+	mv.add_theme_constant_override("separation", 8)
 	_games_map_panel.add_child(mv)
+
+	var map_hdr_row := HBoxContainer.new()
+	map_hdr_row.add_theme_constant_override("separation", 8)
+	mv.add_child(map_hdr_row)
 	_games_map_title = Label.new()
 	_games_map_title.text = ConfigManager.t("map_modal_title")
-	_games_map_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_games_map_title.add_theme_font_size_override("font_size", 21)
+	_games_map_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_games_map_title.add_theme_font_size_override("font_size", 20)
 	_games_map_title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.36))
-	mv.add_child(_games_map_title)
+	map_hdr_row.add_child(_games_map_title)
+
+	_games_map_tab_btns.clear()
+	for tab_spec: Array in [
+		[-1, "map_tab_all", "Усі (45)"],
+		[0, "map_tab_1f", "1-й поверх (20)"],
+		[1, "map_tab_base", "Підвал (13)"],
+		[2, "map_tab_attic", "Мансарда (12)"],
+	]:
+		var flt_val: int = int(tab_spec[0])
+		var tb := Button.new()
+		tb.text = ConfigManager.t(str(tab_spec[1]), str(tab_spec[2]))
+		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tb.set_meta("map_filter", flt_val)
+		tb.set_meta("map_key", str(tab_spec[1]))
+		tb.set_meta("map_fb", str(tab_spec[2]))
+		tb.pressed.connect(func():
+			AudioSfx.play_ui_click()
+			_set_games_map_filter(flt_val)
+		)
+		map_hdr_row.add_child(tb)
+		_games_map_tab_btns.append(tb)
+
+	_games_map_close_btn = Button.new()
+	_games_map_close_btn.text = "✕"
+	_games_map_close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_games_map_close_btn.pressed.connect(func(): _toggle_games_map())
+	map_hdr_row.add_child(_games_map_close_btn)
+
 	_games_map_lbl = Label.new()
-	_games_map_lbl.add_theme_font_size_override("font_size", 14)
-	_games_map_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.90))
-	_games_map_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_games_map_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_games_map_lbl.text = ConfigManager.t("map_modal_hdr")
+	_games_map_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_games_map_lbl.add_theme_font_size_override("font_size", 13)
+	_games_map_lbl.add_theme_color_override("font_color", Color(0.76, 0.94, 0.82))
 	mv.add_child(_games_map_lbl)
+
+	_games_map_view = GamesMapOverlayScript.new()
+	_games_map_view.custom_minimum_size = Vector2(1110, 520)
+	_games_map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_games_map_view.game_selected.connect(_launch_game_from_map)
+	_games_map_view.hovered_changed.connect(func(info_txt: String):
+		if _games_map_lbl:
+			_games_map_lbl.text = info_txt if info_txt != "" else ConfigManager.t("map_modal_hdr")
+	)
+	mv.add_child(_games_map_view)
+
 	_games_map_hint = Label.new()
-	_games_map_hint.text = ConfigManager.t("map_modal_hint")
+	_games_map_hint.text = ConfigManager.t("map_modal_hint_click", "Клікніть мишкою по будь-якій грі на карті, щоб запустити (зі збереженим прогресом)  |  [E] або [Esc] — закрити")
 	_games_map_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_games_map_hint.add_theme_font_size_override("font_size", 13)
 	_games_map_hint.add_theme_color_override("font_color", Color(0.75, 0.84, 0.78))
 	mv.add_child(_games_map_hint)
+	_set_games_map_filter(-1)
 
 	# Bottom Racing HUD bar
 	_race_hud_lbl = Label.new()
@@ -643,8 +691,8 @@ func _sync_modal_controls(modal_open: bool) -> void:
 	if _menu and _menu.visible:
 		return
 	_player.set_controls_active(not modal_open)
-	if not modal_open and DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if modal_open else Input.MOUSE_MODE_CAPTURED
 
 
 func _toggle_quest_journal() -> void:
@@ -658,11 +706,31 @@ func _toggle_quest_journal() -> void:
 	AudioSfx.play_switch()
 
 
+func _set_games_map_filter(flt: int) -> void:
+	if _games_map_view:
+		_games_map_view.set_floor_filter(flt)
+	for tb: Button in _games_map_tab_btns:
+		if not is_instance_valid(tb):
+			continue
+		var active := (int(tb.get_meta("map_filter", -1)) == flt)
+		tb.modulate = Color(1.0, 0.94, 0.56) if active else Color(0.82, 0.86, 0.84)
+
+
+func _launch_game_from_map(game_id: String) -> void:
+	if _transitioning or _minigame_host.is_active():
+		return
+	if _games_map_panel:
+		_games_map_panel.visible = false
+	_open_minigame_world(game_id, null, false)
+
+
 func _toggle_games_map() -> void:
 	if _games_map_panel == null:
 		return
-	if _games_map_lbl and _world and _world.casino_room:
-		_games_map_lbl.text = _world.casino_room.get_games_map_text()
+	if _games_map_lbl:
+		_games_map_lbl.text = ConfigManager.t("map_modal_hdr")
+	if _games_map_view and not _games_map_panel.visible:
+		_games_map_view.refresh_map()
 	_games_map_panel.visible = not _games_map_panel.visible
 	if _games_map_panel.visible and _quest_journal_panel:
 		_quest_journal_panel.visible = false
@@ -712,9 +780,14 @@ func _on_language_changed() -> void:
 	if _games_map_title:
 		_games_map_title.text = ConfigManager.t("map_modal_title")
 	if _games_map_hint:
-		_games_map_hint.text = ConfigManager.t("map_modal_hint")
-	if _games_map_lbl and _world and _world.casino_room:
-		_games_map_lbl.text = _world.casino_room.get_games_map_text()
+		_games_map_hint.text = ConfigManager.t("map_modal_hint_click", "Клікніть мишкою по будь-якій грі на карті, щоб запустити (зі збереженим прогресом)  |  [E] або [Esc] — закрити")
+	for tb: Button in _games_map_tab_btns:
+		if is_instance_valid(tb):
+			tb.text = ConfigManager.t(str(tb.get_meta("map_key", "")), str(tb.get_meta("map_fb", "")))
+	if _games_map_lbl:
+		_games_map_lbl.text = ConfigManager.t("map_modal_hdr")
+	if _games_map_view:
+		_games_map_view.refresh_map()
 	_refresh_quest_ui()
 	_sync_fps_overlay()
 	_update_status_hud("")

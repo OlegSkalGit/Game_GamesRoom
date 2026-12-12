@@ -4,6 +4,8 @@ extends Node3D
 signal slot_payout(chips_won: int, msg: String)
 signal roulette_spin_finished(win_num: int)
 
+const GamesMapOverlayScript := preload("res://scripts/ui/games_map_overlay.gd")
+
 const EURO_WHEEL: Array[int] = [
 	0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10,
 	5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26
@@ -2674,83 +2676,115 @@ class GamesMapDrawer extends Control:
 			out.append(ConfigManager.t("g_" + str(gid), str(gid)))
 		return ", ".join(out)
 
+	static func _map_pt(xz: Vector2, bounds: Rect2, plan: Rect2) -> Vector2:
+		return Vector2(
+			plan.position.x + ((xz.x - bounds.position.x) / bounds.size.x) * plan.size.x,
+			plan.position.y + ((xz.y - bounds.position.y) / bounds.size.y) * plan.size.y
+		)
+
+	func _draw_mini_box(plan: Rect2, b: Rect2, x0: float, z0: float, x1: float, z1: float, fill: Color, bd: Color) -> Rect2:
+		var p0 := _map_pt(Vector2(x0, z0), b, plan)
+		var p1 := _map_pt(Vector2(x1, z1), b, plan)
+		var r := Rect2(p0, p1 - p0)
+		draw_rect(r, fill)
+		draw_rect(r, bd, false, 1.5)
+		return r
+
+	func _draw_floor_pins(floor_idx: int, bounds: Rect2, plan: Rect2, f: Font, fsize: int) -> void:
+		for gid_v: Variant in GamesMapOverlayScript.GAME_MAP_SPOTS.keys():
+			var gid := str(gid_v)
+			var spot: Dictionary = GamesMapOverlayScript.GAME_MAP_SPOTS[gid]
+			if int(spot.get("floor", 0)) != floor_idx:
+				continue
+			var xz := spot.get("xz", Vector2.ZERO) as Vector2
+			var off := spot.get("off", Vector2.ZERO) as Vector2
+			var col := spot.get("col", Color.GOLD) as Color
+			var p := _map_pt(xz, bounds, plan)
+			var lp := _map_pt(xz + off * 0.85, bounds, plan)
+			draw_line(p, lp, Color(col.r, col.g, col.b, 0.45), 1.0)
+			draw_circle(p, 2.8, col)
+			var nm := ConfigManager.t("g_" + gid, gid)
+			if nm.length() > 10:
+				nm = nm.substr(0, 9) + "…"
+			var bx := clampf(lp.x - 30.0, plan.position.x + 2.0, plan.end.x - 62.0)
+			var by := clampf(lp.y + 3.0, plan.position.y + 10.0, plan.end.y - 3.0)
+			draw_string(f, Vector2(bx, by), nm, HORIZONTAL_ALIGNMENT_CENTER, 60.0, fsize, Color(0.95, 0.96, 0.90))
+
 	func _draw() -> void:
 		var f := ConfigManager.get_ui_font()
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.08, 0.09))
 		draw_rect(Rect2(8, 8, size.x - 16, size.y - 16), Color(0.84, 0.68, 0.28), false, 3.0)
-		draw_rect(Rect2(12, 12, size.x - 24, 54), Color(0.11, 0.16, 0.14))
-		draw_string(f, Vector2(20, 40), ConfigManager.t("map_board_title"), HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, 22, Color(1.0, 0.88, 0.42))
-		draw_string(f, Vector2(20, 60), ConfigManager.t("map_board_sub"), HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, 12, Color(0.76, 0.86, 0.80))
+		draw_rect(Rect2(12, 12, size.x - 24, 52), Color(0.11, 0.16, 0.14))
+		draw_string(f, Vector2(20, 38), ConfigManager.t("map_board_title"), HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, 21, Color(1.0, 0.88, 0.42))
+		draw_string(f, Vector2(20, 56), ConfigManager.t("map_board_sub"), HORIZONTAL_ALIGNMENT_CENTER, size.x - 40, 11, Color(0.76, 0.86, 0.80))
 
-		var zones := [
-			{
-				"rect": Rect2(22, 80, 398, 240),
-				"col": Color(0.95, 0.78, 0.30),
-				"title": ConfigManager.t("map_z1"),
-				"lines": [
-					ConfigManager.t("map_1f_main") + ": " + _gn(["mario", "pacman", "bomberman"]),
-					"  " + _gn(["arcade", "tanks", "arkanoid", "pong"]),
-					ConfigManager.t("map_1f_west") + ": " + _gn(["chess", "checkers", "corners"]) + ",",
-					"  " + _gn(["tictactoe", "battleship", "connect4", "reversi"]),
-					ConfigManager.t("map_1f_east") + ": " + _gn(["soccer", "volleyball", "wolfeggs", "billiards", "airhockey", "asteroids"]),
-					ConfigManager.t("map_1f_center")
-				]
-			},
-			{
-				"rect": Rect2(440, 80, 398, 240),
-				"col": Color(0.28, 0.86, 0.56),
-				"title": ConfigManager.t("map_z2"),
-				"lines": [
-					ConfigManager.t("map_b_vip") + ":",
-					"  " + _gn(["durak", "blackjack", "poker", "solitaire"]),
-					ConfigManager.t("map_b_ex") + ":",
-					"  " + _gn(["tetris", "2048", "hexa", "pipes"]) + ",",
-					"  " + _gn(["match3", "zuma", "puzzle"]),
-					ConfigManager.t("map_b_cellar") + ": " + _gn(["sudoku", "codelock"]),
-					ConfigManager.t("map_b_labyrinth")
-				]
-			},
-			{
-				"rect": Rect2(22, 332, 398, 240),
-				"col": Color(0.32, 0.80, 0.98),
-				"title": ConfigManager.t("map_z3"),
-				"lines": [
-					ConfigManager.t("map_attic_line") + ":",
-					"  " + _gn(["snake", "python3d", "flappy"]) + ",",
-					"  " + _gn(["sokoban", "fifteen", "minesweeper"]) + ",",
-					"  " + _gn(["memory", "bullscows", "balda"]) + ",",
-					"  " + _gn(["nonogram", "mahjong", "plumbing"])
-				]
-			},
-			{
-				"rect": Rect2(440, 332, 398, 240),
-				"col": Color(0.98, 0.54, 0.32),
-				"title": ConfigManager.t("map_z4"),
-				"lines": [
-					ConfigManager.t("map_nav_ferris"),
-					ConfigManager.t("map_nav_south"),
-					ConfigManager.t("map_nav_car"),
-					ConfigManager.t("map_nav_bino"),
-					ConfigManager.t("map_nav_quests")
-				]
-			}
+		# Quadrant 1: 1F Architectural Blueprint
+		var r1 := Rect2(20, 74, 405, 250)
+		draw_rect(r1, Color(0.07, 0.10, 0.12))
+		draw_rect(Rect2(r1.position, Vector2(r1.size.x, 24)), Color(0.24, 0.20, 0.08))
+		draw_rect(r1, Color(0.95, 0.78, 0.30), false, 1.8)
+		draw_string(f, r1.position + Vector2(8, 17), ConfigManager.t("map_z1"), HORIZONTAL_ALIGNMENT_LEFT, r1.size.x - 14, 11, Color(0.98, 0.84, 0.36))
+		var p1 := Rect2(r1.position.x + 8, r1.position.y + 28, r1.size.x - 16, r1.size.y - 34)
+		var b1 := Rect2(-21.2, -10.2, 42.4, 20.4)
+		_draw_mini_box(p1, b1, -20.0, -9.0, -9.0, 9.0, Color(0.09, 0.11, 0.13), Color(0.68, 0.54, 0.28))
+		_draw_mini_box(p1, b1, -9.0, -9.0, 9.0, 9.0, Color(0.07, 0.13, 0.10), Color(0.84, 0.68, 0.30))
+		_draw_mini_box(p1, b1, 9.0, -9.0, 20.0, 9.0, Color(0.08, 0.12, 0.11), Color(0.45, 0.78, 0.52))
+		var r_c := _map_pt(Vector2.ZERO, b1, p1)
+		draw_circle(r_c, 11.0, Color(0.08, 0.32, 0.18))
+		draw_circle(r_c, 11.0, Color(0.92, 0.76, 0.28), false, 1.4)
+		_draw_mini_box(p1, b1, 12.2, -2.0, 16.8, 5.2, Color(0.16, 0.13, 0.10), Color(0.84, 0.68, 0.30))
+		_draw_floor_pins(0, b1, p1, f, 8)
+		var you_p := _map_pt(Vector2(3.95, 8.10), b1, p1)
+		draw_circle(you_p, 6.0, Color(0.96, 0.24, 0.22))
+		draw_circle(you_p, 8.5, Color(1.0, 0.86, 0.32), false, 1.5)
+		draw_string(f, you_p + Vector2(-34, -8), ConfigManager.t("map_you_here"), HORIZONTAL_ALIGNMENT_CENTER, 72, 9, Color(1.0, 0.88, 0.38))
+
+		# Quadrant 2: Basement Architectural Blueprint
+		var r2 := Rect2(435, 74, 405, 250)
+		draw_rect(r2, Color(0.07, 0.10, 0.12))
+		draw_rect(Rect2(r2.position, Vector2(r2.size.x, 24)), Color(0.08, 0.22, 0.14))
+		draw_rect(r2, Color(0.28, 0.86, 0.56), false, 1.8)
+		draw_string(f, r2.position + Vector2(8, 17), ConfigManager.t("map_z2"), HORIZONTAL_ALIGNMENT_LEFT, r2.size.x - 14, 11, Color(0.32, 0.90, 0.60))
+		var p2 := Rect2(r2.position.x + 8, r2.position.y + 28, r2.size.x - 16, r2.size.y - 34)
+		var b2 := Rect2(-20.4, -9.6, 40.4, 19.2)
+		_draw_mini_box(p2, b2, -19.5, -8.5, -6.8, 0.0, Color(0.11, 0.08, 0.08), Color(0.78, 0.54, 0.30))
+		_draw_mini_box(p2, b2, -19.5, 0.0, -6.8, 8.5, Color(0.07, 0.11, 0.14), Color(0.42, 0.80, 0.96))
+		_draw_mini_box(p2, b2, -6.8, -8.5, 5.2, 8.5, Color(0.08, 0.11, 0.14), Color(0.40, 0.72, 0.92))
+		_draw_mini_box(p2, b2, 5.2, -8.5, 19.0, 8.5, Color(0.07, 0.13, 0.10), Color(0.32, 0.82, 0.56))
+		_draw_mini_box(p2, b2, 12.6, -7.2, 16.6, -2.0, Color(0.24, 0.08, 0.08), Color(0.96, 0.34, 0.24))
+		_draw_floor_pins(1, b2, p2, f, 8)
+
+		# Quadrant 3: Mansard Gallery Blueprint
+		var r3 := Rect2(20, 334, 515, 246)
+		draw_rect(r3, Color(0.07, 0.10, 0.12))
+		draw_rect(Rect2(r3.position, Vector2(r3.size.x, 24)), Color(0.08, 0.18, 0.24))
+		draw_rect(r3, Color(0.32, 0.80, 0.98), false, 1.8)
+		draw_string(f, r3.position + Vector2(8, 17), ConfigManager.t("map_z3"), HORIZONTAL_ALIGNMENT_LEFT, r3.size.x - 14, 11, Color(0.36, 0.84, 0.98))
+		var p3 := Rect2(r3.position.x + 8, r3.position.y + 28, r3.size.x - 16, r3.size.y - 34)
+		var b3 := Rect2(-19.5, -8.8, 40.0, 17.6)
+		_draw_mini_box(p3, b3, -18.5, -7.6, 19.7, 7.6, Color(0.08, 0.10, 0.14), Color(0.36, 0.78, 0.96))
+		_draw_mini_box(p3, b3, -12.0, -2.0, 14.0, 2.0, Color(0.24, 0.07, 0.09, 0.7), Color(0.70, 0.24, 0.26, 0.6))
+		_draw_floor_pins(2, b3, p3, f, 9)
+
+		# Quadrant 4: Navigation & Shared Saves Note
+		var r4 := Rect2(545, 334, 295, 246)
+		draw_rect(r4, Color(0.07, 0.10, 0.12))
+		draw_rect(Rect2(r4.position, Vector2(r4.size.x, 24)), Color(0.24, 0.13, 0.08))
+		draw_rect(r4, Color(0.98, 0.54, 0.32), false, 1.8)
+		draw_string(f, r4.position + Vector2(8, 17), ConfigManager.t("map_z4"), HORIZONTAL_ALIGNMENT_LEFT, r4.size.x - 14, 11, Color(0.98, 0.58, 0.34))
+		var nav_lines := [
+			ConfigManager.t("map_nav_ferris"),
+			ConfigManager.t("map_nav_south"),
+			ConfigManager.t("map_nav_car"),
+			ConfigManager.t("map_nav_bino"),
+			ConfigManager.t("map_nav_quests"),
+			ConfigManager.t("map_nav_shared_save", "★ Спільне збереження усюди!"),
 		]
-
-		for z: Dictionary in zones:
-			var zr: Rect2 = z["rect"]
-			var zc: Color = z["col"]
-			draw_rect(zr, Color(0.08, 0.11, 0.13))
-			draw_rect(zr, zc, false, 2.0)
-			draw_rect(Rect2(zr.position, Vector2(zr.size.x, 30)), Color(zc.r * 0.25, zc.g * 0.25, zc.b * 0.25))
-			draw_string(f, zr.position + Vector2(10, 21), str(z["title"]), HORIZONTAL_ALIGNMENT_LEFT, zr.size.x - 16, 14, zc)
-			var ly := zr.position.y + 48.0
-			for ln in (z["lines"] as Array):
-				draw_string(f, Vector2(zr.position.x + 12.0, ly), str(ln), HORIZONTAL_ALIGNMENT_LEFT, zr.size.x - 20.0, 12, Color(0.92, 0.94, 0.90))
-				ly += 24.0
-
-		draw_circle(Vector2(804, 540), 10.0, Color(0.96, 0.24, 0.22))
-		draw_circle(Vector2(804, 540), 14.0, Color(1.0, 0.85, 0.30), false, 2.0)
-		draw_string(f, Vector2(672, 545), ConfigManager.t("map_you_here"), HORIZONTAL_ALIGNMENT_RIGHT, 114, 14, Color(1.0, 0.86, 0.38))
+		var ny := r4.position.y + 50.0
+		for n_idx: int in range(nav_lines.size()):
+			var ncol := Color(0.44, 0.95, 0.68) if n_idx == nav_lines.size() - 1 else Color(0.92, 0.94, 0.90)
+			draw_string(f, Vector2(r4.position.x + 10.0, ny), str(nav_lines[n_idx]), HORIZONTAL_ALIGNMENT_LEFT, r4.size.x - 18.0, 10, ncol)
+			ny += 30.0
 
 
 class SlotReelDrawer extends Control:

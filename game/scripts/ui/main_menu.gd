@@ -38,7 +38,7 @@ var _btn_quit: Button
 
 var _active_tab: String = ""
 
-# Live UI refs for Graphics & Display (all graphics controls use sliders)
+# Live UI refs for Graphics & Display (weather & day/night use OptionButton combos)
 var _sld_scale: HSlider
 var _sld_aa: HSlider
 var _sld_shadows: HSlider
@@ -55,12 +55,12 @@ var _sld_fog: HSlider
 var _sld_glow: HSlider
 var _sld_god_rays: HSlider
 var _sld_clouds: HSlider
-var _sld_weather: HSlider
-var _sld_time: HSlider
 var _sld_day_dur: HSlider
 var _sld_vol: HSlider
 var _gfx_slider_updaters: Array[Callable] = []
 
+var _opt_weather: OptionButton
+var _opt_time: OptionButton
 var _opt_res: OptionButton
 var _opt_win_mode: OptionButton
 var _opt_vsync: OptionButton
@@ -470,7 +470,7 @@ func _clear_tab_widget_refs() -> void:
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
 	_sld_gi = null; _sld_ssao = null; _sld_ssil = null; _sld_ssr = null; _sld_fog = null
 	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
-	_sld_weather = null; _sld_time = null; _sld_day_dur = null; _sld_vol = null
+	_opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
 	_gfx_slider_updaters.clear()
 
 
@@ -853,6 +853,20 @@ func _fmt_list_name(v: float, key_prefix: String, fallback_arr: Array[String]) -
 	return ConfigManager.t("%s%d" % [key_prefix, idx], fallback_arr[idx])
 
 
+func _make_combo(label_key: String, opt_keys_prefix: String, fallback_names: Array[String], on_selected: Callable) -> OptionButton:
+	var opt := OptionButton.new()
+	opt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	opt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for i in range(fallback_names.size()):
+		opt.add_item(ConfigManager.t("%s%d" % [opt_keys_prefix, i], fallback_names[i]))
+	opt.item_selected.connect(func(idx: int):
+		AudioSfx.play_ui_click()
+		on_selected.call(idx)
+	)
+	_add_row(ConfigManager.t(label_key), opt)
+	return opt
+
+
 func _build_graphics_panel() -> void:
 	_gfx_slider_updaters.clear()
 	var compat := ConfigManager.is_compatibility_renderer()
@@ -902,13 +916,11 @@ func _build_graphics_panel() -> void:
 	_sld_clouds = _make_slider("gfx_clouds", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
 		func(v: float): _pending_gfx["clouds_quality"] = roundi(v))
-	_sld_weather = _make_slider("gfx_weather", 0.0, float(ConfigManager.WEATHER_MODE_NAMES.size() - 1), 1.0,
-		func(v: float) -> String: return _fmt_list_name(v, "w_", ConfigManager.WEATHER_MODE_NAMES),
-		func(v: float): _pending_gfx["weather_mode"] = roundi(v))
-	_sld_time = _make_slider("gfx_time", 0.0, float(ConfigManager.TIME_MODE_NAMES.size() - 1), 1.0,
-		func(v: float) -> String: return _fmt_list_name(v, "t_", ConfigManager.TIME_MODE_NAMES),
-		func(v: float):
-			_pending_gfx["day_time_mode"] = roundi(v)
+	_opt_weather = _make_combo("gfx_weather", "w_", ConfigManager.WEATHER_MODE_NAMES,
+		func(idx: int): _pending_gfx["weather_mode"] = idx)
+	_opt_time = _make_combo("gfx_time", "t_", ConfigManager.TIME_MODE_NAMES,
+		func(idx: int):
+			_pending_gfx["day_time_mode"] = idx
 			_sync_day_dur_enabled())
 	_sld_day_dur = _make_slider("gfx_day_dur", 1.0, 60.0, 1.0,
 		func(v: float) -> String: return ConfigManager.t("unit_min", "%d min") % roundi(v),
@@ -919,9 +931,9 @@ func _build_graphics_panel() -> void:
 
 
 func _sync_day_dur_enabled() -> void:
-	if not is_instance_valid(_sld_day_dur) or not is_instance_valid(_sld_time):
+	if not is_instance_valid(_sld_day_dur) or not is_instance_valid(_opt_time):
 		return
-	var is_cycle: bool = (roundi(_sld_time.value) == 0)
+	var is_cycle: bool = (_opt_time.selected == 0)
 	_sld_day_dur.editable = is_cycle
 	_sld_day_dur.focus_mode = Control.FOCUS_ALL if is_cycle else Control.FOCUS_NONE
 	_sld_day_dur.modulate = Color.WHITE if is_cycle else Color(0.58, 0.61, 0.60, 0.55)
@@ -951,8 +963,8 @@ func _sync_graphics_controls() -> void:
 	_sld_glow.set_value_no_signal(float(g.get("glow_quality", 1)))
 	_sld_god_rays.set_value_no_signal(float(g.get("god_rays", 1)))
 	_sld_clouds.set_value_no_signal(float(g.get("clouds_quality", 1)))
-	_sld_weather.set_value_no_signal(float(g.get("weather_mode", 0)))
-	_sld_time.set_value_no_signal(float(g.get("day_time_mode", 0)))
+	_opt_weather.selected = clampi(int(g.get("weather_mode", 0)), 0, ConfigManager.WEATHER_MODE_NAMES.size() - 1)
+	_opt_time.selected = clampi(int(g.get("day_time_mode", 0)), 0, ConfigManager.TIME_MODE_NAMES.size() - 1)
 	_sld_day_dur.set_value_no_signal(float(g.get("day_duration_min", 28.0)))
 	_sld_vol.set_value_no_signal(float(a.get("master_volume", 0.8)))
 	for cb in _gfx_slider_updaters:
@@ -1025,6 +1037,8 @@ func _build_display_panel() -> void:
 
 
 func _apply_settings() -> void:
+	if is_instance_valid(_opt_weather): _pending_gfx["weather_mode"] = _opt_weather.selected
+	if is_instance_valid(_opt_time): _pending_gfx["day_time_mode"] = _opt_time.selected
 	if _opt_res != null and not _opt_res.disabled:
 		var sel_res := _res_list[clampi(_opt_res.selected, 0, _res_list.size() - 1)]
 		_pending_disp["width"] = sel_res.x

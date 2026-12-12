@@ -366,6 +366,11 @@ func _save_active_game() -> void:
 		ConfigManager.save_minigame_state(_active_game_id, st)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		_save_active_game()
+
+
 func _exit_tree() -> void:
 	if ConfigManager.language_changed.is_connected(_refresh_language):
 		ConfigManager.language_changed.disconnect(_refresh_language)

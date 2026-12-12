@@ -663,7 +663,34 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(main._quest_journal_panel.visible and main._quest_journal_lbl.text.contains(ConfigManager.t("q_explorer_basement_t")), "Quest journal modal failed to open with quests"): return
 	main._toggle_quest_journal()
 	main._toggle_games_map()
+	await get_tree().process_frame
 	if not _check(main._games_map_panel.visible and main._games_map_lbl.text.contains("45"), "Games map modal toggle/text failed"): return
+	var map_btns: Dictionary = main._games_map_view.get_game_buttons()
+	if not _check(map_btns.size() == MinigameHost.GAME_SCRIPTS.size(), "Real interactive map expected %d clickable game buttons, got %d" % [MinigameHost.GAME_SCRIPTS.size(), map_btns.size()]): return
+	var visible_rects: Array[Rect2] = []
+	for mg_id: Variant in map_btns.keys():
+		var mbtn := map_btns[mg_id] as Button
+		if not _check(mbtn != null and mbtn.visible and mbtn.size.x >= 40.0 and mbtn.size.y >= 16.0, "Map game button missing or undersized: " + str(mg_id)): return
+		var mr := Rect2(mbtn.position, mbtn.size)
+		for prev_r: Rect2 in visible_rects:
+			if not _check(not mr.intersects(prev_r), "Map game button overlap detected at %s (%s vs %s)" % [str(mg_id), mr, prev_r]): return
+		visible_rects.append(mr)
+	main._set_games_map_filter(0)
+	var cnt_f1 := 0
+	for b_v: Variant in map_btns.values():
+		if (b_v as Button).visible: cnt_f1 += 1
+	if not _check(cnt_f1 == 20, "Map 1F filter expected 20 games, got %d" % cnt_f1): return
+	main._set_games_map_filter(1)
+	var cnt_f2 := 0
+	for b_v: Variant in map_btns.values():
+		if (b_v as Button).visible: cnt_f2 += 1
+	if not _check(cnt_f2 == 13, "Map Basement filter expected 13 games, got %d" % cnt_f2): return
+	main._set_games_map_filter(2)
+	var cnt_f3 := 0
+	for b_v: Variant in map_btns.values():
+		if (b_v as Button).visible: cnt_f3 += 1
+	if not _check(cnt_f3 == 12, "Map Mansard filter expected 12 games, got %d" % cnt_f3): return
+	main._set_games_map_filter(-1)
 	main._toggle_games_map()
 	if not _check(not main._games_map_panel.visible, "Games map modal failed to close"): return
 
@@ -857,7 +884,8 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
 	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
 		if not _check(sld != null and not sld.scrollable and sld.get_parent().get_child_count() == 2, "Graphics slider row missing, scrollable, or invalid child count"): return
-	if not _check(not main._menu._sld_weather.scrollable and not main._menu._sld_time.scrollable, "World weather/time sliders must disable mouse wheel scrolling"): return
+	if not _check(main._menu._opt_weather is OptionButton and main._menu._opt_weather.item_count == ConfigManager.WEATHER_MODE_NAMES.size(), "Weather control must be an OptionButton combo with %d items" % ConfigManager.WEATHER_MODE_NAMES.size()): return
+	if not _check(main._menu._opt_time is OptionButton and main._menu._opt_time.item_count == ConfigManager.TIME_MODE_NAMES.size(), "Day/Night control must be an OptionButton combo with %d items" % ConfigManager.TIME_MODE_NAMES.size()): return
 	await get_tree().process_frame
 	var pre_wheel_val: float = main._menu._sld_scale.value
 	var wheel_ev := InputEventMouseButton.new()
@@ -871,23 +899,30 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	for ch_node in main._menu._sub_vbox.get_children():
 		if ch_node is HBoxContainer and ch_node.get_child_count() >= 2:
 			var ctrl_c: Node = ch_node.get_child(1)
-			if not _check(ctrl_c is HSlider, "All Settings->Graphics options must strictly use HSlider, found %s" % ctrl_c.get_class()): return
+			if ctrl_c == main._menu._opt_weather or ctrl_c == main._menu._opt_time:
+				if not _check(ctrl_c is OptionButton, "Weather & Day/Night controls must be OptionButton"): return
+			else:
+				if not _check(ctrl_c is HSlider, "Other Settings->Graphics options must strictly use HSlider, found %s" % ctrl_c.get_class()): return
 	if not _check(main._menu._btn_apply != null and main._menu._settings_footer.visible, "Global Apply button must be visible on Graphics tab"): return
 	var prev_sh_test: int = int(ConfigManager.graphics["shadows"])
 	var prev_sc_test: float = float(ConfigManager.graphics["render_scale"])
 	var prev_w_test: int = int(ConfigManager.graphics["weather_mode"])
 	main._menu._sld_shadows.value = 3.0
 	main._menu._sld_scale.value = 1.15
-	main._menu._sld_weather.value = 2.0
-	if not _check(int(ConfigManager.graphics["shadows"]) == prev_sh_test and is_equal_approx(float(ConfigManager.graphics["render_scale"]), prev_sc_test) and int(ConfigManager.graphics["weather_mode"]) == prev_w_test, "Graphics sliders must NOT apply on the fly before pressing Apply!"): return
+	main._menu._opt_weather.selected = 2
+	main._menu._opt_weather.item_selected.emit(2)
+	if not _check(int(ConfigManager.graphics["shadows"]) == prev_sh_test and is_equal_approx(float(ConfigManager.graphics["render_scale"]), prev_sc_test) and int(ConfigManager.graphics["weather_mode"]) == prev_w_test, "Graphics controls must NOT apply on the fly before pressing Apply!"): return
 	if not _check(not main._menu._sld_day_dur.editable, "Day Duration slider must sync disabled when opened on fixed time (%d)" % int(ConfigManager.graphics["day_time_mode"])): return
 	var prev_time_test: int = int(ConfigManager.graphics["day_time_mode"])
-	main._menu._sld_time.value = 0.0
+	main._menu._opt_time.selected = 0
+	main._menu._opt_time.item_selected.emit(0)
 	if not _check(main._menu._sld_day_dur.editable, "Day Duration slider must be active when Time of Day is Cycle (0)"): return
-	for fixed_t: float in [1.0, 2.0, 3.0, 4.0]:
-		main._menu._sld_time.value = fixed_t
-		if not _check(not main._menu._sld_day_dur.editable, "Day Duration slider must be disabled for fixed time mode %.0f" % fixed_t): return
-	main._menu._sld_time.value = float(prev_time_test)
+	for fixed_t: int in [1, 2, 3, 4]:
+		main._menu._opt_time.selected = fixed_t
+		main._menu._opt_time.item_selected.emit(fixed_t)
+		if not _check(not main._menu._sld_day_dur.editable, "Day Duration slider must be disabled for fixed time mode %d" % fixed_t): return
+	main._menu._opt_time.selected = prev_time_test
+	main._menu._opt_time.item_selected.emit(prev_time_test)
 	if not _check(main._menu._sld_day_dur.editable == (prev_time_test == 0), "Day Duration slider failed to restore disabled state matching time mode"): return
 	main._menu._open_subtab("controls")
 	if not _check(main._menu._settings_footer.visible, "Global Apply button must remain visible on Controls tab"): return
@@ -2807,7 +2842,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	sn_r.step_game(0.05)
 	host.close_game()
 
-	# Round-trip save -> close -> load_config -> open -> resume -> step across ALL 42 games!
+	# Round-trip save -> close -> reload disk file -> open -> resume -> step across ALL 45 games!
 	ConfigManager.clear_all_minigame_states()
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
 		if not _check(host.open_game(gid_key), "Resume roundtrip failed open #1: " + gid_key): return
@@ -2815,7 +2850,8 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		g1.add_score(42)
 		g1.step_game(0.05)
 		host.close_game()
-		if not _check(not ConfigManager.load_minigame_state(gid_key).is_empty(), "State not saved to ConfigManager on exit for: " + gid_key): return
+		ConfigManager.minigame_states.clear()
+		if not _check(ConfigManager._load_minigame_states_file() and not ConfigManager.load_minigame_state(gid_key).is_empty(), "State not persisted to minigame_states.cfg on exit for: " + gid_key): return
 		if not _check(host.open_game(gid_key), "Resume roundtrip failed open #2: " + gid_key): return
 		var g2 := host.get_active_game()
 		if not _check(g2.score >= 42, "Minigame failed auto-resume score for %s (got %d)" % [gid_key, g2.score]): return
@@ -2827,6 +2863,57 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		var clean_reset: bool = (not g3.game_over) and (g3.score == 0 or (gid_key == "blackjack" and g3.score == 150))
 		if not _check(clean_reset, "Dead game_over state should reset cleanly on next open for: " + gid_key): return
 		host.close_game()
+
+	# Cross-location shared-save verification: Casino -> Exit-Left Map Click -> Random/Remote World Launch -> Casino
+	ConfigManager.clear_all_minigame_states()
+	if not _check(host.open_game("tetris"), "Failed open tetris from Casino baseline"): return
+	host.get_active_game().add_score(120)
+	host.close_game()
+	main._toggle_games_map()
+	await get_tree().process_frame
+	var tet_map_btn := main._games_map_view.get_game_buttons().get("tetris") as Button
+	if not _check(tet_map_btn != null and tet_map_btn.text.begins_with("★ "), "Map pin must display saved-state badge for tetris"): return
+	tet_map_btn.pressed.emit()
+	var tw_w := 0
+	while (main._transitioning or not host.is_active()) and tw_w < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_w += 1
+	if not _check(not main._games_map_panel.visible and host.is_active() and host._active_game_id == "tetris" and host.get_active_game().score == 120, "Click-to-launch from Real Map must close map and restore saved tetris score=120"): return
+	host.get_active_game().add_score(80)
+	main._on_minigame_exit_requested()
+	var tw_e := 0
+	while (main._transitioning or host.is_active()) and tw_e < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_e += 1
+	if not _check(not host.is_active() and int(ConfigManager.load_minigame_state("tetris").get("score", 0)) == 200, "Exiting map-launched minigame must update unified save to 200"): return
+	# Same game launched from remote location (e.g. Asteroid station) reads & updates exact same single save
+	if main._world and main._world.asteroid_realm:
+		main._world.asteroid_realm.ensure_built()
+	main._on_interact_prop_requested("asteroid_game_tetris")
+	var tw_a := 0
+	while (main._transitioning or not host.is_active()) and tw_a < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_a += 1
+	if not _check(host.is_active() and host.get_active_game().score == 200 and ConfigManager.minigame_states.size() == 1, "Remote launch must share the exact same single save state (score=%d keys=%d)" % [host.get_active_game().score if host.is_active() else -1, ConfigManager.minigame_states.size()]): return
+	host.get_active_game().add_score(50)
+	host.close_game()
+	main._transitioning = false
+	main._set_minigame_world_frozen(false)
+	main._player.set_controls_active(true)
+	if not _check(int(ConfigManager.load_minigame_state("tetris").get("score", 0)) == 250 and ConfigManager.minigame_states.size() == 1, "Unified save across locations must preserve latest 250 points in one slot"): return
+	# Random altar launch uses the same shared save if that game was previously played
+	ConfigManager.save_minigame_state("pacman", {"score": 333, "game_over": false, "_state_ver": MinigameBase.STATE_VERSION})
+	main._last_altar_game_id = "mario"
+	main._open_minigame_world("pacman", null, false)
+	var tw_r := 0
+	while (main._transitioning or not host.is_active()) and tw_r < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_r += 1
+	if not _check(host.is_active() and host.get_active_game().score == 333, "Random/world minigame launch must resume saved state (got %d)" % (host.get_active_game().score if host.is_active() else -1)): return
+	host.close_game()
+	main._transitioning = false
+	main._set_minigame_world_frozen(false)
+	main._player.set_controls_active(true)
 	ConfigManager.clear_all_minigame_states()
 	# Detailed Localized Help Manual Check across ALL 31 languages x ALL 43 minigames + F1/Esc Modal Pause behavior
 	var saved_lang: String = ConfigManager.get_current_language()
