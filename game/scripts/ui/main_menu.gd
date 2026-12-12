@@ -1029,8 +1029,13 @@ func _build_display_panel() -> void:
 	_add_row(ConfigManager.t("disp_max_fps"), _opt_fps)
 
 	_chk_show_fps = CheckButton.new()
-	_chk_show_fps.text = ConfigManager.t("opt_on")
-	_chk_show_fps.toggled.connect(func(on: bool): _pending_disp["show_fps"] = on)
+	var init_fps := bool(_pending_disp.get("show_fps", ConfigManager.display.get("show_fps", false)))
+	_chk_show_fps.text = ConfigManager.t("opt_on" if init_fps else "opt_off")
+	_chk_show_fps.toggled.connect(func(on: bool):
+		_pending_disp["show_fps"] = on
+		if _chk_show_fps:
+			_chk_show_fps.text = ConfigManager.t("opt_on" if on else "opt_off")
+	)
 	_add_row(ConfigManager.t("disp_show_fps"), _chk_show_fps)
 
 	_sync_display_controls()
@@ -1105,7 +1110,9 @@ func _sync_display_controls() -> void:
 			_opt_fps.selected = i
 			break
 	if _chk_show_fps:
-		_chk_show_fps.set_pressed_no_signal(bool(d.get("show_fps", false)))
+		var show_on := bool(d.get("show_fps", false))
+		_chk_show_fps.set_pressed_no_signal(show_on)
+		_chk_show_fps.text = ConfigManager.t("opt_on" if show_on else "opt_off")
 	if _opt_lang:
 		var cur_lang := str(d.get("language", ConfigManager.get_current_language()))
 		for i in range(_opt_lang.item_count):

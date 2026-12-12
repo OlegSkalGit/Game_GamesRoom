@@ -929,6 +929,11 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(main._menu._settings_footer.visible, "Global Apply button must remain visible on Controls tab"): return
 	main._menu._open_subtab("display")
 	if not _check(main._menu._settings_footer.visible, "Global Apply button must be visible on Display tab"): return
+	main._menu._chk_show_fps.button_pressed = true
+	if not _check(main._menu._chk_show_fps.text == ConfigManager.t("opt_on"), "Show FPS toggle text must show opt_on when enabled"): return
+	main._menu._chk_show_fps.button_pressed = false
+	if not _check(main._menu._chk_show_fps.text == ConfigManager.t("opt_off"), "Show FPS toggle text must update to opt_off when disabled"): return
+	main._menu._sync_display_controls()
 	main._menu._chk_show_fps.button_pressed = false
 	main._menu._btn_apply.pressed.emit()
 	if not _check(int(ConfigManager.graphics["shadows"]) == 3 and is_equal_approx(float(ConfigManager.graphics["render_scale"]), 1.15) and int(ConfigManager.graphics["weather_mode"]) == 2 and not bool(ConfigManager.display["show_fps"]), "Global Apply failed to commit staged Graphics + Display changes across tabs"): return
@@ -956,6 +961,8 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	var en_lang_cfg := ConfigFile.new()
 	if not _check(en_lang_cfg.load("res://lang/en.cfg") == OK, "Failed to load reference en.cfg"): return
 	var en_keys := en_lang_cfg.get_section_keys("strings")
+	var ph_rx := RegEx.new()
+	ph_rx.compile("%(?:\\.\\d+)?[dfs]")
 	for l_entry in ConfigManager.get_languages():
 		var lcfg := ConfigFile.new()
 		if not _check(lcfg.load(str(l_entry["path"])) == OK, "Failed to load lang file: " + str(l_entry["path"])): return
@@ -964,10 +971,18 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 		if not _check(lkeys.size() == en_keys.size(), "Language '%s' key count %d != en.cfg %d" % [code_s, lkeys.size(), en_keys.size()]): return
 		for ek: String in en_keys:
 			if not _check(lcfg.has_section_key("strings", ek), "Language '%s' missing key '%s'" % [code_s, ek]): return
+			var en_ph: Array[String] = []
+			for m_e in ph_rx.search_all(str(en_lang_cfg.get_value("strings", ek, ""))):
+				en_ph.append(m_e.get_string(0))
+			var loc_ph: Array[String] = []
+			for m_l in ph_rx.search_all(str(lcfg.get_value("strings", ek, ""))):
+				loc_ph.append(m_l.get_string(0))
+			if not _check(en_ph == loc_ph, "Language '%s' placeholder mismatch in '%s': %s vs %s" % [code_s, ek, str(loc_ph), str(en_ph)]): return
 		var note_val := str(lcfg.get_value("strings", "gfx_compat_note", ""))
 		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [code_s, note_val]): return
+		if not _check(str(lcfg.get_value("strings", "map_z1", "")).contains("(20)") and str(lcfg.get_value("strings", "map_z3", "")).contains("(12)"), "Map floor counts (20)/(12) outdated in %s" % code_s): return
 		if code_s != "en":
-			for req_tr_key: String in ["prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title"]:
+			for req_tr_key: String in ["prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title", "g_wolfeggs", "mg_help_wolfeggs", "map_modal_hint_click", "map_has_save"]:
 				var tr_v := str(lcfg.get_value("strings", req_tr_key, ""))
 				var en_v := str(en_lang_cfg.get_value("strings", req_tr_key, ""))
 				if not _check(tr_v != "" and tr_v != en_v, "Language '%s' left '%s' untranslated ('%s')" % [code_s, req_tr_key, tr_v]): return
@@ -2887,6 +2902,10 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		await get_tree().create_timer(0.03).timeout
 		tw_e += 1
 	if not _check(not host.is_active() and int(ConfigManager.load_minigame_state("tetris").get("score", 0)) == 200, "Exiting map-launched minigame must update unified save to 200"): return
+	if not _check(main._games_map_panel.visible and not main._player.controls_enabled, "Exiting map-launched minigame must return player directly to the games map"): return
+	main._toggle_games_map()
+	await get_tree().process_frame
+	if not _check(not main._games_map_panel.visible, "Failed to close games map after return check"): return
 	# Same game launched from remote location (e.g. Asteroid station) reads & updates exact same single save
 	if main._world and main._world.asteroid_realm:
 		main._world.asteroid_realm.ensure_built()
@@ -2897,11 +2916,14 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		tw_a += 1
 	if not _check(host.is_active() and host.get_active_game().score == 200 and ConfigManager.minigame_states.size() == 1, "Remote launch must share the exact same single save state (score=%d keys=%d)" % [host.get_active_game().score if host.is_active() else -1, ConfigManager.minigame_states.size()]): return
 	host.get_active_game().add_score(50)
-	host.close_game()
-	main._transitioning = false
-	main._set_minigame_world_frozen(false)
-	main._player.set_controls_active(true)
+	main._on_minigame_exit_requested()
+	var tw_a2 := 0
+	while (main._transitioning or host.is_active()) and tw_a2 < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_a2 += 1
+	if not _check(not host.is_active() and not main._games_map_panel.visible, "Exiting non-map minigame must not reopen the games map"): return
 	if not _check(int(ConfigManager.load_minigame_state("tetris").get("score", 0)) == 250 and ConfigManager.minigame_states.size() == 1, "Unified save across locations must preserve latest 250 points in one slot"): return
+	if not _check(main._world.visible, "WorldBuilder must remain visible after build_world completes"): return
 	# Random altar launch uses the same shared save if that game was previously played
 	ConfigManager.save_minigame_state("chess", {"score": 333, "game_over": false, "_state_ver": MinigameBase.STATE_VERSION})
 	main._last_altar_game_id = "mario"

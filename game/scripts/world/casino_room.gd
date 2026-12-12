@@ -100,6 +100,7 @@ var _lab_stair_tunnel: Node3D
 var _upper_shadows_allowed: bool = true
 var _casino_probe: ReflectionProbe
 var _casino_voxel_gi: VoxelGI
+var _voxel_gi_baked: bool = false
 var _occluders: Array[OccluderInstance3D] = []
 var _preview_drawer_nodes: Array[Dictionary] = []
 var _painting_lamps: Array[OmniLight3D] = []
@@ -1810,7 +1811,7 @@ func _build_interior_gi_and_decals() -> void:
 	gi_data.normal_bias = 0.9
 	_casino_voxel_gi.data = gi_data
 	add_child(_casino_voxel_gi)
-	if not ConfigManager.is_compatibility_renderer() and DisplayServer.get_name() != "headless" and RenderingServer.get_rendering_device() != null:
+	if not ConfigManager.is_compatibility_renderer() and DisplayServer.get_name() != "headless" and RenderingServer.get_rendering_device() != null and int(ConfigManager.graphics.get("gi_quality", 0)) >= 1:
 		call_deferred(&"_bake_voxel_gi")
 
 	var ent_img := Image.create(256, 128, false, Image.FORMAT_RGBA8)
@@ -1839,7 +1840,8 @@ func _build_interior_gi_and_decals() -> void:
 
 
 func _bake_voxel_gi() -> void:
-	if is_instance_valid(_casino_voxel_gi):
+	if is_instance_valid(_casino_voxel_gi) and not _voxel_gi_baked:
+		_voxel_gi_baked = true
 		_casino_voxel_gi.bake(self)
 
 
@@ -1860,7 +1862,10 @@ func _apply_lighting_quality() -> void:
 	if is_instance_valid(_casino_probe):
 		_casino_probe.enable_shadows = (shadow_tier >= 2)
 	if is_instance_valid(_casino_voxel_gi):
-		_casino_voxel_gi.visible = (not ConfigManager.is_compatibility_renderer()) and (gi_tier >= 1)
+		var use_gi := (not ConfigManager.is_compatibility_renderer()) and (gi_tier >= 1)
+		_casino_voxel_gi.visible = use_gi
+		if use_gi and not _voxel_gi_baked and DisplayServer.get_name() != "headless" and RenderingServer.get_rendering_device() != null:
+			call_deferred(&"_bake_voxel_gi")
 
 
 func set_highlighted_painting(painting_id: String) -> void:

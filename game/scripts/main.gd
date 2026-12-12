@@ -48,6 +48,7 @@ var _ufo_flight_runs: int = 0
 var _saved_cam_tf: Transform3D
 var _active_painting_id: String = ""
 var _active_painting_is_casino: bool = true
+var _return_to_games_map: bool = false
 var _games_map_panel: PanelContainer
 var _games_map_lbl: Label
 var _games_map_title: Label
@@ -721,7 +722,7 @@ func _launch_game_from_map(game_id: String) -> void:
 		return
 	if _games_map_panel:
 		_games_map_panel.visible = false
-	_open_minigame_world(game_id, null, false)
+	_open_minigame_world(game_id, null, false, true)
 
 
 func _toggle_games_map() -> void:
@@ -1038,6 +1039,7 @@ func _abort_active_modes() -> void:
 	if is_instance_valid(_player):
 		_player.velocity = Vector3.ZERO
 	_active_painting_id = ""
+	_return_to_games_map = false
 	if _portal_overlay:
 		_portal_overlay.visible = false
 	if _in_roulette:
@@ -1648,7 +1650,7 @@ func _set_minigame_world_frozen(frozen: bool) -> void:
 				_world.sky3d.resume()
 
 
-func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_painting: bool) -> void:
+func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_painting: bool, from_map: bool = false) -> void:
 	if _transitioning or _minigame_host.is_active():
 		return
 	if _quests:
@@ -1657,6 +1659,7 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 	_transitioning = true
 	_active_painting_id = game_id
 	_active_painting_is_casino = is_casino_painting
+	_return_to_games_map = from_map
 	_player.set_controls_active(false)
 	_player.velocity = Vector3.ZERO
 	_set_minigame_world_frozen(true)
@@ -1701,6 +1704,8 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 func _on_minigame_exit_requested() -> void:
 	if _transitioning or not _minigame_host.is_active():
 		return
+	var reopen_map := _return_to_games_map
+	_return_to_games_map = false
 	_transitioning = true
 	AudioSfx.play_portal_exit()
 
@@ -1715,6 +1720,30 @@ func _on_minigame_exit_requested() -> void:
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
 	if is_instance_valid(_player):
 		_player.velocity = Vector3.ZERO
+
+	if reopen_map and _games_map_panel != null:
+		if is_instance_valid(_player):
+			var cam_m := _player.get_camera()
+			cam_m.global_transform = _saved_cam_tf
+			cam_m.fov = 74.0
+		if _games_map_lbl:
+			_games_map_lbl.text = ConfigManager.t("map_modal_hdr")
+		if _games_map_view:
+			_games_map_view.refresh_map()
+		_games_map_panel.visible = true
+		if _quest_journal_panel:
+			_quest_journal_panel.visible = false
+		_status_lbl.visible = false
+		if _quest_hud_panel:
+			_quest_hud_panel.visible = false
+		var tw_m := create_tween()
+		tw_m.tween_property(_portal_overlay, "color:a", 0.0, 0.20)
+		await tw_m.finished
+		_portal_overlay.visible = false
+		_transitioning = false
+		_set_minigame_world_frozen(false)
+		_sync_modal_controls(true)
+		return
 
 	var cam := _player.get_camera()
 	var tw := create_tween()

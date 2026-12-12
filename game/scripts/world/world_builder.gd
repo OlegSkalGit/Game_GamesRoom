@@ -70,7 +70,15 @@ static func _use_lightweight_terrain_shader() -> bool:
 	return drv.contains("vulkan") or int(ConfigManager.graphics.get("terrain_detail", 0)) == 0
 
 
+static func _use_low_poly_bush_primary() -> bool:
+	var drv := RenderingServer.get_current_rendering_driver_name().to_lower()
+	return drv.contains("d3d12") or int(ConfigManager.graphics.get("shadows", 0)) == 0 or float(ConfigManager.graphics.get("foliage_density", 1.0)) <= 0.65
+
+
 func build_world(player: Node3D, yield_frames: bool = false) -> void:
+	var prev_vis := visible
+	if yield_frames:
+		visible = false
 	_init_noises()
 	_build_trail_cache()
 	race_track = RaceTrackScript.new()
@@ -146,6 +154,8 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 	ConfigManager.graphics_changed.connect(_apply_graphics_settings)
 	_apply_graphics_settings()
 	update_zone_visibility(player.global_position if player else Vector3(0.0, 6.12, 4.4))
+	if yield_frames:
+		visible = prev_vis
 
 
 func _exit_tree() -> void:
@@ -245,7 +255,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 	if not _underground_culled and not in_asteroid:
 		if p_pos.y < 3.65 and absf(p_pos.x) < 22.0 and absf(p_pos.z) < 29.0:
 			want_bsm_cull = true
-		elif p_pos.y > 4.35:
+		elif p_pos.y > 4.35 or absf(p_pos.x) >= 24.0 or absf(p_pos.z) >= 31.0:
 			want_bsm_cull = false
 		if want_bsm_cull != _basement_ext_culled:
 			_set_basement_heavy_cull(want_bsm_cull)
@@ -1940,8 +1950,9 @@ func _build_cosmo_forest() -> void:
 	for vi in range(bundle_specs.size()):
 		var spc: Array = bundle_specs[vi]
 		tree_bundles.append(_make_cosmo_tree_bundle((spc[0] as Callable).call(), int(spc[1]), spc[2] as Color, spc[3] as Color, int(spc[4])))
+	var primary_bush := lp_bush_preset if (lp_bush_preset != null and _use_low_poly_bush_primary()) else bush_preset
 	var bush_meshes: Array[ArrayMesh] = [
-		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(bush_preset, 707)),
+		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(primary_bush, 707)),
 		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(lp_bush_preset if lp_bush_preset else bush_preset, 808))
 	]
 
