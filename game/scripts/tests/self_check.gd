@@ -216,6 +216,11 @@ func _run_checks() -> void:
 	var pd_src := cr_src.substr(pd_start, pd_end - pd_start) if pd_start >= 0 and pd_end > pd_start else ""
 	for gid_t: String in MinigameHost.GAME_SCRIPTS.keys():
 		if not _check(pd_src.contains("\"%s\":" % gid_t), "PaintingCanvasDrawer missing preview thumbnail for '%s'" % gid_t): return
+	var sample_vp: SubViewport = world.casino_room.paintings[0]["viewport"] as SubViewport
+	var sample_dr: Control = sample_vp.get_child(0) as Control if sample_vp and sample_vp.get_child_count() > 0 else null
+	if not _check(sample_vp != null and sample_vp.size == Vector2i(256, 160) and sample_dr != null and sample_dr.size == Vector2(256.0, 160.0), "Painting preview viewport & drawer must both equal 256x160"): return
+	var pc_shader := FileAccess.get_file_as_string("res://shaders/painting_canvas.gdshader")
+	if not _check(pc_shader.contains("repeat_disable"), "painting_canvas shader must disable UV repeat wrapping"): return
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
 		if not _check(not world.casino_room.get_painting_by_id(gid_key).is_empty(), "Missing painting/tripod for game: " + gid_key): return
 	if not _check(ConfigManager.t("sign_marquee") == "★ HOUSE OF GAMES ★", "Entrance sign default mismatch: " + ConfigManager.t("sign_marquee")): return
@@ -338,11 +343,17 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	e_shift.shift_pressed = true
 	e_shift.keycode = KEY_U
 	player._input(e_shift)
-	await get_tree().create_timer(1.0).timeout
-	if not _check(host.is_active() and host.get_active_game().get_game_title() == "Пак-Лабіринт", "Painting dive did not open Пак-Лабіринт"): return
+	var tw_p_open := 0
+	while (main._transitioning or not host.is_active()) and tw_p_open < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_p_open += 1
+	if not _check(not main._transitioning and host.is_active() and host.get_active_game().get_game_title() == "Пак-Лабіринт", "Painting dive did not open Пак-Лабіринт"): return
 
 	host.exit_requested.emit()
-	await get_tree().create_timer(0.9).timeout
+	var tw_p_exit := 0
+	while (main._transitioning or host.is_active()) and tw_p_exit < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_p_exit += 1
 	if not _check(not host.is_active(), "Exit from minigame did not return to room"): return
 	if not _check(player.controls_enabled == true, "Player controls not restored after exiting painting"): return
 

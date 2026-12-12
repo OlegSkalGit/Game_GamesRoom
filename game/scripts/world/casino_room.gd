@@ -1519,16 +1519,15 @@ func _build_all_paintings() -> void:
 
 		var vp := SubViewport.new()
 		vp.disable_3d = true
-		vp.size = Vector2i(192, 120)
+		vp.size = Vector2i(256, 160)
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		vp.transparent_bg = false
 		p_node.add_child(vp)
 
 		var drawer := PaintingCanvasDrawer.new()
 		drawer.game_id = str(spec["id"])
-		drawer.custom_minimum_size = Vector2(192, 120)
-		drawer.size = Vector2(192, 120)
 		vp.add_child(drawer)
+		drawer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 		var canvas_mat := ShaderMaterial.new()
 		canvas_mat.shader = painting_shader
@@ -2221,11 +2220,13 @@ func _process(delta: float) -> void:
 
 
 class PaintingCanvasDrawer extends Control:
+	const VIRT_SIZE := Vector2(256.0, 160.0)
 	var game_id: String = ""
 	var anim_t: float = 0.0
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(maxf(size.x, 1.0) / VIRT_SIZE.x, maxf(size.y, 1.0) / VIRT_SIZE.y))
+		var r := Rect2(Vector2.ZERO, VIRT_SIZE)
 		var f := ConfigManager.get_ui_font()
 		match game_id:
 			"python3d":
