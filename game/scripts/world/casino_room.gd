@@ -2573,6 +2573,31 @@ class PaintingCanvasDrawer extends Control:
 					draw_rect(Rect2(mx + 4, my + 4, 40, 48), Color(0.08, 0.42, 0.26))
 					draw_rect(Rect2(mx, my, 40, 48), Color(0.97, 0.95, 0.86))
 					draw_circle(Vector2(mx + 20, my + 24), 9.0, Color(0.84, 0.18, 0.18) if mi % 2 == 0 else Color(0.14, 0.44, 0.78))
+			"plumbing":
+				draw_rect(r, Color(0.05, 0.08, 0.13))
+				for gy in range(3):
+					for gx in range(4):
+						draw_rect(Rect2(40.0 + float(gx) * 44.0, 23.0 + float(gy) * 38.0, 42.0, 36.0), Color(0.10, 0.14, 0.22))
+				# Connected metallic pipe + cyan water stream: Pump (0,0) -> (1,0) -> (1,1) -> (3,1) -> Drain (3,2)
+				var pts := PackedVector2Array([Vector2(62, 41), Vector2(106, 41), Vector2(106, 79), Vector2(194, 79), Vector2(194, 117)])
+				draw_polyline(pts, Color(0.56, 0.64, 0.74), 11.0)
+				draw_polyline(pts, Color(0.20, 0.78, 0.98), 5.5)
+				for j_pt: Vector2 in [Vector2(106, 41), Vector2(106, 79), Vector2(194, 79)]:
+					draw_circle(j_pt, 6.0, Color(0.68, 0.74, 0.82))
+					draw_circle(j_pt, 3.0, Color(0.26, 0.86, 1.0))
+				# Unconnected grey bend pipe & stone boulder
+				draw_polyline(PackedVector2Array([Vector2(150, 26), Vector2(150, 41), Vector2(168, 41)]), Color(0.46, 0.52, 0.60), 9.0)
+				draw_circle(Vector2(62, 117), 12.0, Color(0.36, 0.39, 0.44))
+				draw_circle(Vector2(59, 114), 5.0, Color(0.48, 0.51, 0.56))
+				# Blue Pump & Green Drain nozzles
+				draw_rect(Rect2(48, 28, 28, 26), Color(0.14, 0.44, 0.92))
+				draw_circle(Vector2(62, 41), 8.0, Color(0.35, 0.82, 1.0))
+				draw_rect(Rect2(180, 104, 28, 26), Color(0.14, 0.68, 0.36))
+				draw_circle(Vector2(194, 117), 8.0, Color(0.32, 0.96, 0.56))
+				# Animated water droplet moving along active pipeline
+				var wt := fmod(anim_t * 0.45, 1.0)
+				var wp := pts[0].lerp(pts[1], wt * 4.0) if wt < 0.25 else (pts[1].lerp(pts[2], (wt - 0.25) * 4.0) if wt < 0.50 else (pts[2].lerp(pts[3], (wt - 0.50) * 4.0) if wt < 0.75 else pts[3].lerp(pts[4], (wt - 0.75) * 4.0)))
+				draw_circle(wp, 4.5, Color(0.86, 0.98, 1.0))
 
 
 func _build_games_map_stand() -> void:

@@ -210,6 +210,12 @@ func _run_checks() -> void:
 		if not _check(not seen_ids.has(pid), "Duplicate painting ID found: " + pid): return
 		if not _check(not ptitle.contains("Експонат"), "Forbidden word in title: " + ptitle): return
 		seen_ids[pid] = true
+	var cr_src := FileAccess.get_file_as_string("res://scripts/world/casino_room.gd")
+	var pd_start := cr_src.find("class PaintingCanvasDrawer")
+	var pd_end := cr_src.find("func _build_games_map_stand")
+	var pd_src := cr_src.substr(pd_start, pd_end - pd_start) if pd_start >= 0 and pd_end > pd_start else ""
+	for gid_t: String in MinigameHost.GAME_SCRIPTS.keys():
+		if not _check(pd_src.contains("\"%s\":" % gid_t), "PaintingCanvasDrawer missing preview thumbnail for '%s'" % gid_t): return
 	for gid_key: String in MinigameHost.GAME_SCRIPTS.keys():
 		if not _check(not world.casino_room.get_painting_by_id(gid_key).is_empty(), "Missing painting/tripod for game: " + gid_key): return
 	if not _check(ConfigManager.t("sign_marquee") == "★ HOUSE OF GAMES ★", "Entrance sign default mismatch: " + ConfigManager.t("sign_marquee")): return
