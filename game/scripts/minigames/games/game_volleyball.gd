@@ -580,34 +580,64 @@ func _step_ai_blob(dt: float) -> void:
 		_ai_jump_hold = false
 
 
-func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
-	var c_bot := bpos + Vector2(0.0, BLOB_BOT_DY)
+func _closest_blob_hit(bpos: Vector2, ball_pos: Vector2) -> Dictionary:
+	# Smooth convex tapered capsule joining head (c_top, BLOB_TOP_R) and torso (c_bot, BLOB_BOT_R),
+	# matching _draw_blob's continuous outer silhouette without a neck notch or downward lower-head bounce.
 	var c_top := bpos + Vector2(0.0, BLOB_TOP_DY)
-	var hit_n := Vector2.ZERO
-	var hit_center := Vector2.ZERO
-	var hit_rad := 0.0
-	var max_pen := -1.0
+	var c_bot := bpos + Vector2(0.0, BLOB_BOT_DY)
+	var axis_len := BLOB_BOT_DY - BLOB_TOP_DY
+	var b_sin := (BLOB_TOP_R - BLOB_BOT_R) / axis_len
+	var a_cos := sqrt(maxf(0.0, 1.0 - b_sin * b_sin))
+	var n_side := Vector2(a_cos, b_sin)
+	var t_seg := Vector2(-b_sin, a_cos)
+	var side_len := axis_len * a_cos
+	var t1 := n_side * BLOB_TOP_R
 
-	for spec: Array in [[c_top, BLOB_TOP_R], [c_bot, BLOB_BOT_R]]:
-		var cc := spec[0] as Vector2
-		var cr := float(spec[1])
-		var d_vec := _ball_pos - cc
-		var dist := d_vec.length()
-		var pen := (cr + BALL_R) - dist
-		if pen > 0.0 and pen > max_pen:
-			max_pen = pen
-			hit_center = cc
-			hit_rad = cr
-			hit_n = (d_vec / dist) if dist > 0.001 else Vector2.UP
+	var d := ball_pos - c_top
+	var sx := 1.0 if d.x >= 0.0 else -1.0
+	var q := Vector2(absf(d.x), d.y)
+	var proj := (q - t1).dot(t_seg)
 
-	if max_pen <= 0.0:
+	if proj <= 0.0:
+		var dist := d.length()
+		if (BLOB_TOP_R + BALL_R) - dist <= 0.0:
+			return {"hit": false}
+		var n := (d / dist) if dist > 0.001 else Vector2.UP
+		return {"hit": true, "pos": c_top + n * (BLOB_TOP_R + BALL_R + 0.6), "normal": n}
+	elif proj >= side_len:
+		var db := ball_pos - c_bot
+		var dist := db.length()
+		if (BLOB_BOT_R + BALL_R) - dist <= 0.0:
+			return {"hit": false}
+		var n := (db / dist) if dist > 0.001 else Vector2(sx, 0.0)
+		return {"hit": true, "pos": c_bot + n * (BLOB_BOT_R + BALL_R + 0.6), "normal": n}
+	else:
+		var dist_flank := (q - t1).dot(n_side)
+		if BALL_R - dist_flank <= 0.0:
+			return {"hit": false}
+		if absf(d.x) < 0.001:
+			return {"hit": true, "pos": c_top + Vector2(0.0, -(BLOB_TOP_R + BALL_R + 0.6)), "normal": Vector2.UP}
+		var n := Vector2(sx * n_side.x, n_side.y)
+		var surf_q := t1 + t_seg * proj
+		var surf_world := c_top + Vector2(sx * surf_q.x, surf_q.y)
+		return {"hit": true, "pos": surf_world + n * (BALL_R + 0.6), "normal": n}
+
+
+func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
+	var hit := _closest_blob_hit(bpos, _ball_pos)
+	if not bool(hit.get("hit", false)):
 		return
 
-	_ball_pos = hit_center + hit_n * (hit_rad + BALL_R + 0.6)
+	var hit_n: Vector2 = hit["normal"] as Vector2
+	_ball_pos = hit["pos"] as Vector2
 	var cd := _hit_cd_l if side == 0 else _hit_cd_r
 	if cd > 0.0:
-		# Still keep separating gently if already triggered touch this instant
-		_ball_vel = _ball_vel.bounce(hit_n) * 0.92
+		# Keep separating cleanly without reversing an already-upward hit or damping ball speed
+		var rvn := (_ball_vel - bvel).dot(hit_n)
+		if rvn < 0.0:
+			_ball_vel -= hit_n * (rvn * 1.15)
+		if bpos.y >= FLOOR_Y - 12.0 and hit_n.y < -0.10 and _ball_vel.y > -200.0 * BALL_SPD_SCALE:
+			_ball_vel.y = -200.0 * BALL_SPD_SCALE
 		return
 
 	if _serving:
@@ -638,10 +668,14 @@ func _collide_blob(side: int, bpos: Vector2, bvel: Vector2) -> void:
 	else:
 		out_v = hit_n * (380.0 * BALL_SPD_SCALE) + bvel * (0.55 * BALL_SPD_SCALE)
 
-	# Keep hits responsive & prevent dead drops on straight chest contacts
+	# Keep hits responsive & prevent lower-head/body-flank touches from diving downward into the sand
 	var min_up := (-355.0 if (hit_n.y < -0.15) else -250.0) * BALL_SPD_SCALE
 	if bvel.y < -60.0 and out_v.y > -280.0 * BALL_SPD_SCALE:
 		out_v.y = -345.0 * BALL_SPD_SCALE
+	elif hit_n.y < -0.10 and (bpos.y >= FLOOR_Y - 12.0 or _ball_pos.y >= NET_TOP_Y - 12.0):
+		var flank_up := (-280.0 if hit_n.y < -0.45 else -215.0) * BALL_SPD_SCALE
+		if out_v.y > flank_up:
+			out_v.y = flank_up
 	elif out_v.y > min_up and absf(out_v.x) < 260.0 * BALL_SPD_SCALE:
 		out_v.y = min_up
 

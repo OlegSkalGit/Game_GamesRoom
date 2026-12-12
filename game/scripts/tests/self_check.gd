@@ -2615,6 +2615,19 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	for _ev_i in range(12):
 		vb.step_game(0.02)
 	if not _check(vb._score_l == 0 and vb._ai_pos.x > 445.0, "Volleyball AI on 3rd touch must clear out instead of committing 4th-touch fault"): return
+	# Lower-head / neck-seam hit must follow tapered capsule (upward normal, no downward dive, no cooldown speed drain)
+	vb.reset_game()
+	vb._serving = false
+	vb._p_pos = Vector2(180.0, vb.FLOOR_Y)
+	vb._ball_pos = vb._p_pos + Vector2(26.0, -34.0) # Side lower-head/neck zone
+	vb._ball_vel = Vector2(-40.0 * vb.BALL_SPD_SCALE, 260.0 * vb.BALL_SPD_SCALE)
+	vb._collide_blob(0, vb._p_pos, Vector2(120.0, 0.0))
+	if not _check(vb._ball_vel.y <= -190.0 * vb.BALL_SPD_SCALE and vb._ball_vel.x > 0.0 and vb._ball_vel.length() >= 310.0 * vb.BALL_SPD_SCALE, "Volleyball lower-head/neck contact must pop upward-forward without losing speed (vel=%s)" % str(vb._ball_vel)): return
+	var spd_after_hit: float = vb._ball_vel.length()
+	var vy_after_hit: float = vb._ball_vel.y
+	vb._ball_pos = vb._p_pos + Vector2(26.0, -34.0) # Simulate overlap on next substep while hit cooldown > 0
+	vb._collide_blob(0, vb._p_pos, Vector2(0.0, -40.0))
+	if not _check(vb._ball_vel.length() >= spd_after_hit - 1.0 and vb._ball_vel.y <= vy_after_hit + 5.0, "Volleyball hit-cooldown overlap must not drain speed or reverse upward ball"): return
 	host.close_game()
 
 	# Wolf & Eggs: Q/E/A/D and 1/3/4/6 (incl. NumPad) instead of arrows, 20 levels, 3 lives/level, 50 eggs/level, 3 steps/shelf (1s/step=3s at L1), +10% L1 speed per level
