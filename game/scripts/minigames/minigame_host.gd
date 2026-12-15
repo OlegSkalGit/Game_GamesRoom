@@ -605,10 +605,13 @@ func open_game(game_id: String) -> bool:
 	_active_game.custom_minimum_size = MinigameBase.CANVAS_SIZE
 	_active_game.size = MinigameBase.CANVAS_SIZE
 	_subviewport.add_child(_active_game)
-	_active_game.score_changed.connect(func(s: int): _score_lbl.text = ConfigManager.t("mh_score") % s)
+	_active_game.score_changed.connect(func(s: int):
+		if _active_game == inst and is_instance_valid(_score_lbl):
+			_score_lbl.text = ConfigManager.t("mh_score") % s
+	)
 	_active_game.status_changed.connect(func(t: String):
-		if t != "":
-			_score_lbl.text = ConfigManager.t("mh_score_status") % [_active_game.score, t]
+		if _active_game == inst and is_instance_valid(_score_lbl) and t != "":
+			_score_lbl.text = ConfigManager.t("mh_score_status") % [inst.score, t]
 	)
 	_active_game.two_player_changed.connect(_on_two_player_changed)
 	_active_game.difficulty_changed.connect(_on_difficulty_changed)

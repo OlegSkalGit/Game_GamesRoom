@@ -2410,6 +2410,42 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	host.open_game("match3")
 	var m3_g = host.get_active_game()
 	if not _check(m3_g._has_valid_move(), "Match-3 initial board had no valid moves"): return
+	var m3_sa := Vector2i(-1, -1); var m3_sb := Vector2i(-1, -1)
+	for m3_r in range(m3_g.ROWS):
+		for m3_c in range(m3_g.COLS):
+			for m3_d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var nb := Vector2i(m3_c, m3_r) + m3_d
+				if nb.x < m3_g.COLS and nb.y < m3_g.ROWS:
+					m3_g._swap_grid(Vector2i(m3_c, m3_r), nb)
+					var ok_m: bool = not m3_g._find_matches().is_empty()
+					m3_g._swap_grid(Vector2i(m3_c, m3_r), nb)
+					if ok_m:
+						m3_sa = Vector2i(m3_c, m3_r); m3_sb = nb; break
+			if m3_sa.x >= 0: break
+		if m3_sa.x >= 0: break
+	if not _check(m3_sa.x >= 0, "Match-3 failed to locate valid swap"): return
+	m3_g._try_swap(m3_sa, m3_sb)
+	if not _check(m3_g._anim_phase == "swap", "Match-3 swap must enter swap anim phase"): return
+	for _ms in range(10): m3_g.step_game(0.02)
+	if not _check(m3_g._anim_phase == "clear" and m3_g._clear_cells.size() >= 3 and m3_g._clear_runs.size() >= 1, "Match-3 must enter clear phase with runs & cells"): return
+	for _mc in range(12): m3_g.step_game(0.02)
+	if not _check(m3_g._shattered and m3_g._shards.size() > 0 and m3_g._rings.size() > 0, "Match-3 destruction animation must spawn shards & shockwave rings"): return
+	for _mf in range(60):
+		m3_g.step_game(0.02)
+		if m3_g._anim_phase == "idle": break
+	if not _check(m3_g._anim_phase == "idle" and m3_g.score > 0, "Match-3 cascade must settle to idle with score > 0"): return
+	host.close_game()
+
+	# Memory: 6 selectable card decks (Symbols, Colors, Numbers, Letters, Pictures, Shapes) up to 6x6 (18 pairs)
+	if not _check(host.open_game("memory"), "Failed to open memory"): return
+	var mem_g = host.get_active_game()
+	mem_g._grid_idx = mem_g.GRIDS.size() - 1
+	mem_g.reset_game()
+	for di in range(mem_g.DECK_KEYS.size()):
+		mem_g.on_mouse_click(mem_g._deck_btn_rect(di).get_center())
+		if not _check(mem_g._deck_idx == di and mem_g._cards.size() == 36, "Memory deck %d selection on 6x6 failed" % di): return
+	mem_g.queue_redraw()
+	await get_tree().process_frame
 	host.close_game()
 
 	# 14. New 8 Games (Playability, Multi-Level Counts & Rule Compliance) + Upgraded Classic Games Verification!
@@ -3318,10 +3354,11 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(bl2._moving, "Billiards 2P P2 Ctrl shot failed"): return
 	host.close_game()
 
-	# 13. Balda 2P
+	# 13. Balda 2P, Centered Top Board + Side Lists + Bottom Keyboard + 18-Lang Dictionaries
 	if not _check(host.open_game("balda"), "2P test open balda"): return
 	var ba2 = host.get_active_game()
 	if not _check(not ("BTN_MODE" in ba2), "Balda must not have duplicate BTN_MODE"): return
+	if not _check(ba2.LEFT_PANEL.end.x < ba2.BOARD_ORG.x and ba2.BOARD_ORG.x + ba2.CELL * 5.0 < ba2.RIGHT_PANEL.position.x and ba2._kb_rect(0).position.y >= ba2.BTN_PASS.end.y, "Balda layout mismatch: board must sit top-center between opponent panels with keyboard below"): return
 	host.press_opponent_toggle()
 	if not _check(ba2._two_player and ba2._turn == 1, "Balda opponent toggle failed"): return
 	_click_pt.call(ba2, ba2.BTN_PASS.get_center())
@@ -3333,6 +3370,29 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(ba2._board[5] != "", "Balda 2P P2 KP_0 letter pick failed"): return
 	_click_pt.call(ba2, ba2.BTN_PASS.get_center()) # 2nd consecutive pass finishes game cleanly
 	if not _check(ba2.game_over, "Balda 2P 2nd pass must finish match"): return
+	# Verify all 18 alphabetic languages & 13 EN-fallback languages in Balda
+	var ba_alpha_langs := ["de", "el", "en", "es", "fr", "id", "it", "ms", "nl", "pl", "pt", "ro", "ru", "sw", "tl", "tr", "uk", "vi"]
+	var ba_fb_langs := ["ar", "bn", "fa", "gu", "hi", "ja", "ko", "mr", "ta", "te", "th", "ur", "zh"]
+	for blc: String in ba_alpha_langs:
+		if not _check(ba2.resolve_balda_lang(blc) == blc, "Balda alphabetic language must resolve natively: " + blc): return
+		var sp: Dictionary = ba2.BALDA_LANGS[blc]
+		var bkeys := str(sp["keys"])
+		var bseeds: Array = sp["seeds"]
+		var bwords: Array = sp["words"]
+		if not _check(bseeds.size() >= 6 and bwords.size() >= 40, "Balda dict too small for " + blc): return
+		for sw: String in bseeds:
+			if not _check(sw.length() == 5 and (sw in bwords), "Balda seed '%s' invalid for %s" % [sw, blc]): return
+		for bw: String in bwords:
+			for ci in range(bw.length()):
+				if not _check(bkeys.contains(bw[ci]), "Balda word '%s' char '%s' missing in keys of %s" % [bw, bw[ci], blc]): return
+		ConfigManager.set_language(blc, false)
+		ba2.set_two_player(false)
+		ba2.reset_game()
+		ba2._ai_turn()
+		if not _check(ba2._lang_code == blc and ba2._p2_words.size() == 1, "Balda AI failed to play/log word in %s (words=%d)" % [blc, ba2._p2_words.size()]): return
+	for fbc: String in ba_fb_langs:
+		if not _check(ba2.resolve_balda_lang(fbc) == "en", "Balda non-alphabetic lang %s must fall back to en" % fbc): return
+	ConfigManager.set_language("uk", false)
 	host.close_game()
 
 	# 14. MinigameHost Modern UI, Opponent Selector ("З комп'ютером / З ігроком"), Staunton Chess & 31-lang i18n check
