@@ -12,11 +12,11 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Сокіл Долини"
+	return ConfigManager.t("g_flappy", "Сокіл")
 
 
 func get_controls_hint() -> String:
-	return "Пробіл / W / ЛКМ — помах крилами | Збирайте монети між трубами! | R — заново | Esc — вийти"
+	return ConfigManager.t("mg_hint_flappy", "Пробіл / W / ЛКМ — помах крилами | Збирайте монети між трубами! | R — заново | Esc — вийти")
 
 
 func reset_game() -> void:
@@ -29,7 +29,7 @@ func reset_game() -> void:
 	_spawn_t = 0.18
 	_scroll_x = 0.0
 	super.reset_game()
-	status_changed.emit("Натисніть Пробіл або ЛКМ для зльоту!")
+	status_changed.emit(ConfigManager.t("mg_fl_start", "Натисніть Пробіл або ЛКМ для зльоту!"))
 
 
 func _flap() -> void:
@@ -98,7 +98,7 @@ func step_game(delta: float) -> void:
 			if _bird_y - 11.0 < gy - gh or _bird_y + 11.0 > gy + gh:
 				game_over = true
 				AudioSfx.play_hit()
-				status_changed.emit("Зіткнення! Рахунок: %d" % score)
+				status_changed.emit(ConfigManager.t("mg_fl_crash", "Зіткнення! Рахунок: %d") % score)
 		if px < -70.0:
 			_pipes.remove_at(pi)
 
@@ -115,10 +115,10 @@ func step_game(delta: float) -> void:
 	if _bird_y < 14.0 or _bird_y > 352.0:
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Фінал польоту!")
+		status_changed.emit(ConfigManager.t("mg_fl_over", "Фінал польоту!"))
 	elif not game_over:
 		var st_n := clampi(score / 125 + 1, 1, 10)
-		status_changed.emit("Етап %d/10  |  Швидкість: %d  |  Рахунок: %d" % [st_n, int(spd), score])
+		status_changed.emit(ConfigManager.t("mg_fl_hud", "Етап %d/10  |  Швидкість: %d  |  Рахунок: %d") % [st_n, int(spd), score])
 	queue_redraw()
 
 

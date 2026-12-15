@@ -24,7 +24,7 @@ const OPP_BITS: Array[int] = [DIR_S, DIR_W, DIR_N, DIR_E]
 const DX: Array[int] = [0, 1, 0, -1]
 const DY: Array[int] = [-1, 0, 1, 0]
 
-const TOTAL_LEVELS := 30
+const TOTAL_LEVELS := 40
 const BOARD_ORIGIN := Vector2(28.0, 22.0)
 const BOARD_PX := 352.0
 const BTN_HINT := Rect2(404.0, 224.0, 212.0, 32.0)
@@ -52,6 +52,7 @@ var _cursor := Vector2i(0, 0)
 var _hint_cell: int = -1
 var _hint_t: float = 0.0
 var _anim_t: float = 0.0
+var _rot_anim: Dictionary = {} # cell_idx -> residual angle in radians for smooth pipe twist
 
 
 static func _rot_mask(mask: int, rot: int) -> int:
@@ -254,7 +255,7 @@ static func solve_level_csp(lvl: Dictionary) -> Dictionary:
 	var search := Callable()
 	search = func(doms: Array) -> bool:
 		step_count[0] = int(step_count[0]) + 1
-		if int(step_count[0]) > 40000:
+		if int(step_count[0]) > 60000:
 			return false
 		if not propagate.call(doms):
 			return false
@@ -303,12 +304,20 @@ static func _generate_level(li: int) -> Dictionary:
 		n = 8
 		drains_want = 2 if li < 23 else 3
 		rocks_want = 6
-	elif li >= 26:
+	elif li >= 26 and li <= 29:
 		n = 9
 		drains_want = 3
 		rocks_want = 7
+	elif li >= 30 and li <= 34:
+		n = 9
+		drains_want = 3 if li < 33 else 4
+		rocks_want = 8
+	elif li >= 35:
+		n = 10
+		drains_want = 4
+		rocks_want = 9
 
-	for attempt in range(48):
+	for attempt in range(64):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 884210 + li * 131 + attempt * 19
 		var cnt := n * n
@@ -557,14 +566,18 @@ func _on_state_restored() -> void:
 	_ensure_levels()
 	_lvl_idx = clampi(_lvl_idx, 0, _levels_cache.size() - 1)
 	var lvl: Dictionary = _levels_cache[_lvl_idx]
+	var same_layout: bool = (_n == int(lvl["n"]) and _types == (lvl["types"] as Array))
 	_n = int(lvl["n"])
 	_types = (lvl["types"] as Array).duplicate()
 	_fixed_masks = (lvl["fixed_masks"] as Array).duplicate()
 	_sol_rots = (lvl["sol_rots"] as Array).duplicate()
 	_par_moves = int(lvl["par"])
-	if _rots.size() != _n * _n:
+	if not same_layout or _rots.size() != _n * _n:
 		_rots = (lvl["init_rots"] as Array).duplicate()
+		_moves = 0
+		_solved = false
 	_hint_cell = -1
+	_rot_anim.clear()
 	_recompute_flow(false)
 
 
@@ -589,6 +602,7 @@ func _load_level(idx: int) -> void:
 	_solved = false
 	_hint_cell = -1
 	_hint_t = 0.0
+	_rot_anim.clear()
 	_cursor = Vector2i(_n / 2, _n / 2)
 	_recompute_flow(false)
 	status_changed.emit(ConfigManager.t("mg_pl_start", "Водопровід %d/%d (%dx%d): з'єднайте Насос зі Зливами без витоків!") % [_lvl_idx + 1, TOTAL_LEVELS, _n, _n])
@@ -603,9 +617,10 @@ func _recompute_flow(allow_win: bool) -> void:
 	_drains_fed = int(ev["drains_fed"])
 	if allow_win and not _solved and bool(ev["solved"]):
 		_solved = true
-		_solved_lvls[_lvl_idx] = true
-		var bonus := maxi(25, (_par_moves - _moves) * 15) if _moves <= _par_moves + 4 else 15
-		add_score(140 + _n * 22 + bonus)
+		if not _solved_lvls.has(_lvl_idx):
+			_solved_lvls[_lvl_idx] = true
+			var bonus := maxi(25, (_par_moves - _moves) * 15) if _moves <= _par_moves + 4 else 15
+			add_score(140 + _n * 22 + bonus)
 		AudioSfx.play_fanfare()
 		status_changed.emit(ConfigManager.t("mg_pl_win", "ВОДОПРОВІД ЗАПУЩЕНО! Тиск стабільний (0 витоків)! Натисніть «Наст. ▶» або [PgDn]"))
 
@@ -632,6 +647,7 @@ func _rotate_cell(c: int, r: int, delta_rot: int) -> void:
 	if rmax <= 1:
 		return
 	_rots[idx] = posmod(int(_rots[idx]) + delta_rot, rmax)
+	_rot_anim[idx] = -float(delta_rot) * (PI * 0.5)
 	_moves += 1
 	_hint_cell = -1
 	_recompute_flow(true)
@@ -704,26 +720,42 @@ func on_key_pressed(phys_key: int) -> void:
 	elif phys_key == KEY_DOWN or phys_key == KEY_S:
 		_cursor.y = posmod(_cursor.y + 1, _n); queue_redraw()
 	elif phys_key == KEY_SPACE or phys_key == KEY_ENTER:
-		_rotate_cell(_cursor.x, _cursor.y, 1)
+		if _solved:
+			_load_level(_lvl_idx + 1)
+		else:
+			_rotate_cell(_cursor.x, _cursor.y, 1)
 
 
 func step_game(delta: float) -> void:
 	_anim_t += delta
+	var anim_dirty := false
 	if _hint_t > 0.0:
 		_hint_t = maxf(0.0, _hint_t - delta)
+		anim_dirty = true
 		if _hint_t <= 0.0:
 			_hint_cell = -1
-	if not _water.is_empty() or _solved:
+	if not _rot_anim.is_empty():
+		for rk in _rot_anim.keys():
+			var v := float(_rot_anim[rk])
+			var nxt := move_toward(v, 0.0, delta * 14.0)
+			if absf(nxt) < 0.01:
+				_rot_anim.erase(rk)
+			else:
+				_rot_anim[rk] = nxt
+		anim_dirty = true
+	if anim_dirty or not _water.is_empty() or _solved:
 		queue_redraw()
 
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.04, 0.06, 0.09))
+	MinigameBase.draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.09, 0.14), Color(0.02, 0.04, 0.07))
 
 	var cs := _cell_size()
-	draw_rect(Rect2(BOARD_ORIGIN - Vector2(5, 5), Vector2(BOARD_PX + 10, BOARD_PX + 10)), Color(0.07, 0.11, 0.16))
-	draw_rect(Rect2(BOARD_ORIGIN - Vector2(5, 5), Vector2(BOARD_PX + 10, BOARD_PX + 10)), Color(0.28, 0.72, 0.88), false, 2.5)
+	var frame_r := Rect2(BOARD_ORIGIN - Vector2(6, 6), Vector2(BOARD_PX + 12, BOARD_PX + 12))
+	draw_rect(Rect2(frame_r.position + Vector2(3, 4), frame_r.size), Color(0.0, 0.0, 0.0, 0.45))
+	MinigameBase.draw_bg_gradient(self, frame_r, Color(0.09, 0.14, 0.21), Color(0.05, 0.08, 0.13))
+	draw_rect(frame_r, Color(0.28, 0.76, 0.94), false, 2.4)
 
 	var pw := cs * 0.30
 	var flow_pulse := 0.5 + 0.5 * sin(_anim_t * 5.2)
@@ -734,60 +766,72 @@ func _draw() -> void:
 			var k := int(_types[idx])
 			var wet := _water.has(idx)
 			var cr := Rect2(BOARD_ORIGIN + Vector2(float(c) * cs, float(r) * cs), Vector2(cs, cs))
-			var tile_bg := Color(0.11, 0.15, 0.21)
+			var tile_bg := Color(0.11, 0.16, 0.23) if (r + c) % 2 == 0 else Color(0.09, 0.14, 0.20)
 			if k == KIND_BLOCK:
-				tile_bg = Color(0.16, 0.15, 0.16)
+				tile_bg = Color(0.14, 0.14, 0.16)
 			elif wet:
-				tile_bg = Color(0.08, 0.22, 0.30)
-			draw_rect(cr.grow(-1.0), tile_bg)
-			draw_rect(cr, Color(0.18, 0.26, 0.35), false, 1.0)
+				tile_bg = Color(0.08, 0.23, 0.32)
+			draw_rect(cr.grow(-0.8), tile_bg)
+			draw_rect(cr, Color(0.18, 0.28, 0.38, 0.72), false, 1.0)
 
 			var center := cr.position + cr.size * 0.5
 			if k == KIND_BLOCK:
-				var st_pad := cs * 0.16
+				var st_pad := cs * 0.14
 				var br := cr.grow(-st_pad)
-				draw_rect(br, Color(0.32, 0.34, 0.38))
-				draw_rect(br, Color(0.52, 0.55, 0.60), false, 2.0)
-				draw_line(br.position + Vector2(3, 3), br.end - Vector2(3, 3), Color(0.22, 0.24, 0.28), 2.0)
+				MinigameBase.draw_bevel_rect(self, br, Color(0.32, 0.35, 0.40), Color(0.50, 0.54, 0.62), 0.24)
+				draw_line(br.position + Vector2(3, 3), br.end - Vector2(3, 3), Color(0.18, 0.20, 0.24, 0.75), 1.8)
+				draw_line(Vector2(br.end.x - 3, br.position.y + 3), Vector2(br.position.x + 3, br.end.y - 3), Color(0.18, 0.20, 0.24, 0.55), 1.4)
 				continue
 			if k == KIND_EMPTY:
 				continue
 
 			var m := _cell_mask(k, int(_fixed_masks[idx]), int(_rots[idx]))
-			var rim_col := Color(0.76, 0.54, 0.28) if _valid_rot_count(k) > 1 else Color(0.52, 0.62, 0.70)
-			var pipe_col := Color(0.62, 0.44, 0.22) if not wet else Color(0.36, 0.64, 0.78)
-			var water_col := Color(0.18, 0.78 + flow_pulse * 0.18, 1.0)
+			var rot_off := float(_rot_anim.get(idx, 0.0))
+			var rim_col := Color(0.80, 0.58, 0.28) if _valid_rot_count(k) > 1 else Color(0.50, 0.64, 0.74)
+			var pipe_col := Color(0.62, 0.44, 0.22) if not wet else Color(0.28, 0.58, 0.76)
+			var water_col := Color(0.18, 0.80 + flow_pulse * 0.18, 1.0)
 
 			for d in range(4):
 				if (m & DIR_BITS[d]) == 0:
 					continue
-				var edge_pt := center + Vector2(float(DX[d]), float(DY[d])) * (cs * 0.50)
-				draw_line(center, edge_pt, rim_col, pw + 4.0)
+				var dir_v := Vector2(float(DX[d]), float(DY[d])).rotated(rot_off)
+				var perp := Vector2(-dir_v.y, dir_v.x)
+				var edge_pt := center + dir_v * (cs * 0.50)
+				draw_line(center + Vector2(1.2, 1.8), edge_pt + Vector2(1.2, 1.8), Color(0, 0, 0, 0.32), pw + 4.0)
+				draw_line(center, edge_pt, rim_col, pw + 3.8)
 				draw_line(center, edge_pt, pipe_col, pw)
+				draw_line(center - perp * (pw * 0.22), edge_pt - perp * (pw * 0.22), Color(1.0, 1.0, 1.0, 0.22), maxf(1.2, pw * 0.16))
 				if wet:
-					draw_line(center, edge_pt, water_col, pw * 0.58)
-				# Flange collar at tile edge
-				var perp := Vector2(-float(DY[d]), float(DX[d]))
-				var fl_c := center + Vector2(float(DX[d]), float(DY[d])) * (cs * 0.45)
-				draw_line(fl_c - perp * (pw * 0.72), fl_c + perp * (pw * 0.72), Color(0.90, 0.74, 0.36), 3.0)
+					draw_line(center, edge_pt, water_col, pw * 0.56)
+					var wave_u := fmod(_anim_t * 1.9 + float((r + c) % 4) * 0.25, 1.0)
+					var bead_pt := center.lerp(edge_pt, wave_u)
+					draw_circle(bead_pt, pw * 0.20, Color(0.76, 0.98, 1.0, 0.80))
+				# Metallic flange collar at tile edge
+				var fl_c := center + dir_v * (cs * 0.44)
+				draw_line(fl_c - perp * (pw * 0.72), fl_c + perp * (pw * 0.72), Color(0.94, 0.78, 0.38), 3.0)
 
+			draw_circle(center + Vector2(1.0, 1.5), pw * 0.56, Color(0, 0, 0, 0.28))
 			draw_circle(center, pw * 0.56, rim_col)
 			draw_circle(center, pw * 0.44, pipe_col)
 			if wet:
 				draw_circle(center, pw * 0.28, water_col)
+				draw_circle(center - Vector2(pw * 0.10, pw * 0.10), pw * 0.11, Color(0.85, 0.99, 1.0, 0.85))
 
 			if k == KIND_SOURCE:
-				draw_circle(center, cs * 0.30, Color(0.14, 0.58, 0.88))
-				draw_circle(center, cs * 0.22, Color(0.35, 0.92, 1.0))
-				draw_circle(center, cs * 0.11, Color(0.98, 0.86, 0.30))
+				MinigameBase.draw_gloss_orb(self, center, cs * 0.31, Color(0.14, 0.66, 0.96), Vector2(1.5, 2.0))
+				var spin_a := _anim_t * 3.8
+				for bi in range(4):
+					var ba := spin_a + float(bi) * (PI * 0.5)
+					draw_line(center, center + Vector2(cos(ba), sin(ba)) * (cs * 0.18), Color(0.98, 0.90, 0.42), 2.2)
+				draw_circle(center, cs * 0.08, Color(1.0, 0.96, 0.72))
 			elif k == KIND_DRAIN:
-				var d_col := Color(0.16, 0.86, 0.46) if wet else Color(0.84, 0.38, 0.26)
-				draw_circle(center, cs * 0.29, Color(0.16, 0.20, 0.26))
-				draw_circle(center, cs * 0.24, d_col, false, 3.0)
-				draw_circle(center, cs * 0.11, d_col)
+				var d_col := Color(0.18, 0.90, 0.48) if wet else Color(0.88, 0.38, 0.24)
+				draw_circle(center, cs * 0.30, Color(0.14, 0.19, 0.26))
+				draw_arc(center, cs * 0.25, 0.0, TAU, 20, d_col, 3.0)
+				MinigameBase.draw_gloss_orb(self, center, cs * 0.14, d_col, Vector2.ZERO)
 
 			if idx == _hint_cell:
-				draw_rect(cr.grow(-2.0), Color(0.28, 1.0, 0.58), false, 3.0)
+				draw_rect(cr.grow(-2.0), Color(0.28, 1.0, 0.58, 0.45 + 0.45 * sin(_anim_t * 10.0)), false, 3.0)
 
 	# Draw red leak warning splashes on open pressurized ends
 	for le: Dictionary in _leak_edges:
@@ -799,21 +843,31 @@ func _draw() -> void:
 		var lpos := center + Vector2(float(DX[d]), float(DY[d])) * (cs * 0.47)
 		var pulse_r := 4.5 + 2.2 * sin(_anim_t * 9.0)
 		draw_circle(lpos, pulse_r, Color(1.0, 0.24, 0.22, 0.92))
-		draw_circle(lpos, pulse_r + 2.5, Color(1.0, 0.65, 0.30, 0.65), false, 1.8)
+		draw_arc(lpos, pulse_r + 2.6, 0.0, TAU, 14, Color(1.0, 0.65, 0.30, 0.70), 1.8)
 
 	# Cursor frame
 	if _cursor.x >= 0 and _cursor.x < _n and _cursor.y >= 0 and _cursor.y < _n:
 		var cur_r := Rect2(BOARD_ORIGIN + Vector2(float(_cursor.x) * cs, float(_cursor.y) * cs), Vector2(cs, cs))
-		draw_rect(cur_r.grow(-1.5), Color(1.0, 0.90, 0.32, 0.85), false, 2.0)
+		draw_rect(cur_r.grow(-1.5), Color(1.0, 0.90, 0.32, 0.88), false, 2.2)
 
 	# Right Info Panel
-	draw_rect(Rect2(396, 20, 228, 342), Color(0.07, 0.10, 0.15))
-	draw_rect(Rect2(396, 20, 228, 342), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(404, 48), ConfigManager.t("mg_pl_hdr", "ВОДОПРОВІД %d / %d") % [_lvl_idx + 1, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 212, 18, Color(0.38, 0.94, 1.0))
-	draw_string(f, Vector2(404, 76), ConfigManager.t("mg_pl_grid", "Поле: %dx%d  |  Ходів: %d (пар %d)") % [_n, _n, _moves, _par_moves], HORIZONTAL_ALIGNMENT_CENTER, 212, 13, Color(0.86, 0.92, 0.98))
-	draw_string(f, Vector2(404, 108), ConfigManager.t("mg_pl_drains", "Зливи: %d / %d") % [_drains_fed, _drains_total], HORIZONTAL_ALIGNMENT_CENTER, 212, 16, Color(0.36, 0.96, 0.56) if _drains_fed == _drains_total else Color.WHITE)
+	var panel_r := Rect2(396, 20, 228, 342)
+	draw_rect(Rect2(panel_r.position + Vector2(3, 4), panel_r.size), Color(0, 0, 0, 0.42))
+	MinigameBase.draw_bg_gradient(self, panel_r, Color(0.09, 0.14, 0.21), Color(0.05, 0.08, 0.13))
+	draw_rect(panel_r, Color(0.86, 0.70, 0.30), false, 2.0)
+	MinigameBase.draw_shadow_string(self, f, Vector2(404, 48), ConfigManager.t("mg_pl_hdr", "ВОДОПРОВІД %d / %d") % [_lvl_idx + 1, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 212, 17, Color(0.40, 0.95, 1.0))
+	draw_string(f, Vector2(404, 74), ConfigManager.t("mg_pl_grid", "Поле: %dx%d  |  Ходів: %d (пар %d)") % [_n, _n, _moves, _par_moves], HORIZONTAL_ALIGNMENT_CENTER, 212, 13, Color(0.86, 0.92, 0.98))
+	draw_string(f, Vector2(404, 102), ConfigManager.t("mg_pl_drains", "Зливи: %d / %d") % [_drains_fed, _drains_total], HORIZONTAL_ALIGNMENT_CENTER, 212, 15, Color(0.36, 0.96, 0.56) if _drains_fed == _drains_total else Color.WHITE)
+	# Pressure gauge bar
+	var gauge_r := Rect2(414, 110, 192, 8)
+	draw_rect(gauge_r, Color(0.04, 0.07, 0.11))
+	var fill_ratio := clampf(float(_drains_fed) / maxf(1.0, float(_drains_total)), 0.0, 1.0)
+	if fill_ratio > 0.0:
+		draw_rect(Rect2(gauge_r.position, Vector2(gauge_r.size.x * fill_ratio, gauge_r.size.y)), Color(0.24, 0.92, 0.58) if _leak_edges.is_empty() else Color(0.24, 0.78, 0.98))
+	draw_rect(gauge_r, Color(0.36, 0.52, 0.66), false, 1.0)
+
 	var leak_col := Color(0.36, 0.96, 0.56) if _leak_edges.is_empty() else Color(1.0, 0.42, 0.36)
-	draw_string(f, Vector2(404, 136), ConfigManager.t("mg_pl_leaks", "Витоки: %d") % _leak_edges.size(), HORIZONTAL_ALIGNMENT_CENTER, 212, 16, leak_col)
+	draw_string(f, Vector2(404, 140), ConfigManager.t("mg_pl_leaks", "Витоки: %d") % _leak_edges.size(), HORIZONTAL_ALIGNMENT_CENTER, 212, 15, leak_col)
 	draw_string(f, Vector2(404, 170), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 212, 14, Color(0.95, 0.82, 0.36))
 	draw_string(f, Vector2(404, 196), ConfigManager.t("mg_pl_sub", "Зберіть мережу з 0 витоків"), HORIZONTAL_ALIGNMENT_CENTER, 212, 12, Color(0.68, 0.80, 0.90))
 
@@ -822,6 +876,9 @@ func _draw() -> void:
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
 
+	MinigameBase.draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.26)
+
 	if _solved:
-		draw_rect(Rect2(28, 378, 352, 20), Color(0.10, 0.46, 0.22, 0.96))
-		draw_string(f, Vector2(28, 392), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 352, 13, Color.WHITE)
+		MinigameBase.draw_bg_gradient(self, Rect2(28, 378, 352, 20), Color(0.14, 0.56, 0.28, 0.96), Color(0.08, 0.36, 0.18, 0.96))
+		draw_rect(Rect2(28, 378, 352, 20), Color(0.46, 0.98, 0.62), false, 1.4)
+		MinigameBase.draw_shadow_string(self, f, Vector2(28, 392), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 352, 13, Color.WHITE)

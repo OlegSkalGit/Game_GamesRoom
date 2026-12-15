@@ -24,7 +24,11 @@ const LEVELS := [
 	{"name": "Маяк", "rows": ["....##....", "...####...", "..#....#..", "...####...", "...####...", "..######..", "..##..##..", "..######..", ".########.", "##########"]},
 	{"name": "Нота", "rows": [".....#####..", ".....#######", ".....##...##", ".....##...##", ".....##...##", ".....##...##", "..#####...##", ".######.####", ".######.####", "..####...##.", "............", "............"]},
 	{"name": "Годинник", "rows": ["############", ".##########.", "..########..", "...######...", "....####....", ".....##.....", ".....##.....", "....####....", "...######...", "..########..", ".##########.", "############"]},
-	{"name": "Дракон", "rows": ["..###....###", ".#####..####", "###.#######.", "########....", ".######.....", "..########..", "..#########.", ".###.######.", "###..#####..", "....#####...", "...###.###..", "..###...###."]}
+	{"name": "Дракон", "rows": ["..###....###", ".#####..####", "###.#######.", "########....", ".######.....", "..########..", "..#########.", ".###.######.", "###..#####..", "....#####...", "...###.###..", "..###...###."]},
+	{"name": "Амфора", "rows": ["..######..", "...####...", "....##....", "..######..", ".########.", "##########", "##########", ".########.", "..######..", ".########."]},
+	{"name": "Ключ-Хрест", "rows": ["....##....", "....##....", "..######..", "##########", "##########", "..######..", "....##....", "....##....", "...####...", "..######.."]},
+	{"name": "Літак", "rows": [".....##.....", ".....##.....", "....####....", "..########..", "############", "############", "....####....", ".....##.....", ".....##.....", "...######...", "..########..", "............"]},
+	{"name": "Соняшник", "rows": ["....####....", "..########..", ".###.##.###.", "###.####.###", "###.####.###", ".###.##.###.", "..########..", "....####....", ".....##.....", "..#..##..#..", "..###..###..", "....####...."]}
 ]
 
 const BTN_PREV := Rect2(442.0, 294.0, 82.0, 30.0)
@@ -270,7 +274,7 @@ func _col_done(c: int) -> bool:
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.12))
+	MinigameBase.draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.10, 0.15), Color(0.03, 0.05, 0.08))
 
 	var lay := _layout()
 	var ox := float(lay["ox"])
@@ -286,7 +290,7 @@ func _draw() -> void:
 			txt += str(k) + " "
 		var cy := oy + float(r) * cell
 		draw_rect(Rect2(10.0, cy + 1.0, ox - 14.0, cell - 2.0), Color(0.11, 0.14, 0.21))
-		draw_string(f, Vector2(12.0, cy + cell * 0.68), txt.strip_edges(), HORIZONTAL_ALIGNMENT_RIGHT, ox - 20.0, 12, Color(0.38, 0.56, 0.44) if done else Color(0.92, 0.94, 0.98))
+		MinigameBase.draw_shadow_string(self, f, Vector2(12.0, cy + cell * 0.68), txt.strip_edges(), HORIZONTAL_ALIGNMENT_RIGHT, ox - 20.0, 12, Color(0.38, 0.56, 0.44) if done else Color(0.92, 0.94, 0.98))
 
 	# Column clues
 	for c in range(_cols):
@@ -296,18 +300,19 @@ func _draw() -> void:
 		draw_rect(Rect2(cx + 1.0, 10.0, cell - 2.0, oy - 14.0), Color(0.11, 0.14, 0.21))
 		var base_y := oy - 8.0 - float(clues_arr.size() - 1) * 14.0
 		for ci in range(clues_arr.size()):
-			draw_string(f, Vector2(cx, base_y + float(ci) * 14.0), str(clues_arr[ci]), HORIZONTAL_ALIGNMENT_CENTER, cell, 12, Color(0.38, 0.56, 0.44) if done else Color(0.92, 0.94, 0.98))
+			MinigameBase.draw_shadow_string(self, f, Vector2(cx, base_y + float(ci) * 14.0), str(clues_arr[ci]), HORIZONTAL_ALIGNMENT_CENTER, cell, 12, Color(0.38, 0.56, 0.44) if done else Color(0.92, 0.94, 0.98))
 
 	# Grid cells
 	for r in range(_rows):
 		for c in range(_cols):
 			var cr := Rect2(ox + float(c) * cell, oy + float(r) * cell, cell, cell)
 			var val := int(_grid[r][c])
-			var bg := Color(0.90, 0.92, 0.95)
 			if val == 1:
-				bg = Color(0.16, 0.72, 0.48) if _solved else Color(0.14, 0.22, 0.36)
-			draw_rect(cr, bg)
-			draw_rect(cr, Color(0.55, 0.60, 0.68), false, 1.0)
+				var fcol := Color(0.16, 0.72, 0.48) if _solved else Color(0.16, 0.28, 0.46)
+				MinigameBase.draw_bevel_rect(self, cr, fcol, Color(0.45, 0.62, 0.80), 0.22)
+			else:
+				draw_rect(cr, Color(0.90, 0.92, 0.95))
+				draw_rect(cr, Color(0.55, 0.60, 0.68), false, 1.0)
 			if val == 2:
 				var p1 := cr.position + Vector2(cell * 0.24, cell * 0.24)
 				var p2 := cr.end - Vector2(cell * 0.24, cell * 0.24)
@@ -324,13 +329,12 @@ func _draw() -> void:
 	draw_rect(Rect2(ox, oy, float(_cols) * cell, float(_rows) * cell), Color(0.84, 0.68, 0.28), false, 2.5)
 
 	# Right info panel
-	draw_rect(Rect2(432, 24, 192, 336), Color(0.09, 0.12, 0.18))
-	draw_rect(Rect2(432, 24, 192, 336), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(440, 52), ConfigManager.t("mg_level_of", "Рівень %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 17, Color(1.0, 0.86, 0.34))
+	MinigameBase.draw_bevel_rect(self, Rect2(432, 24, 192, 336), Color(0.09, 0.12, 0.18), Color(0.84, 0.68, 0.28), 0.18)
+	MinigameBase.draw_shadow_string(self, f, Vector2(440, 52), ConfigManager.t("mg_level_of", "Рівень %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 17, Color(1.0, 0.86, 0.34))
 	draw_string(f, Vector2(440, 78), ConfigManager.t("mg_ng_size", "Розмір: %dx%d") % [_cols, _rows], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.80, 0.88, 0.95))
 	draw_string(f, Vector2(440, 106), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 176, 14, Color(0.42, 0.94, 0.56))
 	if _solved:
-		draw_string(f, Vector2(440, 144), "★ %s ★" % ConfigManager.t("mg_ng_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["name"])), HORIZONTAL_ALIGNMENT_CENTER, 176, 16, Color(0.45, 0.98, 0.58))
+		MinigameBase.draw_shadow_string(self, f, Vector2(440, 144), "★ %s ★" % ConfigManager.t("mg_ng_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["name"])), HORIZONTAL_ALIGNMENT_CENTER, 176, 16, Color(0.45, 0.98, 0.58))
 	else:
 		draw_string(f, Vector2(440, 144), ConfigManager.t("mg_ng_unknown", "Малюнок: ???"), HORIZONTAL_ALIGNMENT_CENTER, 176, 15, Color(0.70, 0.75, 0.82))
 	draw_string(f, Vector2(440, 184), ConfigManager.t("mg_ng_controls_box", "ЛКМ: заповнити\nПКМ: відмітка X"), HORIZONTAL_ALIGNMENT_CENTER, 176, 13, Color(0.75, 0.82, 0.88))
@@ -339,3 +343,4 @@ func _draw() -> void:
 	draw_ui_btn(self, BTN_CLEAR, ConfigManager.t("mg_clear", "Очистити"), true, Color(0.84, 0.34, 0.28))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
+	MinigameBase.draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)

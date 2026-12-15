@@ -21,27 +21,32 @@ varying float v_tint;
 varying float v_height_k;
 
 void vertex() {
-	vec3 inst_pos = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
 	v_tint = fract(sin(dot(inst_pos.xz, vec2(12.9898, 78.233))) * 43758.5453);
 	float hk = clamp(VERTEX.y / max(mesh_height, 0.15), 0.0, 1.0);
 	v_height_k = hk;
-	float flex = pow(hk, 1.45);
+	float flex = hk * sqrt(hk);
 
-	float gust = sin(TIME * wind_speed + inst_pos.x * 0.32 + inst_pos.z * 0.24)
-		+ 0.40 * cos(TIME * wind_speed * 1.6 + inst_pos.x * 0.75 - inst_pos.z * 0.58);
+	float t_w = TIME * wind_speed;
+	float gust = sin(t_w + inst_pos.x * 0.32 + inst_pos.z * 0.24)
+		+ 0.40 * cos(t_w * 1.6 + inst_pos.x * 0.75 - inst_pos.z * 0.58);
 	vec3 world_disp = vec3(gust, 0.0, gust * 0.55) * (wind_strength * flex);
 
-	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec2 to_v = world_v.xz - sgt_player_position.xz;
-	float dist_xz = length(to_v);
-	float dy = abs(inst_pos.y - sgt_player_position.y);
-	if (dist_xz < bend_radius && dy < 3.0) {
-		float k = 1.0 - clamp(dist_xz / max(bend_radius, 0.1), 0.0, 1.0);
-		float push = k * k * flex * bend_strength;
-		vec2 dir_xz = dist_xz > 0.02 ? (to_v / dist_xz) : vec2(0.7, 0.7);
-		float tremble = sin(TIME * 22.0 + inst_pos.x * 4.0) * 0.03 * k;
-		world_disp.xz += dir_xz * (push + tremble);
-		world_disp.y -= push * 0.35;
+	vec2 inst_to_p = inst_pos.xz - sgt_player_position.xz;
+	float quick_r = bend_radius + 2.2;
+	if (abs(inst_pos.y - sgt_player_position.y) < 3.2 && dot(inst_to_p, inst_to_p) < quick_r * quick_r) {
+		vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec2 to_v = world_v.xz - sgt_player_position.xz;
+		float dist_sq = dot(to_v, to_v);
+		if (dist_sq < bend_radius * bend_radius) {
+			float dist_xz = sqrt(dist_sq);
+			float k = 1.0 - clamp(dist_xz / max(bend_radius, 0.1), 0.0, 1.0);
+			float push = k * k * flex * bend_strength;
+			vec2 dir_xz = dist_xz > 0.02 ? (to_v / dist_xz) : vec2(0.7, 0.7);
+			float tremble = sin(TIME * 22.0 + inst_pos.x * 4.0) * 0.03 * k;
+			world_disp.xz += dir_xz * (push + tremble);
+			world_disp.y -= push * 0.35;
+		}
 	}
 
 	vec3 rx = MODEL_MATRIX[0].xyz;
@@ -62,13 +67,14 @@ void fragment() {
 	if (alpha_cutoff > 0.01 && base.a < alpha_cutoff) {
 		discard;
 	}
-	vec3 col = mix(base.rgb, base.rgb * vec3(0.86, 1.04, 0.84), v_tint * 0.28);
-	ALBEDO = col;
-	ROUGHNESS = roughness_val;
-	SPECULAR = 0.16;
+	vec3 col = mix(base.rgb, base.rgb * vec3(0.86, 1.05, 0.83), v_tint * 0.30);
+	float ao = mix(0.76, 1.06, v_height_k);
+	ALBEDO = col * ao;
+	ROUGHNESS = clamp(roughness_val + (v_tint - 0.5) * 0.12, 0.35, 0.95);
+	SPECULAR = 0.18;
 	if (use_normal_tex) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
-		NORMAL_MAP_DEPTH = 0.75;
+		NORMAL_MAP_DEPTH = 0.85;
 	}
-	BACKLIGHT = col * sss_strength;
+	BACKLIGHT = col * (sss_strength * (0.45 + 0.55 * v_height_k));
 }

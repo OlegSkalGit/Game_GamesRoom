@@ -24,11 +24,11 @@ var _stage: int = 1
 
 
 func get_game_title() -> String:
-	return "Бомбермен"
+	return ConfigManager.t("g_bomberman", "Підривник")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — рух | Пробіл — бомба | Ланцюгові вибухи | PgUp/PgDn — етап (%d) | R — заново" % TOTAL_STAGES
+	return ConfigManager.t("mg_hint_bomberman", "WASD / Стрілки — рух | Пробіл — бомба | Ланцюгові вибухи | PgUp/PgDn — етап | R — заново")
 
 
 func reset_game() -> void:
@@ -73,7 +73,7 @@ func _start_stage() -> void:
 		_map[p.y][p.x] = 0
 		if p.x - 1 >= 1 and _map[p.y][p.x - 1] == 2: _map[p.y][p.x - 1] = 0
 		if p.x + 1 <= COLS - 2 and _map[p.y][p.x + 1] == 2: _map[p.y][p.x + 1] = 0
-	status_changed.emit("Етап %d/%d  |  Бомб: %d  |  Сила: %d" % [_stage, TOTAL_STAGES, _max_bombs, _bomb_range])
+	status_changed.emit(ConfigManager.t("mg_bm_hud", "Етап %d/%d  |  Бомб: %d  |  Сила: %d") % [_stage, TOTAL_STAGES, _max_bombs, _bomb_range])
 	queue_redraw()
 
 
@@ -141,7 +141,7 @@ func _damage_player(msg: String) -> void:
 		_shield -= 1
 		_p_pos = Vector2i(1, 1); _p_vis = Vector2(1, 1)
 		AudioSfx.play_hit()
-		status_changed.emit("Щит поглинув удар! Залишилось щитів: %d" % _shield)
+		status_changed.emit(ConfigManager.t("mg_bm_shield", "Щит поглинув удар! Залишилось щитів: %d") % _shield)
 		return
 	game_over = true
 	AudioSfx.play_hit()
@@ -189,7 +189,7 @@ func step_game(delta: float) -> void:
 		_flames[i]["t"] = float(_flames[i]["t"]) - delta
 		var fp: Vector2i = _flames[i]["pos"]
 		if fp == _p_pos and not game_over:
-			_damage_player("Вибух!")
+			_damage_player(ConfigManager.t("mg_bm_boom", "Вибух!"))
 		for j in range(_enemies.size() - 1, -1, -1):
 			if _enemies[j]["pos"] == fp:
 				_enemies.remove_at(j)
@@ -222,7 +222,7 @@ func step_game(delta: float) -> void:
 						e["dir"] = nd; e["pos"] = ep + nd; break
 		e["vis"] = (e["vis"] as Vector2).lerp(Vector2(e["pos"]), minf(delta * 10.0, 1.0))
 		if e["pos"] == _p_pos and not game_over:
-			_damage_player("Ворог торкнувся!")
+			_damage_player(ConfigManager.t("mg_bm_touch", "Ворог торкнувся!"))
 
 	if _enemies.is_empty() and not game_over:
 		add_score(400 + _stage * 60)

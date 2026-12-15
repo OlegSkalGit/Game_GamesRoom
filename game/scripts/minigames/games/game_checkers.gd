@@ -14,6 +14,8 @@ var _board: Array = []
 var _turn: int = 1 # 1=Player(White), -1=AI/P2(Black/Red)
 var _selected: Vector2i = Vector2i(-1, -1)
 var _chain_pos: Vector2i = Vector2i(-1, -1)
+var _last_from: Vector2i = Vector2i(-1, -1)
+var _last_to: Vector2i = Vector2i(-1, -1)
 var _legal: Array[Dictionary] = []
 var _ai_timer: float = 0.0
 var _banner: String = ""
@@ -27,7 +29,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — обрати шашку й бити/ходити (биття обов'язкове) | Z — крок назад | R — заново"
+	return ConfigManager.t("mg_hint_checkers", "ЛКМ — обрати шашку й бити/ходити (биття обов'язкове) | Z — крок назад | R — заново")
 
 
 func reset_game() -> void:
@@ -44,11 +46,12 @@ func reset_game() -> void:
 				row.append(0)
 		_board.append(row)
 	_turn = 1; _selected = Vector2i(-1, -1); _chain_pos = Vector2i(-1, -1)
+	_last_from = Vector2i(-1, -1); _last_to = Vector2i(-1, -1)
 	_cursor = Vector2i(2, 5); _show_cursor = false
 	_ai_timer = 0.0; _banner = ""
 	_refresh_legal()
 	super.reset_game()
-	status_changed.emit(ConfigManager.t("mg_chk_turn_p1", "Хід Гравця 1 (Світлі)") if _two_player else "Ваш хід (Світлі)")
+	status_changed.emit(ConfigManager.t("mg_chk_turn_p1", "Хід Гравця 1 (Світлі)") if _two_player else ConfigManager.t("mg_chk_turn_you", "Ваш хід (Світлі)"))
 
 
 func _in_b(r: int, c: int) -> bool:
@@ -121,11 +124,22 @@ func _refresh_legal() -> void:
 	_legal = _all_moves_for(_board, _turn, _chain_pos)
 
 
+func _emit_turn_status() -> void:
+	if _turn == -1:
+		if _two_player:
+			status_changed.emit(ConfigManager.t("mg_chk_turn_p2", "Хід Гравця 2 (Темні)"))
+		else:
+			status_changed.emit(ConfigManager.t("mg_chk_ai_turn", "Хід комп'ютера..."))
+	else:
+		status_changed.emit(ConfigManager.t("mg_chk_turn_p1", "Хід Гравця 1 (Світлі)") if _two_player else ConfigManager.t("mg_chk_turn_you", "Ваш хід (Світлі)"))
+
+
 func _apply_step(mv: Dictionary) -> void:
 	var f: Vector2i = mv["from"]; var t: Vector2i = mv["to"]; var cap: Vector2i = mv["cap"]
 	var p := int(_board[f.y][f.x])
 	_board[t.y][t.x] = p
 	_board[f.y][f.x] = 0
+	_last_from = f; _last_to = t
 	if p == 1 and t.y == 0: _board[t.y][t.x] = 2
 	elif p == -1 and t.y == 7: _board[t.y][t.x] = -2
 
@@ -152,19 +166,17 @@ func _apply_step(mv: Dictionary) -> void:
 		game_over = true
 		if _turn == -1:
 			add_score(400); AudioSfx.play_fanfare()
-			_banner = ConfigManager.t("mg_p1_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 1!") if _two_player else "ВИ ПЕРЕМОГЛИ!"
+			_banner = ConfigManager.t("mg_p1_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 1!") if _two_player else ConfigManager.t("mg_win", "ВИ ПЕРЕМОГЛИ!")
 		else:
 			AudioSfx.play_fanfare() if _two_player else AudioSfx.play_hit()
-			_banner = ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else "ПЕРЕМІГ ШІ!"
+			_banner = ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else ConfigManager.t("mg_chk_ai_win", "ПЕРЕМІГ ШІ!")
 		status_changed.emit(_banner)
 	elif _turn == -1:
-		if _two_player:
-			status_changed.emit(ConfigManager.t("mg_chk_turn_p2", "Хід Гравця 2 (Темні)"))
-		else:
+		if not _two_player:
 			_ai_timer = 0.30
-			status_changed.emit("Хід комп'ютера...")
+		_emit_turn_status()
 	else:
-		status_changed.emit(ConfigManager.t("mg_chk_turn_p1", "Хід Гравця 1 (Світлі)") if _two_player else "Ваш хід (Світлі)")
+		_emit_turn_status()
 	queue_redraw()
 
 
@@ -173,10 +185,10 @@ func _ai_score(b: Array) -> int:
 	for r in range(8):
 		for c in range(8):
 			var v := int(b[r][c])
-			if v == 1: sc -= 100 + (7 - r) * 5
-			elif v == 2: sc -= 280
-			elif v == -1: sc += 100 + r * 5
-			elif v == -2: sc += 280
+			if v == 1: sc -= 100 + (7 - r) * 6 + (4 if c >= 2 and c <= 5 else 0)
+			elif v == 2: sc -= 300
+			elif v == -1: sc += 100 + r * 6 + (4 if c >= 2 and c <= 5 else 0)
+			elif v == -2: sc += 300
 	return sc
 
 
@@ -195,16 +207,29 @@ func _pick_ai_move() -> Dictionary:
 		if cap.x >= 0: nb[cap.y][cap.x] = 0
 		if p == -1 and t.y == 7: nb[t.y][t.x] = -2
 		var val := _ai_score(nb)
-		# Check worst reply by player
+		# Multi-jump continuation bonus (AI keeps turn!)
+		if cap.x >= 0 and not _captures_for_piece(nb, t.y, t.x).is_empty():
+			val += 130
+			if val > best_val:
+				best_val = val; best_mv = mv
+			continue
+		# Check worst reply by player (including player king promotion & win detection)
 		var replies := _all_moves_for(nb, 1)
-		var min_rep := val
+		if replies.is_empty():
+			return mv # Immediate blocking victory!
+		var min_rep := 999999
 		for rmv in replies:
 			var nb2 := []
 			for r2 in range(8): nb2.append((nb[r2] as Array).duplicate())
 			var rf: Vector2i = rmv["from"]; var rt: Vector2i = rmv["to"]; var rcap: Vector2i = rmv["cap"]
-			nb2[rt.y][rt.x] = nb2[rf.y][rf.x]; nb2[rf.y][rf.x] = 0
+			var rp := int(nb2[rf.y][rf.x])
+			nb2[rt.y][rt.x] = rp; nb2[rf.y][rf.x] = 0
 			if rcap.x >= 0: nb2[rcap.y][rcap.x] = 0
-			min_rep = mini(min_rep, _ai_score(nb2))
+			if rp == 1 and rt.y == 0: nb2[rt.y][rt.x] = 2
+			var rep_val := _ai_score(nb2)
+			if rcap.x >= 0 and not _captures_for_piece(nb2, rt.y, rt.x).is_empty():
+				rep_val -= 110
+			min_rep = mini(min_rep, rep_val)
 		if min_rep > best_val:
 			best_val = min_rep
 			best_mv = mv
@@ -226,7 +251,18 @@ func _do_undo() -> void:
 		return
 	var st: Dictionary = _undo_stack.pop_back()
 	_board = st["b"]; _turn = int(st.get("t", 1)); _selected = Vector2i(-1, -1); _chain_pos = Vector2i(-1, -1)
-	_refresh_legal(); AudioSfx.play_ui_click(); queue_redraw()
+	_last_from = st.get("lf", Vector2i(-1, -1)); _last_to = st.get("lt", Vector2i(-1, -1))
+	if st.has("sc"):
+		score = int(st["sc"])
+		score_changed.emit(score)
+	_refresh_legal(); _emit_turn_status(); AudioSfx.play_ui_click(); queue_redraw()
+
+
+func _has_legal_from(pos: Vector2i) -> bool:
+	for mv in _legal:
+		if (mv["from"] as Vector2i) == pos:
+			return true
+	return false
 
 
 func _click_cell(gc: int, gr: int) -> void:
@@ -236,13 +272,18 @@ func _click_cell(gc: int, gr: int) -> void:
 			if _chain_pos.x < 0:
 				var nb := []
 				for r in range(8): nb.append((_board[r] as Array).duplicate())
-				_undo_stack.append({"b": nb, "t": _turn})
+				_undo_stack.append({"b": nb, "t": _turn, "sc": score, "lf": _last_from, "lt": _last_to})
 				if _undo_stack.size() > 24: _undo_stack.pop_front()
 			_apply_step(mv)
 			return
-	if _chain_pos.x < 0 and int(_board[gr][gc]) * _turn > 0:
-		_selected = Vector2i(gc, gr)
-		queue_redraw()
+	if _chain_pos.x < 0:
+		var clicked := Vector2i(gc, gr)
+		if int(_board[gr][gc]) * _turn > 0 and _has_legal_from(clicked):
+			_selected = clicked
+			queue_redraw()
+		elif _selected.x >= 0:
+			_selected = Vector2i(-1, -1)
+			queue_redraw()
 
 
 func on_mouse_click(pos: Vector2) -> void:
@@ -274,53 +315,84 @@ func on_key_pressed(phys_key: int) -> void:
 		_click_cell(_cursor.x, _cursor.y)
 
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.10, 0.07, 0.05))
-	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.28, 0.16, 0.09))
-	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.75, 0.58, 0.24), false, 2.0)
+func _draw_crown(ctr: Vector2) -> void:
+	var pts := PackedVector2Array([
+		ctr + Vector2(-7.0, 4.5), ctr + Vector2(-8.0, -3.0), ctr + Vector2(-3.5, 0.5),
+		ctr + Vector2(0.0, -6.0), ctr + Vector2(3.5, 0.5), ctr + Vector2(8.0, -3.0),
+		ctr + Vector2(7.0, 4.5)
+	])
+	draw_colored_polygon(pts, Color(0.99, 0.84, 0.24))
+	draw_polyline(pts, Color(0.45, 0.28, 0.04), 1.2, true)
+	draw_circle(ctr + Vector2(0.0, -6.0), 1.6, Color(1.0, 0.96, 0.72))
 
+
+func _draw() -> void:
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.14, 0.09, 0.06), Color(0.06, 0.04, 0.03))
+	var frame_r := Rect2(OX - 12, OY - 12, CELL * 8 + 24, CELL * 8 + 24)
+	draw_rect(Rect2(frame_r.position + Vector2(5, 6), frame_r.size), Color(0, 0, 0, 0.44))
+	draw_bevel_rect(self, frame_r, Color(0.28, 0.16, 0.09), Color(0.78, 0.60, 0.25), 0.24)
+	draw_rect(Rect2(OX - 2, OY - 2, CELL * 8 + 4, CELL * 8 + 4), Color(0.14, 0.08, 0.04), false, 2.0)
+
+	var f := ConfigManager.get_ui_font()
 	var w_cnt := 0; var b_cnt := 0
 	for r in range(8):
+		draw_shadow_string(self, f, Vector2(OX - 25, OY + r * CELL + 28), str(8 - r), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.78, 0.56))
 		for c in range(8):
 			var sq := Rect2(OX + c * CELL, OY + r * CELL, CELL, CELL)
-			var col := Color(0.86, 0.76, 0.58) if (r + c) % 2 == 0 else Color(0.32, 0.18, 0.10)
-			if Vector2i(c, r) == _selected: col = Color(0.28, 0.62, 0.36)
-			draw_rect(sq, col)
+			var col := Color(0.89, 0.79, 0.61) if (r + c) % 2 == 0 else Color(0.32, 0.18, 0.10)
+			if Vector2i(c, r) == _last_from or Vector2i(c, r) == _last_to:
+				col = col.lerp(Color(0.92, 0.78, 0.22), 0.34)
+			if Vector2i(c, r) == _selected:
+				col = Color(0.26, 0.64, 0.38)
+			draw_bg_gradient(self, sq, col.lightened(0.05), col.darkened(0.06))
 
 			var v := int(_board[r][c])
 			if v != 0:
 				if v > 0: w_cnt += 1
 				else: b_cnt += 1
 				var ctr := sq.get_center()
-				var base_c := Color(0.94, 0.90, 0.80) if v > 0 else Color(0.68, 0.12, 0.14)
-				draw_circle(ctr + Vector2(1.5, 2.5), 16.0, Color(0, 0, 0, 0.32))
-				draw_circle(ctr, 16.0, base_c)
-				draw_arc(ctr, 11.5, 0, TAU, 20, base_c.darkened(0.30), 2.0)
-				draw_arc(ctr, 16.0, 0, TAU, 24, Color(0.22, 0.14, 0.10), 1.6)
+				var base_c := Color(0.93, 0.88, 0.76) if v > 0 else Color(0.72, 0.14, 0.16)
+				draw_gloss_orb(self, ctr, 16.5, base_c, Vector2(2.0, 2.8))
+				draw_arc(ctr, 11.8, 0, TAU, 22, base_c.darkened(0.32), 1.8)
+				draw_arc(ctr, 7.6, 0, TAU, 18, base_c.lightened(0.20) * Color(1, 1, 1, 0.55), 1.1)
+				draw_arc(ctr, 16.5, 0, TAU, 24, Color(0.20, 0.12, 0.08, 0.85), 1.4)
 				if absi(v) == 2:
-					draw_circle(ctr, 6.0, Color(0.96, 0.80, 0.20))
+					_draw_crown(ctr)
 
+	for c in range(8):
+		draw_shadow_string(self, f, Vector2(OX + c * CELL + 17, OY + CELL * 8 + 20), char(65 + c), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.78, 0.56))
+
+	var cap_sources: Dictionary = {}
 	for mv in _legal:
-		if _selected.x < 0 or (mv["from"] as Vector2i) == _selected:
+		if (mv["cap"] as Vector2i).x >= 0:
+			cap_sources[mv["from"]] = true
+		if _selected.x >= 0 and (mv["from"] as Vector2i) == _selected:
 			var t: Vector2i = mv["to"]
 			var ctr := Vector2(OX + t.x * CELL + CELL * 0.5, OY + t.y * CELL + CELL * 0.5)
-			if _selected.x >= 0:
-				draw_circle(ctr, 7.0, Color(0.22, 0.85, 0.38, 0.85))
-			elif (mv["cap"] as Vector2i).x >= 0:
-				var fpos: Vector2i = mv["from"]
-				draw_rect(Rect2(OX + fpos.x * CELL + 2, OY + fpos.y * CELL + 2, CELL - 4, CELL - 4), Color(0.95, 0.78, 0.22), false, 2.5)
+			if (mv["cap"] as Vector2i).x >= 0:
+				draw_arc(ctr, 14.0, 0, TAU, 22, Color(0.98, 0.76, 0.20, 0.92), 2.8)
+			draw_circle(ctr, 7.2, Color(0.24, 0.90, 0.42, 0.90))
+	if not game_over and (_two_player or _turn == 1):
+		for fpos_v in cap_sources.keys():
+			var fpos: Vector2i = fpos_v
+			draw_rect(Rect2(OX + fpos.x * CELL + 2, OY + fpos.y * CELL + 2, CELL - 4, CELL - 4), Color(0.98, 0.80, 0.20, 0.92), false, 2.6)
 
 	if _show_cursor and not game_over and (_two_player or _turn == 1):
 		draw_rect(Rect2(OX + _cursor.x * CELL + 2, OY + _cursor.y * CELL + 2, CELL - 4, CELL - 4), Color(0.98, 0.88, 0.25) if _turn == 1 else Color(0.38, 0.84, 1.0), false, 2.5)
 
-	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(432, 24, 188, 352), Color(0.08, 0.06, 0.05))
-	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
-	draw_string(f, Vector2(446, 56), "ШАШКИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
-	var t_lbl := (ConfigManager.t("mg_chk_turn_p1", "Гр.1 (Світлі)") if _turn == 1 else ConfigManager.t("mg_chk_turn_p2", "Гр.2 (Темні)")) if _two_player else ("Ваш хід (Світлі)" if _turn == 1 else "Думає ШІ...")
-	draw_string(f, Vector2(446, 98), t_lbl, HORIZONTAL_ALIGNMENT_CENTER, 160, 15, Color(0.86, 0.94, 0.86))
-	draw_string(f, Vector2(446, 142), "%s: %d" % [ConfigManager.t("mg_p1_label", "Гр. 1") if _two_player else "Ваші шашки", w_cnt], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.94, 0.90, 0.80))
-	draw_string(f, Vector2(446, 168), "%s: %d" % [ConfigManager.t("mg_p2_label", "Гр. 2") if _two_player else "ШІ шашки", b_cnt], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.88, 0.36, 0.36))
+	var panel_r := Rect2(432, 24, 188, 352)
+	draw_rect(Rect2(panel_r.position + Vector2(3, 4), panel_r.size), Color(0, 0, 0, 0.40))
+	draw_bevel_rect(self, panel_r, Color(0.11, 0.08, 0.06), Color(0.76, 0.58, 0.24), 0.16)
+	draw_shadow_string(self, f, Vector2(446, 56), ConfigManager.t("mg_chk_hdr", "ШАШКИ"), HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.98, 0.86, 0.42))
+	draw_line(Vector2(448, 68), Vector2(604, 68), Color(0.76, 0.58, 0.24, 0.55), 1.2)
+	var t_lbl := (ConfigManager.t("mg_chk_turn_p1", "Гр.1 (Світлі)") if _turn == 1 else ConfigManager.t("mg_chk_turn_p2", "Гр.2 (Темні)")) if _two_player else (ConfigManager.t("mg_chk_turn_you", "Ваш хід (Світлі)") if _turn == 1 else ConfigManager.t("mg_turn_ai", "Думає ШІ..."))
+	draw_bevel_rect(self, Rect2(446, 76, 160, 30), Color(0.18, 0.15, 0.10) if _turn == 1 else Color(0.18, 0.09, 0.09), Color(0.92, 0.76, 0.34, 0.6), 0.14)
+	draw_shadow_string(self, f, Vector2(446, 96), t_lbl, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(0.96, 0.94, 0.84))
+	draw_gloss_orb(self, Vector2(458, 138), 9.0, Color(0.93, 0.88, 0.76), Vector2(1.0, 1.5))
+	draw_shadow_string(self, f, Vector2(474, 143), "%s: %d" % [ConfigManager.t("mg_p1_label", "Гр. 1") if _two_player else ConfigManager.t("mg_chk_yours", "Ваші шашки"), w_cnt], HORIZONTAL_ALIGNMENT_LEFT, 136, 13, Color(0.96, 0.92, 0.82))
+	draw_gloss_orb(self, Vector2(458, 168), 9.0, Color(0.72, 0.14, 0.16), Vector2(1.0, 1.5))
+	draw_shadow_string(self, f, Vector2(474, 173), "%s: %d" % [ConfigManager.t("mg_p2_label", "Гр. 2") if _two_player else ConfigManager.t("mg_chk_ais", "ШІ шашки"), b_cnt], HORIZONTAL_ALIGNMENT_LEFT, 136, 13, Color(0.94, 0.44, 0.42))
 	draw_mode_btn(self, BTN_MODE, _two_player)
-	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.26)
 	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

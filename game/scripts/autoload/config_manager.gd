@@ -387,11 +387,12 @@ func get_save_timestamp() -> String:
 
 
 func delete_save(save_id: String) -> bool:
-	if save_id == "":
+	var safe_id := save_id.get_file()
+	if safe_id == "" or safe_id != save_id or safe_id.contains(".."):
 		return false
 	var sdir := get_saves_dir()
-	var cfg_p := sdir.path_join(save_id + ".cfg")
-	var png_p := sdir.path_join(save_id + ".png")
+	var cfg_p := sdir.path_join(safe_id + ".cfg")
+	var png_p := sdir.path_join(safe_id + ".png")
 	var deleted := false
 	if FileAccess.file_exists(cfg_p):
 		DirAccess.remove_absolute(cfg_p)
@@ -445,7 +446,6 @@ func save_game_state(data: Dictionary, screenshot: Image = null) -> int:
 	var shot_name := save_id + ".png"
 	var meta_in: Dictionary = data.get("meta_info", {}) as Dictionary
 	var zone_key := str(meta_in.get("zone", "zone_valley"))
-	_write_save_screenshot(sdir.path_join(shot_name), screenshot, zone_key)
 
 	var cfg := ConfigFile.new()
 	cfg.set_value("meta", "version", 2)
@@ -464,6 +464,7 @@ func save_game_state(data: Dictionary, screenshot: Image = null) -> int:
 				cfg.set_value(str(sec_name), str(k), sec[k])
 	var err := cfg.save(cfg_path)
 	if err == OK:
+		_write_save_screenshot(sdir.path_join(shot_name), screenshot, zone_key)
 		_prune_old_saves()
 	return err
 
@@ -471,7 +472,10 @@ func save_game_state(data: Dictionary, screenshot: Image = null) -> int:
 func load_game_state(save_id: String = "") -> Dictionary:
 	var path := ""
 	if save_id != "":
-		path = get_saves_dir().path_join(save_id + ".cfg")
+		var safe_id := save_id.get_file()
+		if safe_id == "" or safe_id != save_id or safe_id.contains(".."):
+			return {}
+		path = get_saves_dir().path_join(safe_id + ".cfg")
 	else:
 		var saves := list_saves()
 		if not saves.is_empty():
@@ -735,13 +739,13 @@ func apply_graphics() -> void:
 		vp.use_debanding = true
 		vp.scaling_3d_scale = scale
 		vp.mesh_lod_threshold = lerpf(2.6, 0.4, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
-		var use_fsr2 := (not compat) and (scale < 0.99) and not RenderingServer.get_current_rendering_driver_name().to_lower().contains("d3d12")
+		var aa := int(graphics.get("antialiasing", 1))
+		var use_fsr2 := (not compat) and (scale < 0.99) and (aa >= 1) and not RenderingServer.get_current_rendering_driver_name().to_lower().contains("d3d12")
 		if use_fsr2:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 		else:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
-		var aa := int(graphics.get("antialiasing", 1))
 		var fsr2_active := (vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
 		var win_sz: Vector2i = DisplayServer.window_get_size() if DisplayServer.get_name() != "headless" else Vector2i(vp.get_visible_rect().size)
 		var high_dpi := (win_sz.x * win_sz.y) > 2600000
@@ -776,7 +780,7 @@ func apply_graphics() -> void:
 	var s_size: int = shadow_sizes[shadow_tier]
 	RenderingServer.directional_shadow_atlas_set_size(s_size, true)
 	if vp != null:
-		vp.positional_shadow_atlas_size = 2048 if shadow_tier >= 3 else (1024 if shadow_tier == 2 else 512)
+		vp.positional_shadow_atlas_size = 0 if shadow_tier == 0 else (2048 if shadow_tier >= 3 else (1024 if shadow_tier == 2 else 512))
 	match shadow_tier:
 		0, 1:
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
@@ -792,10 +796,13 @@ func apply_graphics() -> void:
 			RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 
 	if not is_compatibility_renderer():
+		var gi_t := clampi(int(graphics.get("gi_quality", 0)), 0, 3)
+		var glow_t := clampi(int(graphics.get("glow_quality", 1)), 0, 2)
 		var ssao_t := clampi(int(graphics.get("ssao_quality", 0)), 0, 2)
 		var ssil_t := clampi(int(graphics.get("ssil_quality", 0)), 0, 2)
 		var fog_t := clampi(int(graphics.get("volumetric_fog", 0)), 0, 2)
-		RenderingServer.gi_set_use_half_resolution(true)
+		RenderingServer.gi_set_use_half_resolution(gi_t <= 2)
+		RenderingServer.environment_glow_set_use_bicubic_upscale(glow_t >= 2)
 		RenderingServer.screen_space_roughness_limiter_set_active(true, 0.25, 0.18)
 		if ssao_t <= 1:
 			RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, true, 0.5, 1, 50.0, 220.0)
@@ -806,7 +813,7 @@ func apply_graphics() -> void:
 		else:
 			RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_LOW, true, 0.5, 2, 50.0, 240.0)
 		RenderingServer.environment_set_volumetric_fog_volume_size(64 if fog_t <= 1 else 96, 64)
-		RenderingServer.environment_set_volumetric_fog_filter_active(true)
+		RenderingServer.environment_set_volumetric_fog_filter_active(fog_t >= 2)
 
 	graphics_changed.emit()
 

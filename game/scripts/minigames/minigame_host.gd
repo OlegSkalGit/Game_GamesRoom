@@ -55,13 +55,17 @@ var _root_panel: ColorRect
 var _title_lbl: Label
 var _score_lbl: Label
 var _hint_lbl: Label
+var _ctrl_badge_lbl: Label
+var _ctrl_chips_box: HFlowContainer
+var _btn_opponent: Button
 var _btn_help: Button
 var _btn_restart: Button
 var _btn_exit: Button
 var _help_backdrop: ColorRect
 var _help_panel: PanelContainer
 var _help_title_lbl: Label
-var _help_body_lbl: Label
+var _help_body_lbl: RichTextLabel
+var _help_plain_text: String = ""
 var _btn_help_close: Button
 var _viewport_container: SubViewportContainer
 var _subviewport: SubViewport
@@ -85,66 +89,222 @@ func _refresh_language() -> void:
 		_btn_restart.text = ConfigManager.t("mh_restart")
 	if _btn_exit:
 		_btn_exit.text = ConfigManager.t("mh_exit")
+	if _ctrl_badge_lbl:
+		_ctrl_badge_lbl.text = ConfigManager.t("mh_ctrl_badge", "КЕРУВАННЯ")
 	if _active_game:
-		var g_name := ConfigManager.t("g_" + _active_game_id, _active_game.get_game_title())
-		_title_lbl.text = ConfigManager.t("mh_title") % g_name
+		_apply_active_game_texts(true)
+
+
+func _style_button(btn: Button, bg: Color, border: Color, fg: Color = Color(0.96, 0.98, 1.0)) -> void:
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_color_override("font_color", fg)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", fg)
+	var mk := func(c: Color, b: Color, w: int) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = c
+		sb.border_color = b
+		sb.set_border_width_all(w)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		sb.content_margin_top = 7
+		sb.content_margin_bottom = 7
+		return sb
+	btn.add_theme_stylebox_override("normal", mk.call(bg, border, 1))
+	btn.add_theme_stylebox_override("hover", mk.call(bg.lightened(0.14), border.lightened(0.12), 1))
+	btn.add_theme_stylebox_override("pressed", mk.call(bg.darkened(0.16), border, 1))
+	btn.add_theme_stylebox_override("focus", mk.call(bg.lightened(0.06), Color(0.98, 0.85, 0.40), 2))
+
+
+func _sync_opponent_button() -> void:
+	if _btn_opponent == null:
+		return
+	var can_2p := _active_game != null and _active_game.supports_two_player()
+	_btn_opponent.visible = can_2p
+	if not can_2p:
+		return
+	if _active_game.is_two_player():
+		_btn_opponent.text = "👥 " + ConfigManager.t("mh_opp_human", "З ігроком")
+		_style_button(_btn_opponent, Color(0.10, 0.34, 0.32), Color(0.32, 0.86, 0.72), Color(0.90, 1.0, 0.96))
+	else:
+		_btn_opponent.text = "🤖 " + ConfigManager.t("mh_opp_cpu", "З комп'ютером")
+		_style_button(_btn_opponent, Color(0.14, 0.22, 0.36), Color(0.46, 0.70, 0.96), Color(0.92, 0.96, 1.0))
+
+
+func _make_key_chip(key_part: String, desc_part: String, accent: Color = Color(0.46, 0.82, 0.98)) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.12, 0.18, 0.95)
+	sb.border_color = Color(0.24, 0.32, 0.44, 0.9)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	pc.add_theme_stylebox_override("panel", sb)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 5)
+	pc.add_child(hb)
+
+	if key_part != "":
+		var kl := Label.new()
+		kl.text = key_part
+		kl.add_theme_font_size_override("font_size", 13)
+		kl.add_theme_color_override("font_color", accent)
+		hb.add_child(kl)
+	if desc_part != "":
+		var dl := Label.new()
+		dl.text = desc_part
+		dl.add_theme_font_size_override("font_size", 13)
+		dl.add_theme_color_override("font_color", Color(0.84, 0.89, 0.94))
+		hb.add_child(dl)
+	return pc
+
+
+func _rebuild_ctrl_chips() -> void:
+	if _ctrl_chips_box == null:
+		return
+	for ch in _ctrl_chips_box.get_children():
+		ch.queue_free()
+	var raw_hint := _hint_lbl.text if _hint_lbl else ""
+	for seg in raw_hint.split("|", false):
+		var s := seg.strip_edges()
+		if s == "":
+			continue
+		var sep_idx := s.find(" — ")
+		if sep_idx > 0:
+			var kp := s.substr(0, sep_idx).strip_edges()
+			var dp := "— " + s.substr(sep_idx + 3).strip_edges()
+			_ctrl_chips_box.add_child(_make_key_chip(kp, dp))
+		else:
+			_ctrl_chips_box.add_child(_make_key_chip("", s, Color(0.86, 0.90, 0.94)))
+	if _active_game != null and _active_game.supports_two_player() and _active_game.is_two_player():
+		_ctrl_chips_box.add_child(_make_key_chip(
+			ConfigManager.t("mh_ctrl_p1", "Гр.1: WASD + Пробіл"),
+			"",
+			Color(0.45, 0.92, 0.72)
+		))
+		_ctrl_chips_box.add_child(_make_key_chip(
+			ConfigManager.t("mh_ctrl_p2", "Гр.2: Стрілки + Правий Ctrl / Num 0"),
+			"",
+			Color(0.98, 0.76, 0.36)
+		))
+
+
+func _apply_active_game_texts(update_score: bool) -> void:
+	if _active_game == null or _active_game_id == "":
+		return
+	var g_name := ConfigManager.t("g_" + _active_game_id, _active_game.get_game_title())
+	_title_lbl.text = ConfigManager.t("mh_title") % g_name
+	if update_score:
 		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
-		_hint_lbl.text = ConfigManager.t("mg_hint_" + _active_game_id, _active_game.get_controls_hint())
-		_refresh_help_content()
+	var base_hint := ConfigManager.t("mg_hint_" + _active_game_id, _active_game.get_controls_hint())
+	if _active_game.supports_two_player() and _active_game.is_two_player():
+		_hint_lbl.text = base_hint + " | " + ConfigManager.t("mh_ctrl_p2", "Гр.2: Стрілки + Правий Ctrl / Num 0")
+	else:
+		_hint_lbl.text = base_hint
+	_sync_opponent_button()
+	_rebuild_ctrl_chips()
+	_refresh_help_content()
+
+
+func _on_two_player_changed(_enabled: bool) -> void:
+	_apply_active_game_texts(false)
 
 
 func _build_ui() -> void:
 	_root_panel = ColorRect.new()
 	_root_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root_panel.color = Color(0.03, 0.04, 0.05, 0.98)
+	_root_panel.color = Color(0.025, 0.035, 0.055, 0.98)
 	add_child(_root_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	_root_panel.add_child(margin)
 	margin.add_child(vbox)
 
-	# Top Bar
+	# Modern Glassmorphic Top Header Bar
+	var top_card := PanelContainer.new()
+	var top_sb := StyleBoxFlat.new()
+	top_sb.bg_color = Color(0.06, 0.085, 0.135, 0.96)
+	top_sb.border_color = Color(0.24, 0.34, 0.50, 0.85)
+	top_sb.set_border_width_all(1)
+	top_sb.set_corner_radius_all(12)
+	top_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	top_sb.shadow_size = 6
+	top_sb.content_margin_left = 14
+	top_sb.content_margin_right = 14
+	top_sb.content_margin_top = 8
+	top_sb.content_margin_bottom = 8
+	top_card.add_theme_stylebox_override("panel", top_sb)
+	vbox.add_child(top_card)
+
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 18)
-	vbox.add_child(top_bar)
+	top_bar.add_theme_constant_override("separation", 12)
+	top_card.add_child(top_bar)
+
+	var title_pill := PanelContainer.new()
+	var tp_sb := StyleBoxFlat.new()
+	tp_sb.bg_color = Color(0.11, 0.13, 0.19, 0.95)
+	tp_sb.border_color = Color(0.84, 0.66, 0.28, 0.80)
+	tp_sb.set_border_width_all(1)
+	tp_sb.set_corner_radius_all(8)
+	tp_sb.content_margin_left = 12; tp_sb.content_margin_right = 12
+	tp_sb.content_margin_top = 5; tp_sb.content_margin_bottom = 5
+	title_pill.add_theme_stylebox_override("panel", tp_sb)
+	top_bar.add_child(title_pill)
 
 	_title_lbl = Label.new()
-	_title_lbl.add_theme_font_size_override("font_size", 26)
-	_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.82, 0.36))
-	top_bar.add_child(_title_lbl)
+	_title_lbl.add_theme_font_size_override("font_size", 22)
+	_title_lbl.add_theme_color_override("font_color", Color(0.99, 0.85, 0.40))
+	title_pill.add_child(_title_lbl)
+
+	var score_pill := PanelContainer.new()
+	score_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sp_sb := StyleBoxFlat.new()
+	sp_sb.bg_color = Color(0.035, 0.05, 0.085, 0.85)
+	sp_sb.border_color = Color(0.18, 0.26, 0.38, 0.75)
+	sp_sb.set_border_width_all(1)
+	sp_sb.set_corner_radius_all(8)
+	sp_sb.content_margin_left = 12; sp_sb.content_margin_right = 12
+	sp_sb.content_margin_top = 5; sp_sb.content_margin_bottom = 5
+	score_pill.add_theme_stylebox_override("panel", sp_sb)
+	top_bar.add_child(score_pill)
 
 	_score_lbl = Label.new()
 	_score_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_score_lbl.add_theme_font_size_override("font_size", 22)
-	_score_lbl.add_theme_color_override("font_color", Color(0.90, 0.96, 0.90))
-	top_bar.add_child(_score_lbl)
+	_score_lbl.add_theme_font_size_override("font_size", 19)
+	_score_lbl.add_theme_color_override("font_color", Color(0.91, 0.97, 0.93))
+	score_pill.add_child(_score_lbl)
+
+	_btn_opponent = Button.new()
+	_btn_opponent.visible = false
+	_btn_opponent.add_theme_font_size_override("font_size", 15)
+	_btn_opponent.pressed.connect(press_opponent_toggle)
+	top_bar.add_child(_btn_opponent)
 
 	_btn_help = Button.new()
 	_btn_help.text = ConfigManager.t("mh_help_btn", "❓ Довідка [F1]")
-	_btn_help.add_theme_font_size_override("font_size", 16)
-	var help_sb := StyleBoxFlat.new()
-	help_sb.bg_color = Color(0.11, 0.28, 0.42)
-	help_sb.border_color = Color(0.42, 0.84, 0.98)
-	help_sb.set_border_width_all(1)
-	help_sb.set_corner_radius_all(6)
-	help_sb.content_margin_left = 14; help_sb.content_margin_right = 14
-	help_sb.content_margin_top = 8; help_sb.content_margin_bottom = 8
-	_btn_help.add_theme_stylebox_override("normal", help_sb)
+	_btn_help.add_theme_font_size_override("font_size", 15)
+	_style_button(_btn_help, Color(0.11, 0.26, 0.44), Color(0.42, 0.82, 0.98))
 	_btn_help.pressed.connect(_toggle_help)
 	top_bar.add_child(_btn_help)
 
 	_btn_restart = Button.new()
 	_btn_restart.text = ConfigManager.t("mh_restart")
-	_btn_restart.add_theme_font_size_override("font_size", 16)
+	_btn_restart.add_theme_font_size_override("font_size", 15)
+	_style_button(_btn_restart, Color(0.16, 0.21, 0.30), Color(0.58, 0.68, 0.80))
 	_btn_restart.pressed.connect(func():
 		AudioSfx.play_ui_click()
 		if _active_game:
@@ -154,15 +314,8 @@ func _build_ui() -> void:
 
 	_btn_exit = Button.new()
 	_btn_exit.text = ConfigManager.t("mh_exit")
-	_btn_exit.add_theme_font_size_override("font_size", 16)
-	var exit_sb := StyleBoxFlat.new()
-	exit_sb.bg_color = Color(0.55, 0.14, 0.14)
-	exit_sb.border_color = Color(0.95, 0.45, 0.40)
-	exit_sb.set_border_width_all(1)
-	exit_sb.set_corner_radius_all(6)
-	exit_sb.content_margin_left = 14; exit_sb.content_margin_right = 14
-	exit_sb.content_margin_top = 8; exit_sb.content_margin_bottom = 8
-	_btn_exit.add_theme_stylebox_override("normal", exit_sb)
+	_btn_exit.add_theme_font_size_override("font_size", 15)
+	_style_button(_btn_exit, Color(0.48, 0.13, 0.16), Color(0.94, 0.44, 0.44))
 	_btn_exit.pressed.connect(func():
 		AudioSfx.play_ui_click()
 		exit_requested.emit()
@@ -179,9 +332,11 @@ func _build_ui() -> void:
 	var frame_panel := PanelContainer.new()
 	var frame_sb := StyleBoxFlat.new()
 	frame_sb.bg_color = Color(0.02, 0.02, 0.03)
-	frame_sb.border_color = Color(0.88, 0.70, 0.28)
-	frame_sb.set_border_width_all(6)
-	frame_sb.set_corner_radius_all(8)
+	frame_sb.border_color = Color(0.86, 0.68, 0.30)
+	frame_sb.set_border_width_all(5)
+	frame_sb.set_corner_radius_all(10)
+	frame_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	frame_sb.shadow_size = 8
 	frame_panel.add_theme_stylebox_override("panel", frame_sb)
 	aspect.add_child(frame_panel)
 
@@ -199,32 +354,73 @@ func _build_ui() -> void:
 	_subviewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_viewport_container.add_child(_subviewport)
 
+	# Modern Bottom Controls Key-Cap Footer
+	var ctrl_card := PanelContainer.new()
+	var ctrl_sb := StyleBoxFlat.new()
+	ctrl_sb.bg_color = Color(0.055, 0.075, 0.12, 0.95)
+	ctrl_sb.border_color = Color(0.20, 0.28, 0.40, 0.85)
+	ctrl_sb.set_border_width_all(1)
+	ctrl_sb.set_corner_radius_all(10)
+	ctrl_sb.content_margin_left = 12
+	ctrl_sb.content_margin_right = 12
+	ctrl_sb.content_margin_top = 6
+	ctrl_sb.content_margin_bottom = 6
+	ctrl_card.add_theme_stylebox_override("panel", ctrl_sb)
+	vbox.add_child(ctrl_card)
+
+	var ctrl_hb := HBoxContainer.new()
+	ctrl_hb.add_theme_constant_override("separation", 10)
+	ctrl_card.add_child(ctrl_hb)
+
+	var badge_pc := PanelContainer.new()
+	var badge_sb := StyleBoxFlat.new()
+	badge_sb.bg_color = Color(0.14, 0.17, 0.24)
+	badge_sb.border_color = Color(0.84, 0.68, 0.32, 0.70)
+	badge_sb.set_border_width_all(1)
+	badge_sb.set_corner_radius_all(6)
+	badge_sb.content_margin_left = 8; badge_sb.content_margin_right = 8
+	badge_sb.content_margin_top = 4; badge_sb.content_margin_bottom = 4
+	badge_pc.add_theme_stylebox_override("panel", badge_sb)
+	ctrl_hb.add_child(badge_pc)
+
+	_ctrl_badge_lbl = Label.new()
+	_ctrl_badge_lbl.text = ConfigManager.t("mh_ctrl_badge", "КЕРУВАННЯ")
+	_ctrl_badge_lbl.add_theme_font_size_override("font_size", 12)
+	_ctrl_badge_lbl.add_theme_color_override("font_color", Color(0.96, 0.82, 0.40))
+	badge_pc.add_child(_ctrl_badge_lbl)
+
+	_ctrl_chips_box = HFlowContainer.new()
+	_ctrl_chips_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ctrl_chips_box.add_theme_constant_override("h_separation", 8)
+	_ctrl_chips_box.add_theme_constant_override("v_separation", 4)
+	ctrl_hb.add_child(_ctrl_chips_box)
+
 	_hint_lbl = Label.new()
-	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_lbl.add_theme_font_size_override("font_size", 15)
-	_hint_lbl.add_theme_color_override("font_color", Color(0.75, 0.80, 0.77))
-	vbox.add_child(_hint_lbl)
+	_hint_lbl.visible = false
+	ctrl_hb.add_child(_hint_lbl)
 
 	# Scrollable Detailed Game Help Modal (pauses active minigame while open)
 	_help_backdrop = ColorRect.new()
 	_help_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_help_backdrop.color = Color(0.0, 0.0, 0.0, 0.62)
+	_help_backdrop.color = Color(0.0, 0.0, 0.0, 0.68)
 	_help_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_help_backdrop.visible = false
 	_root_panel.add_child(_help_backdrop)
 
 	_help_panel = PanelContainer.new()
 	_help_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_help_panel.offset_left = -390
-	_help_panel.offset_right = 390
-	_help_panel.offset_top = -255
-	_help_panel.offset_bottom = 255
+	_help_panel.offset_left = -410
+	_help_panel.offset_right = 410
+	_help_panel.offset_top = -270
+	_help_panel.offset_bottom = 270
 	var hsb := StyleBoxFlat.new()
-	hsb.bg_color = Color(0.05, 0.08, 0.12, 0.98)
-	hsb.border_color = Color(0.92, 0.76, 0.32)
+	hsb.bg_color = Color(0.055, 0.08, 0.125, 0.98)
+	hsb.border_color = Color(0.90, 0.74, 0.34)
 	hsb.set_border_width_all(2)
-	hsb.set_corner_radius_all(10)
-	hsb.content_margin_left = 22; hsb.content_margin_right = 22
+	hsb.set_corner_radius_all(12)
+	hsb.shadow_color = Color(0.0, 0.0, 0.0, 0.6)
+	hsb.shadow_size = 12
+	hsb.content_margin_left = 24; hsb.content_margin_right = 24
 	hsb.content_margin_top = 18; hsb.content_margin_bottom = 18
 	_help_panel.add_theme_stylebox_override("panel", hsb)
 	_help_backdrop.add_child(_help_panel)
@@ -236,29 +432,63 @@ func _build_ui() -> void:
 	_help_title_lbl = Label.new()
 	_help_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_help_title_lbl.add_theme_font_size_override("font_size", 22)
-	_help_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.86, 0.36))
+	_help_title_lbl.add_theme_color_override("font_color", Color(0.99, 0.86, 0.38))
 	hv.add_child(_help_title_lbl)
+
+	hv.add_child(HSeparator.new())
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hv.add_child(scroll)
 
-	_help_body_lbl = Label.new()
+	_help_body_lbl = RichTextLabel.new()
+	_help_body_lbl.bbcode_enabled = true
+	_help_body_lbl.fit_content = true
+	_help_body_lbl.selection_enabled = true
+	_help_body_lbl.scroll_active = false
 	_help_body_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_help_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_help_body_lbl.add_theme_font_size_override("font_size", 16)
-	_help_body_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 0.98))
+	_help_body_lbl.add_theme_font_size_override("normal_font_size", 16)
+	_help_body_lbl.add_theme_font_size_override("bold_font_size", 16)
+	_help_body_lbl.add_theme_color_override("default_color", Color(0.92, 0.96, 0.98))
+	_help_body_lbl.add_theme_constant_override("line_separation", 4)
 	scroll.add_child(_help_body_lbl)
 
 	_btn_help_close = Button.new()
 	_btn_help_close.text = ConfigManager.t("mh_help_close", "Закрити [F1 / Esc]")
 	_btn_help_close.add_theme_font_size_override("font_size", 16)
+	_style_button(_btn_help_close, Color(0.14, 0.25, 0.40), Color(0.45, 0.78, 0.96))
 	_btn_help_close.pressed.connect(func():
 		AudioSfx.play_ui_click()
 		_set_help_open(false)
 	)
 	hv.add_child(_btn_help_close)
+
+
+func _format_help_bbcode(plain: String) -> String:
+	var lines := plain.split("\n")
+	var out: PackedStringArray = []
+	for raw_line in lines:
+		var line := raw_line.replace("[", "[lb]")
+		var trimmed := line.strip_edges()
+		if trimmed == "":
+			out.append("")
+		elif trimmed.ends_with(":") or trimmed.ends_with("："):
+			out.append("[color=#fcd34d][b]%s[/b][/color]" % line)
+		elif trimmed.begins_with("•"):
+			out.append("[color=#f59e0b][b]•[/b][/color]" + line.substr(line.find("•") + 1))
+		else:
+			var colon_idx := line.find(": ")
+			if colon_idx <= 0:
+				colon_idx = line.find("：")
+			if colon_idx > 0 and colon_idx <= 34:
+				var prefix := line.substr(0, colon_idx)
+				if prefix.to_upper() == prefix:
+					var rest := line.substr(colon_idx)
+					out.append("[color=#7dd3fc][b]%s[/b][/color]%s" % [prefix, rest])
+					continue
+			out.append(line)
+	return "\n".join(out)
 
 
 func _refresh_help_content() -> void:
@@ -267,9 +497,35 @@ func _refresh_help_content() -> void:
 	var g_name := ConfigManager.t("g_" + _active_game_id, _active_game.get_game_title())
 	if _help_title_lbl:
 		_help_title_lbl.text = ConfigManager.t("mh_help_title", "📖 ДОВІДКА: %s") % g_name
+	var raw_help := ConfigManager.t("mg_help_" + _active_game_id, _active_game.get_controls_hint())
+	var plain := raw_help.replace("\\n", "\n")
+	if _active_game.supports_two_player():
+		plain += "\n\n%s:\n• %s" % [
+			ConfigManager.t("mh_help_2p", "ГРА УДВОХ НА ОДНОМУ ПК (2P)"),
+			ConfigManager.t("mh_help_2p_body", "Увімкніть «З ігроком» у верхній панелі: Гравець 1 — WASD + Пробіл, Гравець 2 — Стрілки + Правий Ctrl або Num 0 (лівий Ctrl не діє).")
+		]
+	_help_plain_text = plain
 	if _help_body_lbl:
-		var raw_help := ConfigManager.t("mg_help_" + _active_game_id, _active_game.get_controls_hint())
-		_help_body_lbl.text = raw_help.replace("\\n", "\n")
+		_help_body_lbl.text = _format_help_bbcode(plain)
+
+
+func press_opponent_toggle() -> void:
+	if _active_game == null or not _active_game.supports_two_player():
+		return
+	AudioSfx.play_ui_click()
+	_active_game.set_two_player(not _active_game.is_two_player())
+
+
+func is_opponent_toggle_visible() -> bool:
+	return _btn_opponent != null and _btn_opponent.visible
+
+
+func get_opponent_button_text() -> String:
+	return _btn_opponent.text if _btn_opponent else ""
+
+
+func get_controls_bar_text() -> String:
+	return _hint_lbl.text if _hint_lbl else ""
 
 
 func _set_help_open(opened: bool) -> void:
@@ -292,7 +548,7 @@ func is_help_open() -> bool:
 
 
 func get_help_text() -> String:
-	return _help_body_lbl.text if _help_body_lbl else ""
+	return _help_plain_text
 
 
 func open_game(game_id: String) -> bool:
@@ -317,6 +573,7 @@ func open_game(game_id: String) -> bool:
 		if t != "":
 			_score_lbl.text = ConfigManager.t("mh_score_status") % [_active_game.score, t]
 	)
+	_active_game.two_player_changed.connect(_on_two_player_changed)
 	_active_game.reset_game()
 	var saved_state := ConfigManager.load_minigame_state(game_id)
 	var restored_status := false
@@ -329,13 +586,8 @@ func open_game(game_id: String) -> bool:
 		if _active_game.status_changed.is_connected(cb):
 			_active_game.status_changed.disconnect(cb)
 
-	var g_name := ConfigManager.t("g_" + game_id, _active_game.get_game_title())
-	_title_lbl.text = ConfigManager.t("mh_title") % g_name
-	if not restored_status:
-		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
-	_hint_lbl.text = ConfigManager.t("mg_hint_" + game_id, _active_game.get_controls_hint())
+	_apply_active_game_texts(not restored_status)
 	_set_help_open(false)
-	_refresh_help_content()
 
 	visible = true
 	_root_panel.modulate.a = 1.0
@@ -381,10 +633,14 @@ func _exit_tree() -> void:
 func close_game() -> void:
 	_set_help_open(false)
 	if _active_game:
+		if _active_game.two_player_changed.is_connected(_on_two_player_changed):
+			_active_game.two_player_changed.disconnect(_on_two_player_changed)
 		_save_active_game()
 		_active_game.queue_free()
 		_active_game = null
 	_active_game_id = ""
+	if _btn_opponent:
+		_btn_opponent.visible = false
 	visible = false
 
 

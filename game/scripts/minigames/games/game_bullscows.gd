@@ -15,11 +15,11 @@ var _eliminated: Dictionary = {} # digit string -> bool scratchpad
 
 
 func get_game_title() -> String:
-	return "Бики та Корови"
+	return ConfigManager.t("g_bullscows", "Числокод")
 
 
 func get_controls_hint() -> String:
-	return "Цифри 0..9 — ввід | ПКМ по цифрі — нотатка виключення | PgUp/PgDn — довжина коду | Enter — перевірити"
+	return ConfigManager.t("mg_hint_bullscows", "Цифри 0..9 — ввід | ПКМ по цифрі — нотатка виключення | PgUp/PgDn — довжина коду | Enter — перевірити")
 
 
 func reset_game() -> void:
@@ -34,7 +34,7 @@ func reset_game() -> void:
 	_history.clear()
 	_eliminated.clear()
 	super.reset_game()
-	status_changed.emit("Вгадайте %d різні цифри (0..9) | Спроба 0/%d" % [_code_len, MAX_TRIES])
+	status_changed.emit(ConfigManager.t("mg_bc_start", "Вгадайте %d різні цифри (0..9) | Спроба 0/%d") % [_code_len, MAX_TRIES])
 	queue_redraw()
 
 
@@ -67,14 +67,14 @@ func _submit() -> void:
 		game_over = true
 		add_score(1000 + _code_len * 100 - (_history.size() - 1) * 85)
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПЕРЕМОГА! %s вгадано за %d спроб! | R — знову" % [_secret, _history.size()])
+		status_changed.emit(ConfigManager.t("mg_bc_win", "ПЕРЕМОГА! %s вгадано за %d спроб! | R — знову") % [_secret, _history.size()])
 	elif _history.size() >= MAX_TRIES:
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Спроби закінчилися! Код: %s | R — заново" % _secret)
+		status_changed.emit(ConfigManager.t("mg_bc_lose", "Спроби закінчилися! Код: %s | R — заново") % _secret)
 	else:
 		AudioSfx.play_coin() if bulls > 0 else AudioSfx.play_paddle_hit(0.0)
-		status_changed.emit("Биків: %d  |  Корів: %d  (Спроба %d/%d)" % [bulls, cows, _history.size(), MAX_TRIES])
+		status_changed.emit(ConfigManager.t("mg_bc_step", "Биків: %d  |  Корів: %d  (Спроба %d/%d)") % [bulls, cows, _history.size(), MAX_TRIES])
 	queue_redraw()
 
 
@@ -141,9 +141,9 @@ func _draw() -> void:
 			var row: Dictionary = _history[ri]
 			draw_string(f, Vector2(36, y), "%2d.  %s" % [ri + 1, row["g"]], HORIZONTAL_ALIGNMENT_LEFT, 160, 16, Color.WHITE)
 			draw_rect(Rect2(190, y - 16, 74, 22), Color(0.14, 0.56, 0.28))
-			draw_string(f, Vector2(190, y), "%d Бик." % int(row["b"]), HORIZONTAL_ALIGNMENT_CENTER, 74, 13, Color.WHITE)
+			draw_string(f, Vector2(190, y), ConfigManager.t("mg_bc_bulls", "%d Бик.") % int(row["b"]), HORIZONTAL_ALIGNMENT_CENTER, 74, 13, Color.WHITE)
 			draw_rect(Rect2(274, y - 16, 82, 22), Color(0.76, 0.56, 0.10))
-			draw_string(f, Vector2(274, y), "%d Кор." % int(row["c"]), HORIZONTAL_ALIGNMENT_CENTER, 82, 13, Color.WHITE)
+			draw_string(f, Vector2(274, y), ConfigManager.t("mg_bc_cows", "%d Кор.") % int(row["c"]), HORIZONTAL_ALIGNMENT_CENTER, 82, 13, Color.WHITE)
 		else:
 			draw_string(f, Vector2(36, y), "%2d.  %s" % [ri + 1, "_ ".repeat(_code_len)], HORIZONTAL_ALIGNMENT_LEFT, 160, 15, Color(0.40, 0.45, 0.52))
 
@@ -156,10 +156,10 @@ func _draw() -> void:
 		var ch := _secret[i] if game_over else (_cur[i] if i < _cur.length() else "")
 		draw_string(f, Vector2(br.position.x, br.position.y + 32), ch, HORIZONTAL_ALIGNMENT_CENTER, bw, 24, Color(0.32, 0.96, 0.56) if game_over else Color.WHITE)
 
-	MinigameBase.draw_ui_btn(self, BTN_LEN, "Код: %d цифри" % _code_len, true, Color(0.32, 0.74, 0.96))
+	MinigameBase.draw_ui_btn(self, BTN_LEN, ConfigManager.t("mg_bc_code_len", "Код: %d цифри") % _code_len, true, Color(0.32, 0.74, 0.96))
 	for d: int in range(10):
 		var used := _cur.contains(str(d))
 		var elim := bool(_eliminated.get(str(d), false))
 		MinigameBase.draw_ui_btn(self, _pad_rect(d), str(d), not used and not game_over, Color(0.45, 0.24, 0.24) if elim else Color(0.85, 0.68, 0.28))
 	MinigameBase.draw_ui_btn(self, BTN_BACK, "⌫", _cur.length() > 0 and not game_over, Color(0.86, 0.52, 0.24))
-	MinigameBase.draw_ui_btn(self, BTN_CHECK, "Перевірити [Enter]", _cur.length() == _code_len and not game_over, Color(0.24, 0.90, 0.48))
+	MinigameBase.draw_ui_btn(self, BTN_CHECK, ConfigManager.t("mg_bc_check", "Перевірити [Enter]"), _cur.length() == _code_len and not game_over, Color(0.24, 0.90, 0.48))

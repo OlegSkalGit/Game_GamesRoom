@@ -56,9 +56,32 @@ var _music_notes: Array[Dictionary] = []
 var _waka_toggle: bool = false
 var _boot_muted: bool = false
 
+# Pre-allocated audio buffers & scratch arrays for batch push_buffer() (zero per-frame allocations)
+var _buf_sfx: PackedVector2Array = PackedVector2Array()
+var _buf_ambient: PackedVector2Array = PackedVector2Array()
+var _buf_music: PackedVector2Array = PackedVector2Array()
+var _buf_race: PackedVector2Array = PackedVector2Array()
+var _buf_silence: PackedVector2Array = PackedVector2Array()
+var _r_freqs: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _r_gains: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _r_pans: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+
 
 func set_boot_muted(muted: bool) -> void:
 	_boot_muted = muted
+
+
+func _exit_tree() -> void:
+	for p: AudioStreamPlayer in [_sfx_player, _ambient_player, _music_player, _race_player]:
+		if is_instance_valid(p):
+			p.stop()
+	_sfx_playback = null
+	_ambient_playback = null
+	_music_playback = null
+	_race_playback = null
+	_active_tones.clear()
+	_music_notes.clear()
+	_race_rivals_audio.clear()
 
 
 func _ready() -> void:
@@ -543,8 +566,12 @@ func _flush_silence(pb: AudioStreamGeneratorPlayback) -> void:
 	if pb == null:
 		return
 	var av := pb.get_frames_available()
-	for _i in range(av):
-		pb.push_frame(Vector2.ZERO)
+	if av <= 0:
+		return
+	if _buf_silence.size() != av:
+		_buf_silence.resize(av)
+		_buf_silence.fill(Vector2.ZERO)
+	pb.push_buffer(_buf_silence)
 
 
 func _process(delta: float) -> void:
@@ -556,9 +583,10 @@ func _process(delta: float) -> void:
 		_flush_silence(_music_playback)
 		_flush_silence(_race_playback)
 		return
+	var safe_delta := minf(delta, 0.1)
 	_fill_sfx_buffer()
-	_fill_ambient_buffer(delta)
-	_fill_music_buffer(delta)
+	_fill_ambient_buffer(safe_delta)
+	_fill_music_buffer(safe_delta)
 	_fill_race_buffer()
 
 
@@ -582,9 +610,14 @@ func _sample_wave(wave: String, phase: float) -> float:
 
 
 func _fill_sfx_buffer() -> void:
+	if _active_tones.is_empty():
+		_flush_silence(_sfx_playback)
+		return
 	var frames := _sfx_playback.get_frames_available()
 	if frames <= 0:
 		return
+	if _buf_sfx.size() != frames:
+		_buf_sfx.resize(frames)
 	var dt := 1.0 / SAMPLE_RATE
 	for i in range(frames):
 		var mix_l := 0.0
@@ -609,7 +642,8 @@ func _fill_sfx_buffer() -> void:
 			var pan := float(tone["pan"])
 			mix_l += s * clampf(1.0 - maxf(pan, 0.0), 0.25, 1.0)
 			mix_r += s * clampf(1.0 + minf(pan, 0.0), 0.25, 1.0)
-		_sfx_playback.push_frame(Vector2(clampf(mix_l, -0.85, 0.85), clampf(mix_r, -0.85, 0.85)))
+		_buf_sfx[i] = Vector2(clampf(mix_l, -0.85, 0.85), clampf(mix_r, -0.85, 0.85))
+	_sfx_playback.push_buffer(_buf_sfx)
 
 
 func _fill_race_buffer() -> void:
@@ -621,6 +655,8 @@ func _fill_race_buffer() -> void:
 	var frames := _race_playback.get_frames_available()
 	if frames <= 0:
 		return
+	if _buf_race.size() != frames:
+		_buf_race.resize(frames)
 	var dt := 1.0 / SAMPLE_RATE
 	var norm_spd := clampf(absf(_race_speed) / 66.0, 0.0, 1.0)
 	var gear_cycle := fmod(norm_spd * 5.4, 1.0)
@@ -631,21 +667,21 @@ func _fill_race_buffer() -> void:
 	var tire_gain := (norm_spd * (0.04 if _race_airborne else 0.12) + (0.11 if _race_boost else 0.0)) if _race_in_car else 0.0
 
 	var riv_count := mini(_race_rivals_audio.size(), _rival_phases.size())
-	var r_freqs := PackedFloat32Array()
-	var r_gains := PackedFloat32Array()
-	var r_pans := PackedFloat32Array()
-	r_freqs.resize(riv_count); r_gains.resize(riv_count); r_pans.resize(riv_count)
+	if _r_freqs.size() < riv_count:
+		_r_freqs.resize(riv_count)
+		_r_gains.resize(riv_count)
+		_r_pans.resize(riv_count)
 	for ri: int in range(riv_count):
 		var rv: Dictionary = _race_rivals_audio[ri]
 		var rg := clampf(float(rv.get("gain", 0.0)), 0.0, 1.0)
-		r_gains[ri] = rg * 0.34
-		r_pans[ri] = clampf(float(rv.get("pan", 0.0)), -1.0, 1.0)
+		_r_gains[ri] = rg * 0.34
+		_r_pans[ri] = clampf(float(rv.get("pan", 0.0)), -1.0, 1.0)
 		var rs := clampf(absf(float(rv.get("speed", 0.0))) / 66.0, 0.0, 1.0)
 		var r_rpm := clampf(0.20 + rs * 0.65 + fmod(rs * 5.0, 1.0) * 0.15, 0.18, 1.0)
 		var doppler := clampf(1.0 - float(rv.get("rel_speed", 0.0)) * 0.0045, 0.82, 1.20)
-		r_freqs[ri] = lerpf(48.0, 184.0, r_rpm) * doppler * (0.93 + float(ri) * 0.045)
+		_r_freqs[ri] = lerpf(48.0, 184.0, r_rpm) * doppler * (0.93 + float(ri) * 0.045)
 
-	for _i: int in range(frames):
+	for i: int in range(frames):
 		var own_l := 0.0
 		var own_r := 0.0
 		if _race_in_car:
@@ -667,25 +703,24 @@ func _fill_race_buffer() -> void:
 		var riv_l := 0.0
 		var riv_r := 0.0
 		for ri: int in range(riv_count):
-			if r_gains[ri] <= 0.002:
+			if _r_gains[ri] <= 0.002:
 				continue
-			var rp := fmod(_rival_phases[ri] + r_freqs[ri] * dt, 1.0)
+			var rp := fmod(_rival_phases[ri] + _r_freqs[ri] * dt, 1.0)
 			_rival_phases[ri] = rp
-			var r_wave := (sin(rp * TAU) * 0.46 + _sample_wave("saw", rp) * 0.32 + sin(fmod(rp * 2.0, 1.0) * TAU) * 0.22) * r_gains[ri]
-			var pan := r_pans[ri]
+			var r_wave := (sin(rp * TAU) * 0.46 + _sample_wave("saw", rp) * 0.32 + sin(fmod(rp * 2.0, 1.0) * TAU) * 0.22) * _r_gains[ri]
+			var pan := _r_pans[ri]
 			riv_l += r_wave * clampf(1.0 - maxf(pan, 0.0), 0.18, 1.0)
 			riv_r += r_wave * clampf(1.0 + minf(pan, 0.0), 0.18, 1.0)
 
-		_race_playback.push_frame(Vector2(clampf(own_l + riv_l, -0.82, 0.82), clampf(own_r + riv_r, -0.82, 0.82)))
+		_buf_race[i] = Vector2(clampf(own_l + riv_l, -0.82, 0.82), clampf(own_r + riv_r, -0.82, 0.82))
+	_race_playback.push_buffer(_buf_race)
 
 
 func _fill_ambient_buffer(delta: float) -> void:
 	if _ambient_playback == null:
 		return
 	if get_tree() and get_tree().paused:
-		var av_p := _ambient_playback.get_frames_available()
-		for _i in range(av_p):
-			_ambient_playback.push_frame(Vector2.ZERO)
+		_flush_silence(_ambient_playback)
 		return
 	# Roulette wheel subtle wooden tick when standing close to the casino table
 	if _ambient_roulette > 0.15 and _music_mode != "menu" and _music_mode != "minigame":
@@ -697,6 +732,8 @@ func _fill_ambient_buffer(delta: float) -> void:
 	var frames := _ambient_playback.get_frames_available()
 	if frames <= 0:
 		return
+	if _buf_ambient.size() != frames:
+		_buf_ambient.resize(frames)
 	var dt := 1.0 / SAMPLE_RATE
 	var outdoors := 1.0 - _ambient_indoors * 0.72
 	var wind_gain := (0.05 + _ambient_wind * 0.22) * outdoors
@@ -723,16 +760,15 @@ func _fill_ambient_buffer(delta: float) -> void:
 
 		var s_l := _lp_wind * wind_gain + _lp_rain * rain_gain + _lp_water * water_gain * wave_mod + rain_drop
 		var s_r := (_lp_wind * 0.85 + _lp_water * 0.15) * wind_gain + _lp_rain * rain_gain * 0.95 + _lp_water * water_gain * wave_mod - rain_drop * 0.7
-		_ambient_playback.push_frame(Vector2(clampf(s_l, -0.65, 0.65), clampf(s_r, -0.65, 0.65)))
+		_buf_ambient[i] = Vector2(clampf(s_l, -0.65, 0.65), clampf(s_r, -0.65, 0.65))
+	_ambient_playback.push_buffer(_buf_ambient)
 
 
 func _fill_music_buffer(delta: float) -> void:
 	if _music_playback == null:
 		return
 	if _music_mode == "menu" or _music_mode == "forest" or (get_tree() and get_tree().paused):
-		var avail := _music_playback.get_frames_available()
-		for _i in range(avail):
-			_music_playback.push_frame(Vector2.ZERO)
+		_flush_silence(_music_playback)
 		return
 
 	_music_timer -= delta
@@ -774,10 +810,17 @@ func _fill_music_buffer(delta: float) -> void:
 				var bass := f * 0.5 if f > 0.0 else 110.0
 				_music_notes.append({"freq": bass, "t": 0.0, "dur": 0.20, "phase": 0.0, "wave": "square", "vol": 0.045})
 			_music_step += 1
+		while _music_notes.size() > 32:
+			_music_notes.remove_at(0)
 
+	if _music_notes.is_empty():
+		_flush_silence(_music_playback)
+		return
 	var frames := _music_playback.get_frames_available()
 	if frames <= 0:
 		return
+	if _buf_music.size() != frames:
+		_buf_music.resize(frames)
 	var dt := 1.0 / SAMPLE_RATE
 	for i in range(frames):
 		var mix := 0.0
@@ -794,7 +837,8 @@ func _fill_music_buffer(delta: float) -> void:
 			n["t"] = t + dt
 			mix += _sample_wave(str(n["wave"]), ph) * env * float(n["vol"])
 		mix = clampf(mix, -0.45, 0.45)
-		_music_playback.push_frame(Vector2(mix, mix))
+		_buf_music[i] = Vector2(mix, mix)
+	_music_playback.push_buffer(_buf_music)
 
 
 func _get_minigame_melody(gid: String) -> Array[float]:

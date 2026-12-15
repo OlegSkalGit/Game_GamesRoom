@@ -77,11 +77,11 @@ var _e_body_mats: Array[StandardMaterial3D] = []
 
 
 func get_game_title() -> String:
-	return "Пітон"
+	return ConfigManager.t("g_python3d", "Пітон")
 
 
 func get_controls_hint() -> String:
-	return "A/D або ←/→ — поворот | Пробіл/Shift — турбо | C — камера | Колесо/+/- — зум | [/] — світ | R — заново"
+	return ConfigManager.t("mg_hint_python3d", "A/D або ←/→ — поворот | Пробіл/Shift — турбо | C — камера | Колесо/+/- — зум | [/] — світ | R — заново")
 
 
 func _ready() -> void:
@@ -258,9 +258,9 @@ func _load_world(idx: int) -> void:
 
 	_cam_yaw = _p_angle
 	_snap_camera()
-	_notify("СВІТ %d/18: %s" % [_world_idx + 1, str(spec["name"]).to_upper()])
+	_notify(ConfigManager.t("mg_p3_world_banner", "СВІТ %d/18: %s") % [_world_idx + 1, ConfigManager.t("mg_p3_arena_%d" % (_world_idx + 1), str(spec["name"])).to_upper()])
 	var world_spec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
-	status_changed.emit("Світ %d/18: %s | Мета: %d/%d" % [_world_idx + 1, world_spec["name"], _eaten_quota, _target_quota])
+	status_changed.emit(ConfigManager.t("mg_p3_world_goal", "Світ %d/18: %s | Мета: %d/%d") % [_world_idx + 1, ConfigManager.t("mg_p3_arena_%d" % (_world_idx + 1), str(world_spec["name"])), _eaten_quota, _target_quota])
 
 
 func export_state() -> Dictionary:
@@ -401,7 +401,7 @@ func import_state(data: Dictionary) -> void:
 
 	_snap_camera()
 	var wspec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
-	status_changed.emit("Світ %d/18: %s | Мета: %d/%d" % [_world_idx + 1, wspec["name"], _eaten_quota, _target_quota])
+	status_changed.emit(ConfigManager.t("mg_p3_world_goal", "Світ %d/18: %s | Мета: %d/%d") % [_world_idx + 1, ConfigManager.t("mg_p3_arena_%d" % (_world_idx + 1), str(wspec["name"])), _eaten_quota, _target_quota])
 	score_changed.emit(score)
 	if is_instance_valid(_hud):
 		_hud.queue_redraw()
@@ -673,16 +673,16 @@ func _valid_spawn_pos(min_p_dist: float = 4.5) -> Vector2:
 
 func _spawn_food(fixed_pos: Vector2 = Vector2(999, 999), forced_kind: String = "") -> void:
 	var table := [
-		["apple", "Яблуко", Color(0.92, 0.18, 0.18), 10, 1, 1],
-		["pear", "Груша", Color(0.69, 0.84, 0.18), 15, 1, 1],
-		["banana", "Банан", Color(1.0, 0.86, 0.14), 20, 1, 1],
-		["orange", "Апельсин", Color(1.0, 0.53, 0.06), 20, 1, 1],
-		["strawberry", "Полуниця", Color(0.94, 0.14, 0.24), 25, 1, 2],
-		["watermelon", "Кавун", Color(0.96, 0.16, 0.27), 30, 2, 2],
-		["cherries", "Вишні", Color(0.86, 0.08, 0.19), 35, 2, 2],
-		["pineapple", "Ананас", Color(0.92, 0.65, 0.10), 45, 2, 3],
-		["starfruit", "Зірка", Color(1.0, 0.90, 0.18), 50, 2, 4],
-		["golden", "Золоте яблуко", Color(1.0, 0.84, 0.0), 60, 3, 5]
+		["apple", ConfigManager.t("mg_p3_f_apple", "Яблуко"), Color(0.92, 0.18, 0.18), 10, 1, 1],
+		["pear", ConfigManager.t("mg_p3_f_pear", "Груша"), Color(0.69, 0.84, 0.18), 15, 1, 1],
+		["banana", ConfigManager.t("mg_p3_f_banana", "Банан"), Color(1.0, 0.86, 0.14), 20, 1, 1],
+		["orange", ConfigManager.t("mg_p3_f_orange", "Апельсин"), Color(1.0, 0.53, 0.06), 20, 1, 1],
+		["strawberry", ConfigManager.t("mg_p3_f_strawberry", "Полуниця"), Color(0.94, 0.14, 0.24), 25, 1, 2],
+		["watermelon", ConfigManager.t("mg_p3_f_watermelon", "Кавун"), Color(0.96, 0.16, 0.27), 30, 2, 2],
+		["cherries", ConfigManager.t("mg_p3_f_cherries", "Вишні"), Color(0.86, 0.08, 0.19), 35, 2, 2],
+		["pineapple", ConfigManager.t("mg_p3_f_pineapple", "Ананас"), Color(0.92, 0.65, 0.10), 45, 2, 3],
+		["starfruit", ConfigManager.t("mg_p3_f_starfruit", "Зірка"), Color(1.0, 0.90, 0.18), 50, 2, 4],
+		["golden", ConfigManager.t("mg_p3_f_golden", "Золоте яблуко"), Color(1.0, 0.84, 0.0), 60, 3, 5]
 	]
 	var pick: Array = table[randi() % (table.size() - 1)]
 	if forced_kind != "":
@@ -699,12 +699,12 @@ func _spawn_food(fixed_pos: Vector2 = Vector2(999, 999), forced_kind: String = "
 
 func _spawn_powerup() -> void:
 	var table := [
-		["speed", "ТУРБО (+25%)", Color(1.0, 0.55, 0.08), 0, 0],
-		["slow", "СПОВІЛЬНЕННЯ", Color(0.0, 0.86, 1.0), 0, 0],
-		["magnet", "МАГНІТ", Color(0.67, 0.18, 0.96), 0, 0],
-		["shield", "ЗАХИСНИЙ ЩИТ", Color(0.0, 0.71, 1.0), 0, 0],
-		["life", "+1 ЖИТТЯ", Color(1.0, 0.18, 0.33), 0, 0],
-		["mega_food", "МЕГА-КАВУН (+6 ЇЖІ)", Color(1.0, 0.82, 0.16), 3, 6]
+		["speed", ConfigManager.t("mg_p3_b_speed", "ТУРБО (+25%)"), Color(1.0, 0.55, 0.08), 0, 0],
+		["slow", ConfigManager.t("mg_p3_b_slow", "СПОВІЛЬНЕННЯ"), Color(0.0, 0.86, 1.0), 0, 0],
+		["magnet", ConfigManager.t("mg_p3_b_magnet", "МАГНІТ"), Color(0.67, 0.18, 0.96), 0, 0],
+		["shield", ConfigManager.t("mg_p3_b_shield", "ЗАХИСНИЙ ЩИТ"), Color(0.0, 0.71, 1.0), 0, 0],
+		["life", ConfigManager.t("mg_p3_b_life", "+1 ЖИТТЯ"), Color(1.0, 0.18, 0.33), 0, 0],
+		["mega_food", ConfigManager.t("mg_p3_b_mega", "МЕГА-КАВУН (+6 ЇЖІ)"), Color(1.0, 0.82, 0.16), 3, 6]
 	]
 	var pk: Array = table[randi() % table.size()]
 	var p := _valid_spawn_pos()
@@ -928,7 +928,7 @@ func step_game(delta: float) -> void:
 				var cut_pos := _cut_snake_tail(_p_nodes, si, 3)
 				_drop_tail_loot(cut_pos)
 				_t_immune = 1.0
-				_notify("✂ ВІДКУШЕНО ХВІСТ (-%d)" % cut_pos.size())
+				_notify(ConfigManager.t("mg_p3_cut_tail", "✂ ВІДКУШЕНО ХВІСТ (-%d)") % cut_pos.size())
 				break
 
 	# Items, spawners & bursts
@@ -944,13 +944,13 @@ func step_game(delta: float) -> void:
 		add_score(250)
 		_best_score = maxi(_best_score, score)
 		AudioSfx.play_fanfare()
-		_notify("★ СВІТ %d ПРОЙДЕНО! ★" % [_world_idx + 1])
+		_notify(ConfigManager.t("mg_p3_world_clear", "★ СВІТ %d ПРОЙДЕНО! ★") % (_world_idx + 1))
 		_clear_wait = 1.4
 		return
 
 	_best_score = maxi(_best_score, score)
 	var spec: Dictionary = Arenas.WORLD_SPECS[_world_idx]
-	status_changed.emit("Світ %d/18: %s | Життя: %d | Ціль: %d/%d | Турбо: %d%%" % [_world_idx + 1, spec["name"], _lives, _eaten_quota, _target_quota, int(_p_boost_energy)])
+	status_changed.emit(ConfigManager.t("mg_p3_hud", "Світ %d/18: %s | Життя: %d | Ціль: %d/%d | Турбо: %d%%") % [_world_idx + 1, ConfigManager.t("mg_p3_arena_%d" % (_world_idx + 1), str(spec["name"])), _lives, _eaten_quota, _target_quota, int(_p_boost_energy)])
 	_hud.queue_redraw()
 
 
@@ -1037,11 +1037,11 @@ func _collect_item(f: Dictionary, fi: int, by_player: bool, enemy: Dictionary = 
 	if int(f["grow"]) > 0:
 		_rescale_segments(_p_nodes, true)
 	match kind:
-		"speed": _t_turbo = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify("⚡ ТУРБО (+25% на 10с)")
-		"slow": _t_slow = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify("❄ СПОВІЛЬНЕННЯ (-25%)")
-		"magnet": _t_magnet = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify("🧲 МАГНІТ ЇЖІ (10с)")
-		"shield": _t_shield = 12.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify("🛡 ЗАХИСНИЙ ЩИТ (12с)")
-		"life": _lives = mini(MAX_LIVES, _lives + 1); _t_immune = maxf(_t_immune, 2.5); AudioSfx.play_powerup(); _notify("♥ +1 ЖИТТЯ!")
+		"speed": _t_turbo = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify(ConfigManager.t("mg_p3_p_speed", "⚡ ТУРБО (+25% на 10с)"))
+		"slow": _t_slow = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify(ConfigManager.t("mg_p3_p_slow", "❄ СПОВІЛЬНЕННЯ (-25%)"))
+		"magnet": _t_magnet = 10.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify(ConfigManager.t("mg_p3_p_magnet", "🧲 МАГНІТ ЇЖІ (10с)"))
+		"shield": _t_shield = 12.0; _t_immune = maxf(_t_immune, 2.0); AudioSfx.play_powerup(); _notify(ConfigManager.t("mg_p3_p_shield", "🛡 ЗАХИСНИЙ ЩИТ (12с)"))
+		"life": _lives = mini(MAX_LIVES, _lives + 1); _t_immune = maxf(_t_immune, 2.5); AudioSfx.play_powerup(); _notify(ConfigManager.t("mg_p3_p_life", "♥ +1 ЖИТТЯ!"))
 		"golden", "mega_food": _t_immune = maxf(_t_immune, 2.2); AudioSfx.play_coin(); _notify("★ %s (+%d)" % [str(f["name"]).to_upper(), int(f["pts"])])
 		_: AudioSfx.play_marble_pop(1)
 
@@ -1125,13 +1125,13 @@ func _step_enemies(dt: float, invuln: bool) -> void:
 			var sp := Vector2(enodes[si].position.x, enodes[si].position.z)
 			if _p_pos.distance_to(sp) < (HEAD_RAD + SEG_RAD) * 0.78:
 				if si <= 1 or enodes.size() <= 3:
-					_kill_enemy(ei); add_score(100); _notify("💥 ВОРОГА ЗНИЩЕНО! (+100)")
+					_kill_enemy(ei); add_score(100); _notify(ConfigManager.t("mg_p3_enemy_dead", "💥 ВОРОГА ЗНИЩЕНО! (+100)"))
 				else:
 					var cuts := _cut_snake_tail(enodes, si, 2)
 					_drop_tail_loot(cuts)
 					add_score(cuts.size() * 15)
 					AudioSfx.play_brick_break()
-					_notify("✂ ВІДКУШЕНО ХВІСТ ВОРОГА! (+%d)" % [cuts.size() * 15])
+					_notify(ConfigManager.t("mg_p3_cut_enemy", "✂ ВІДКУШЕНО ХВІСТ ВОРОГА! (+%d)") % (cuts.size() * 15))
 				_t_immune = maxf(_t_immune, 0.65)
 				bit = true; break
 		if bit:
@@ -1143,7 +1143,7 @@ func _step_enemies(dt: float, invuln: bool) -> void:
 						_break_shield(); _kill_enemy(ei); break
 					elif _p_nodes.size() > 4 and psi >= 3:
 						var cuts := _cut_snake_tail(_p_nodes, psi, 3)
-						_drop_tail_loot(cuts); _t_immune = 1.4; _notify("⚠ ВОРОГ ВКУСИВ ВАШ ХВІСТ!"); break
+						_drop_tail_loot(cuts); _t_immune = 1.4; _notify(ConfigManager.t("mg_p3_enemy_bit", "⚠ ВОРОГ ВКУСИВ ВАШ ХВІСТ!")); break
 					else:
 						_lose_life(); return
 
@@ -1197,14 +1197,14 @@ func _lose_life() -> void:
 	_spawn_burst(Vector3(_p_pos.x, 0.6, _p_pos.y), Color(0.25, 0.95, 0.45), 14)
 	if _lives <= 0:
 		game_over = true
-		status_changed.emit("Гру завершено! Рахунок: %d | [R] — заново" % score)
+		status_changed.emit(ConfigManager.t("mg_p3_over", "Гру завершено! Рахунок: %d | [R] — заново") % score)
 		_hud.queue_redraw()
 		return
 	_respawn_player_pose()
 	_t_immune = 2.5
 	_update_segments(_p_nodes, _p_trail, _p_total_dist)
 	_snap_camera()
-	_notify("♥ -1 ЖИТТЯ (Залишилось: %d)" % _lives)
+	_notify(ConfigManager.t("mg_p3_life_lost", "♥ -1 ЖИТТЯ (Залишилось: %d)") % _lives)
 
 
 func _snap_camera() -> void:
@@ -1241,7 +1241,7 @@ func _draw_hud() -> void:
 	_hud.draw_rect(Rect2(0, 0, 640, 42), Color(0.04, 0.06, 0.10, 0.84))
 	draw_ui_btn(_hud, BTN_PREV_WORLD, "◀")
 	draw_ui_btn(_hud, BTN_NEXT_WORLD, "▶")
-	_hud.draw_string(f, Vector2(34, 21), "%d/18: %s" % [_world_idx + 1, str(spec["name"])], HORIZONTAL_ALIGNMENT_LEFT, 168, 12, Color(1.0, 0.86, 0.40))
+	_hud.draw_string(f, Vector2(34, 21), "%d/18: %s" % [_world_idx + 1, ConfigManager.t("mg_p3_arena_%d" % (_world_idx + 1), str(spec["name"]))], HORIZONTAL_ALIGNMENT_LEFT, 168, 12, Color(1.0, 0.86, 0.40))
 
 	# Progress bar
 	var prog := clampf(float(_eaten_quota) / float(maxi(1, _target_quota)), 0.0, 1.0)
@@ -1252,20 +1252,21 @@ func _draw_hud() -> void:
 	# Lives center card
 	_hud.draw_rect(Rect2(262, 5, 138, 32), Color(0.11, 0.05, 0.08, 0.92))
 	_hud.draw_rect(Rect2(262, 5, 138, 32), Color(0.95, 0.28, 0.35, 0.6), false, 1.2)
-	_hud.draw_string(f, Vector2(268, 25), "ЖИТТЯ %d/%d" % [maxi(0, _lives), MAX_LIVES], HORIZONTAL_ALIGNMENT_LEFT, 74, 11, Color(1.0, 0.36, 0.44))
+	_hud.draw_string(f, Vector2(268, 25), ConfigManager.t("mg_p3_lives_lbl", "ЖИТТЯ %d/%d") % [maxi(0, _lives), MAX_LIVES], HORIZONTAL_ALIGNMENT_LEFT, 74, 11, Color(1.0, 0.36, 0.44))
 	for li in range(MAX_LIVES):
 		var c := Vector2(347.0 + float(li) * 11.0, 21.0)
 		var pts := PackedVector2Array([c + Vector2(0, -4.5), c + Vector2(4.5, 0), c + Vector2(0, 4.5), c + Vector2(-4.5, 0)])
 		_hud.draw_colored_polygon(pts, Color(1.0, 0.24, 0.34) if li < _lives else Color(0.22, 0.22, 0.28))
 
 	# Camera / enemies / best right block
-	var cam_n := str(["3-тя особа", "Зверху", "1-ша особа"][_cam_mode])
-	_hud.draw_string(f, Vector2(412, 18), "[C] %s | Зум %d%%" % [cam_n, int(_zoom * 100.0)], HORIZONTAL_ALIGNMENT_RIGHT, 220, 11, Color(0.72, 0.88, 1.0))
-	_hud.draw_string(f, Vector2(412, 34), "Вороги: %d  |  Рекорд: %d" % [_enemies.size(), _best_score], HORIZONTAL_ALIGNMENT_RIGHT, 220, 11, Color(1.0, 0.72, 0.55))
+	var cam_defs := ["3-тя особа", "Зверху", "1-ша особа"]
+	var cam_n := ConfigManager.t("mg_p3_cam_%d" % _cam_mode, cam_defs[_cam_mode])
+	_hud.draw_string(f, Vector2(412, 18), ConfigManager.t("mg_p3_cam_zoom", "[C] %s | Зум %d%%") % [cam_n, int(_zoom * 100.0)], HORIZONTAL_ALIGNMENT_RIGHT, 220, 11, Color(0.72, 0.88, 1.0))
+	_hud.draw_string(f, Vector2(412, 34), ConfigManager.t("mg_p3_foes_best", "Вороги: %d  |  Рекорд: %d") % [_enemies.size(), _best_score], HORIZONTAL_ALIGNMENT_RIGHT, 220, 11, Color(1.0, 0.72, 0.55))
 
 	# Active power-up badges
 	var py := 56.0
-	for row in [[_t_turbo, "⚡ ТУРБО +25%: %.0fс", Color(1.0, 0.58, 0.14)], [_t_slow, "❄ СПОВІЛЬН.: %.0fс", Color(0.15, 0.88, 1.0)], [_t_magnet, "🧲 МАГНІТ: %.0fс", Color(0.74, 0.34, 1.0)], [_t_shield, "🛡 ЩИТ: %.0fс", Color(0.16, 0.94, 0.82)]]:
+	for row in [[_t_turbo, ConfigManager.t("mg_p3_t_turbo", "⚡ ТУРБО +25%: %.0fс"), Color(1.0, 0.58, 0.14)], [_t_slow, ConfigManager.t("mg_p3_t_slow", "❄ СПОВІЛЬН.: %.0fс"), Color(0.15, 0.88, 1.0)], [_t_magnet, ConfigManager.t("mg_p3_t_magnet", "🧲 МАГНІТ: %.0fс"), Color(0.74, 0.34, 1.0)], [_t_shield, ConfigManager.t("mg_p3_t_shield", "🛡 ЩИТ: %.0fс"), Color(0.16, 0.94, 0.82)]]:
 		if float(row[0]) > 0.0:
 			_hud.draw_rect(Rect2(10, py - 12, 148, 16), Color(0.05, 0.07, 0.11, 0.78))
 			_hud.draw_string(f, Vector2(14, py), str(row[1]) % float(row[0]), HORIZONTAL_ALIGNMENT_LEFT, 142, 11, row[2] as Color)
@@ -1279,9 +1280,9 @@ func _draw_hud() -> void:
 	var br := clampf(_p_boost_energy / 100.0, 0.0, 1.0)
 	_hud.draw_rect(Rect2(220, 381, 200, 10), Color(0.08, 0.10, 0.14, 0.85))
 	_hud.draw_rect(Rect2(222, 383, 196.0 * br, 6), Color(1.0, 0.32, 0.32) if br < 0.2 else Color(0.12, 0.88, 1.0))
-	_hud.draw_string(f, Vector2(220, 377), "ТУРБО [SPACE / SHIFT]", HORIZONTAL_ALIGNMENT_CENTER, 200, 10, Color(0.76, 0.94, 1.0))
+	_hud.draw_string(f, Vector2(220, 377), ConfigManager.t("mg_p3_boost_lbl", "ТУРБО [SPACE / SHIFT]"), HORIZONTAL_ALIGNMENT_CENTER, 200, 10, Color(0.76, 0.94, 1.0))
 
 	if game_over:
 		_hud.draw_rect(Rect2(120, 150, 400, 96), Color(0.05, 0.06, 0.08, 0.90))
 		_hud.draw_rect(Rect2(120, 150, 400, 96), Color(0.95, 0.78, 0.25), false, 2.5)
-		_hud.draw_string(f, Vector2(130, 204), "ФІНІШ! Рахунок: %d — [R] Заново" % score, HORIZONTAL_ALIGNMENT_CENTER, 380, 18, Color(1.0, 0.92, 0.48))
+		_hud.draw_string(f, Vector2(130, 204), ConfigManager.t("mg_p3_finish_hud", "ФІНІШ! Рахунок: %d — [R] Заново") % score, HORIZONTAL_ALIGNMENT_CENTER, 380, 18, Color(1.0, 0.92, 0.48))

@@ -3,15 +3,18 @@ extends Control
 
 signal score_changed(new_score: int)
 signal status_changed(text: String)
+signal two_player_changed(enabled: bool)
 
 const CANVAS_SIZE := Vector2(640.0, 400.0)
 const STATE_VERSION := 2
-const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
+const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_right_ctrl_held", "_last_key_location", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
 const _PROGRESS_KEYS: Array[String] = ["_best", "_best_score", "_wins_p", "_wins_ai", "_draws", "_solved_lvls"]
 
 var score: int = 0
 var game_over: bool = false
 var _keys_held: Dictionary = {}
+var _right_ctrl_held: bool = false
+var _last_key_location: int = KEY_LOCATION_UNSPECIFIED
 
 
 static func _sanitize_state_val(v: Variant) -> Variant:
@@ -103,13 +106,32 @@ func import_state(data: Dictionary) -> void:
 		return
 	_apply_saved_props(data)
 	_keys_held.clear()
+	_right_ctrl_held = false
+	_last_key_location = KEY_LOCATION_UNSPECIFIED
 	_on_state_restored()
 	score_changed.emit(score)
+	if supports_two_player():
+		two_player_changed.emit(is_two_player())
 	queue_redraw()
 
 
 func _on_state_restored() -> void:
 	pass
+
+
+func supports_two_player() -> bool:
+	return "_two_player" in self
+
+
+func is_two_player() -> bool:
+	return bool(get("_two_player")) if supports_two_player() else false
+
+
+func set_two_player(enabled: bool) -> void:
+	if not supports_two_player() or is_two_player() == enabled:
+		return
+	set("_two_player", enabled)
+	reset_game()
 
 
 func get_game_title() -> String:
@@ -123,8 +145,12 @@ func get_controls_hint() -> String:
 func reset_game() -> void:
 	score = 0
 	game_over = false
+	_right_ctrl_held = false
+	_last_key_location = KEY_LOCATION_UNSPECIFIED
 	score_changed.emit(score)
 	status_changed.emit("")
+	if supports_two_player():
+		two_player_changed.emit(is_two_player())
 	queue_redraw()
 
 
@@ -141,8 +167,16 @@ func handle_input_event(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		var phys := k.physical_keycode
+		if phys == 0:
+			phys = k.keycode
+		if phys == KEY_CTRL and k.location != KEY_LOCATION_LEFT:
+			if k.location == KEY_LOCATION_RIGHT:
+				_right_ctrl_held = k.pressed
+			elif not k.pressed:
+				_right_ctrl_held = false
 		if k.pressed and not k.echo:
 			_keys_held[phys] = true
+			_last_key_location = k.location
 			if phys == KEY_R:
 				reset_game()
 				return
@@ -188,7 +222,11 @@ static func draw_ui_btn(ci: CanvasItem, rect: Rect2, label: String, active: bool
 	ci.draw_rect(rect, bd, false, 1.8)
 	var f := ConfigManager.get_ui_font()
 	var tc := Color(0.98, 0.94, 0.82) if active else Color(0.55, 0.58, 0.62)
-	ci.draw_string(f, Vector2(rect.position.x + 4, rect.position.y + rect.size.y * 0.64), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, 13, tc)
+	var fsz := 13
+	if f != null and rect.size.x > 16.0:
+		while fsz > 9 and f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x > rect.size.x - 8.0:
+			fsz -= 1
+	ci.draw_string(f, Vector2(rect.position.x + 4, rect.position.y + rect.size.y * 0.64), label, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8, fsz, tc)
 
 
 static func draw_suit_pip(ci: CanvasItem, center: Vector2, suit: int, s: float, col: Color) -> void:
@@ -301,7 +339,7 @@ func get_move_vec(player: int = 0, two_player: bool = false) -> Vector2:
 func is_player_action_held(player: int = 0, two_player: bool = false) -> bool:
 	if player == 0:
 		return is_phys_held(KEY_SPACE) if two_player else is_action_held()
-	return is_phys_held(KEY_CTRL) or is_phys_held(KEY_KP_0)
+	return _right_ctrl_held or is_phys_held(KEY_KP_0)
 
 
 static func get_key_move_step(phys: int, player: int = 0, two_player: bool = false) -> Vector2i:
@@ -324,14 +362,91 @@ static func get_key_move_step(phys: int, player: int = 0, two_player: bool = fal
 	return Vector2i.ZERO
 
 
-static func is_player_action_key(phys: int, player: int = 0, two_player: bool = false) -> bool:
+func is_player_action_key(phys: int, player: int = 0, two_player: bool = false) -> bool:
 	if player == 0:
 		return phys == KEY_SPACE if two_player else is_action_key(phys)
-	return phys == KEY_CTRL or phys == KEY_KP_0
+	return (phys == KEY_CTRL and _last_key_location == KEY_LOCATION_RIGHT) or phys == KEY_KP_0
+
+
+static func draw_bg_gradient(ci: CanvasItem, rect: Rect2, top_col: Color, bot_col: Color) -> void:
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var pts := PackedVector2Array([
+		rect.position,
+		Vector2(rect.end.x, rect.position.y),
+		rect.end,
+		Vector2(rect.position.x, rect.end.y),
+	])
+	var cols := PackedColorArray([top_col, top_col, bot_col, bot_col])
+	ci.draw_polygon(pts, cols)
+
+
+static func draw_hud_bar(ci: CanvasItem, rect: Rect2, top_col: Color, bot_col: Color, border_col: Color = Color(0.84, 0.68, 0.28, 0.72)) -> void:
+	draw_bg_gradient(ci, rect, top_col, bot_col)
+	ci.draw_line(Vector2(rect.position.x, rect.end.y), rect.end, border_col, 1.5)
+
+
+static func draw_shadow_string(ci: CanvasItem, font: Font, pos: Vector2, text: String, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0, font_size: int = 16, col: Color = Color.WHITE, shadow_col: Color = Color(0.0, 0.0, 0.0, -1.0)) -> void:
+	if font == null or text == "":
+		return
+	var sc := Color(0.0, 0.0, 0.0, 0.68 * col.a) if shadow_col.a < 0.0 else shadow_col
+	ci.draw_string(font, pos + Vector2(1.2, 1.4), text, align, width, font_size, sc)
+	ci.draw_string(font, pos, text, align, width, font_size, col)
+
+
+static func draw_bevel_rect(ci: CanvasItem, rect: Rect2, fill_col: Color, border_col: Color, bevel_strength: float = 0.24) -> void:
+	if rect.size.x < 1.0 or rect.size.y < 1.0:
+		return
+	draw_bg_gradient(ci, rect, fill_col.lightened(bevel_strength * 0.30), fill_col.darkened(bevel_strength * 0.28))
+	var hi := Color(1.0, 1.0, 1.0, clampf(bevel_strength * 0.9, 0.08, 0.42))
+	var lo := Color(0.0, 0.0, 0.0, clampf(bevel_strength * 1.1, 0.10, 0.50))
+	ci.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.end.x - 1.0, rect.position.y + 1.0), hi, 1.2)
+	ci.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.position.x + 1.0, rect.end.y - 1.0), hi, 1.2)
+	ci.draw_line(Vector2(rect.position.x + 1.0, rect.end.y - 1.0), rect.end - Vector2(1.0, 1.0), lo, 1.2)
+	ci.draw_line(Vector2(rect.end.x - 1.0, rect.position.y + 1.0), rect.end - Vector2(1.0, 1.0), lo, 1.2)
+	ci.draw_rect(rect, border_col, false, 1.4)
+
+
+static func draw_gloss_orb(ci: CanvasItem, center: Vector2, radius: float, col: Color, highlight_offset: Vector2 = Vector2.ZERO) -> void:
+	if radius <= 0.5:
+		return
+	ci.draw_circle(center + Vector2(1.2, 1.8), radius, Color(0.0, 0.0, 0.0, 0.30))
+	ci.draw_circle(center, radius, col.darkened(0.32))
+	ci.draw_circle(center - Vector2(radius * 0.06, radius * 0.08), radius * 0.88, col)
+	var hl := highlight_offset if highlight_offset.length_squared() > 0.01 else Vector2(radius * 0.28, radius * 0.30)
+	ci.draw_circle(center - hl, maxf(1.2, radius * 0.26), Color(1.0, 1.0, 1.0, 0.46))
+
+
+static func draw_vignette(ci: CanvasItem, rect: Rect2, strength: float = 0.25) -> void:
+	if rect.size.x <= 2.0 or rect.size.y <= 2.0 or strength <= 0.0:
+		return
+	var e := clampf(strength, 0.0, 0.85)
+	var edge := Color(0.0, 0.0, 0.0, e)
+	var clear := Color(0.0, 0.0, 0.0, 0.0)
+	var bh := minf(48.0, rect.size.y * 0.16)
+	var bw := minf(48.0, rect.size.x * 0.12)
+	draw_bg_gradient(ci, Rect2(rect.position.x, rect.position.y, rect.size.x, bh), edge, clear)
+	draw_bg_gradient(ci, Rect2(rect.position.x, rect.end.y - bh, rect.size.x, bh), clear, edge)
+	ci.draw_polygon(PackedVector2Array([
+		rect.position,
+		Vector2(rect.position.x + bw, rect.position.y),
+		Vector2(rect.position.x + bw, rect.end.y),
+		Vector2(rect.position.x, rect.end.y),
+	]), PackedColorArray([edge, clear, clear, edge]))
+	ci.draw_polygon(PackedVector2Array([
+		Vector2(rect.end.x - bw, rect.position.y),
+		Vector2(rect.end.x, rect.position.y),
+		rect.end,
+		Vector2(rect.end.x - bw, rect.end.y),
+	]), PackedColorArray([clear, edge, edge, clear]))
 
 
 static func draw_mode_btn(ci: CanvasItem, rect: Rect2, two_player: bool) -> void:
-	var txt := ConfigManager.t("mg_mode_2p", "2P: Удвох") if two_player else ConfigManager.t("mg_mode_1p", "1P: ШІ")
+	var txt := ""
+	if rect.size.x >= 146.0:
+		txt = ConfigManager.t("mg_mode_vs_human", "З ігроком") if two_player else ConfigManager.t("mg_mode_vs_cpu", "З комп'ютером")
+	else:
+		txt = ConfigManager.t("mg_mode_2p", "З ігроком") if two_player else ConfigManager.t("mg_mode_1p", "З комп'ютером")
 	var col := Color(0.28, 0.86, 0.56) if two_player else Color(0.45, 0.74, 0.98)
 	draw_ui_btn(ci, rect, txt, two_player, col)
 

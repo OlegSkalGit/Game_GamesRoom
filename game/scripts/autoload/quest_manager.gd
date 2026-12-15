@@ -126,7 +126,7 @@ func record_any(step_key: String) -> void:
 
 
 func add_chips(amount: int) -> void:
-	chips += amount
+	chips = maxi(0, chips + amount)
 	state_changed.emit()
 
 
@@ -188,13 +188,15 @@ func get_save_state() -> Dictionary:
 
 
 func apply_save_state(st: Dictionary) -> void:
-	chips = int(st.get("chips", 0))
-	var q_map: Dictionary = st.get("quests", {}) as Dictionary
+	chips = maxi(0, int(st.get("chips", 0)))
+	var raw_q: Variant = st.get("quests", {})
+	var q_map: Dictionary = raw_q as Dictionary if raw_q is Dictionary else {}
 	for q in quests:
 		var qid := str(q["id"])
 		if q_map.has(qid) and q_map[qid] is Dictionary:
 			var saved_q: Dictionary = q_map[qid]
-			q["done_steps"] = (saved_q.get("done_steps", {}) as Dictionary).duplicate(true)
+			var raw_steps: Variant = saved_q.get("done_steps", {})
+			q["done_steps"] = (raw_steps as Dictionary).duplicate(true) if raw_steps is Dictionary else {}
 			q["completed"] = bool(saved_q.get("completed", false))
 		else:
 			q["done_steps"] = {}

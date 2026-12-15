@@ -22,11 +22,11 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Соккер"
+	return ConfigManager.t("g_soccer", "Соккер")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — біг | Пробіл — удар | PgUp/PgDn — тур (%d) | R — заново" % TOTAL_CUPS
+	return ConfigManager.t("mg_hint_soccer", "WASD / Стрілки — біг | Пробіл — удар | PgUp/PgDn — тур | R — заново")
 
 
 func reset_game() -> void:
@@ -99,7 +99,7 @@ func step_game(delta: float) -> void:
 			_p_goals = 0; _ai_goals = 0; _match_t = 90.0
 			_reset_kickoff()
 			AudioSfx.play_fanfare()
-			status_changed.emit("КУБОК %d/%d — Наступний суперник!" % [_cup_stage, TOTAL_CUPS])
+			status_changed.emit(ConfigManager.t("mg_soc_next", "КУБОК %d/%d — Наступний суперник!") % [_cup_stage, TOTAL_CUPS])
 		else:
 			game_over = true
 			AudioSfx.play_whistle()
@@ -111,7 +111,7 @@ func step_game(delta: float) -> void:
 				else:
 					status_changed.emit(ConfigManager.t("mg_draw_score", "НІЧИЯ (%d:%d)! [R] — реванш") % [_p_goals, _ai_goals])
 			else:
-				status_changed.emit("ФІНАЛ КУБКУ %d: %d:%d" % [_cup_stage, _p_goals, _ai_goals])
+				status_changed.emit(ConfigManager.t("mg_soc_final", "ФІНАЛ КУБКУ %d: %d:%d") % [_cup_stage, _p_goals, _ai_goals])
 		queue_redraw()
 		return
 
@@ -188,7 +188,7 @@ func step_game(delta: float) -> void:
 	elif _ball_pos.y > PITCH.end.y - 8:
 		_ball_pos.y = PITCH.end.y - 8; _ball_vel.y = -absf(_ball_vel.y)
 
-	status_changed.emit("Кубок %d/%d  |  %d : %d  |  %dс" % [_cup_stage, TOTAL_CUPS, _p_goals, _ai_goals, ceili(_match_t)])
+	status_changed.emit(ConfigManager.t("mg_soc_hud", "Кубок %d/%d  |  %d : %d  |  %dс") % [_cup_stage, TOTAL_CUPS, _p_goals, _ai_goals, ceili(_match_t)])
 	queue_redraw()
 
 
@@ -233,7 +233,7 @@ func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
 	var sc_txt := (ConfigManager.t("mg_soc_score_2p", "ГР.1  %d : %d  ГР.2") % [_p_goals, _ai_goals]) if _two_player else ("%d : %d" % [_p_goals, _ai_goals])
 	draw_string(f, Vector2(54, 23), sc_txt, HORIZONTAL_ALIGNMENT_LEFT, 195, 14, Color(0.95, 0.98, 0.92))
-	draw_string(f, Vector2(400, 23), "%dс" % ceili(_match_t), HORIZONTAL_ALIGNMENT_RIGHT, 185, 14, Color(1.0, 0.88, 0.42))
+	draw_string(f, Vector2(400, 23), ConfigManager.t("mg_soc_sec", "%dс") % ceili(_match_t), HORIZONTAL_ALIGNMENT_RIGHT, 185, 14, Color(1.0, 0.88, 0.42))
 	draw_mode_btn(self, BTN_MODE, _two_player)
 	if _two_player:
 		var res_str := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_goals > _ai_goals else (ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)") if _ai_goals > _p_goals else ConfigManager.t("mg_draw_score_short", "НІЧИЯ (%d:%d)"))) % [_p_goals, _ai_goals]

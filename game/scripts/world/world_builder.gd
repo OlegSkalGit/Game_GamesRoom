@@ -692,9 +692,15 @@ func _pack_polyhaven_terrain_pair(folder: String) -> Array[Texture2D]:
 	diff_img.decompress()
 	nor_img.decompress()
 	rgh_img.decompress()
+	diff_img.clear_mipmaps()
+	nor_img.clear_mipmaps()
+	rgh_img.clear_mipmaps()
 	diff_img.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
 	nor_img.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
 	rgh_img.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+	diff_img.clear_mipmaps()
+	nor_img.clear_mipmaps()
+	rgh_img.clear_mipmaps()
 	diff_img.convert(Image.FORMAT_RGBA8)
 	nor_img.convert(Image.FORMAT_RGBA8)
 	rgh_img.convert(Image.FORMAT_R8)
@@ -1327,6 +1333,26 @@ func _decimate_mesh_grid(src: ArrayMesh, cell_size: float) -> ArrayMesh:
 	return out_mesh
 
 
+func _enforce_solid_cull_back(mesh: Mesh) -> void:
+	if mesh == null:
+		return
+	for s: int in range(mesh.get_surface_count()):
+		var mat := mesh.surface_get_material(s)
+		if mat is StandardMaterial3D:
+			var sm := mat as StandardMaterial3D
+			if sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK:
+				sm.cull_mode = BaseMaterial3D.CULL_BACK
+
+
+func _extract_decimated_flora_mesh(scene_path: String, node_name: String, max_face_verts: int, cell_size: float) -> ArrayMesh:
+	var m := _extract_named_mesh(scene_path, node_name)
+	if m and m.get_faces().size() > max_face_verts:
+		var dm := _decimate_mesh_grid(m, cell_size)
+		if dm and dm.get_surface_count() > 0:
+			m = dm
+	return m
+
+
 func _build_lakes_and_rocks() -> void:
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = load("res://shaders/water_lake.gdshader")
@@ -1402,6 +1428,10 @@ func _build_lakes_and_rocks() -> void:
 	var rock_a_mesh := _extract_merged_mesh("res://assets/models/RockA.glb")
 	var rock_b_mesh := _extract_merged_mesh("res://assets/models/RockB.glb")
 	var rock_c_mesh := _extract_merged_mesh("res://assets/models/RockC.glb")
+	_enforce_solid_cull_back(boulder_mesh)
+	_enforce_solid_cull_back(rock_a_mesh)
+	_enforce_solid_cull_back(rock_b_mesh)
+	_enforce_solid_cull_back(rock_c_mesh)
 
 	var b_tfs: Array[Transform3D] = []
 	var ra_tfs: Array[Transform3D] = []
@@ -1438,6 +1468,7 @@ func _build_lakes_and_rocks() -> void:
 	# Fallen mossy dead tree trunks (decimated ~50x faster!)
 	var trunk_raw := _extract_merged_mesh("res://assets/models/dead_tree_trunk/dead_tree_trunk.gltf")
 	var trunk_mesh := _decimate_mesh_grid(trunk_raw, 0.16) if trunk_raw else null
+	_enforce_solid_cull_back(trunk_mesh)
 	var log_tfs: Array[Transform3D] = []
 	if trunk_mesh:
 		for _i in range(36):
@@ -2165,7 +2196,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		var f_tint: Color = fern_tints[fern_idx % fern_tints.size()]
 		fern_idx += 1
 		var fmesh := _build_mesh_reg(func():
-			var fm := _extract_named_mesh("res://assets/models/fern_02/fern_02.gltf", f_name)
+			var fm := _extract_decimated_flora_mesh("res://assets/models/fern_02/fern_02.gltf", f_name, 1350, 0.035)
 			if fm: _wrap_mesh_interactive(fm, f_tint, 2.1, 0.68, 0.14, 0.45)
 			return fm
 		, true)
@@ -2185,7 +2216,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	# 3. Diverse Meadow Flora (valley + outskirt meadows)
 	for fl_name: String in ["flower_gazania_a_LOD0", "flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0"]:
 		var flm := _build_mesh_reg(func():
-			var m := _extract_named_mesh("res://assets/models/flower_gazania/flower_gazania.gltf", fl_name)
+			var m := _extract_decimated_flora_mesh("res://assets/models/flower_gazania/flower_gazania.gltf", fl_name, 1200, 0.020)
 			if m: _wrap_mesh_interactive(m, Color(0.98, 0.94, 0.88), 1.95, 0.68, 0.16, 0.0)
 			return m
 		, true)
@@ -2239,7 +2270,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	# 4. 7 Varied Grass Clump Species + PolyHaven Moss Clusters out to edges
 	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_large_a_LOD0", "grass_medium_01_small_a_LOD0"]:
 		var clm := _build_mesh_reg(func():
-			var m := _extract_named_mesh("res://assets/models/grass_medium_01/grass_medium_01.gltf", cl_name)
+			var m := _extract_decimated_flora_mesh("res://assets/models/grass_medium_01/grass_medium_01.gltf", cl_name, 1350, 0.032)
 			if m: _wrap_mesh_interactive(m, Color(0.90, 1.02, 0.84), 2.0, 0.65, 0.16, 0.36)
 			return m
 		, true)

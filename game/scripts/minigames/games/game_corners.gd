@@ -23,7 +23,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — переставити фішку у протилежний кут (стрибки ланцюжком!) | R — заново | Esc — вийти"
+	return ConfigManager.t("mg_hint_corners", "ЛКМ — переставити фішку у протилежний кут (стрибки ланцюжком!) | R — заново | Esc — вийти")
 
 
 func reset_game() -> void:
@@ -39,7 +39,7 @@ func reset_game() -> void:
 	_cursor = Vector2i(1, 6); _show_cursor = false
 	_turns_count = 0; _ai_timer = 0.0; _banner = ""
 	super.reset_game()
-	status_changed.emit(ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)") if _two_player else "Ваш хід — займіть верхній правий кут!")
+	status_changed.emit(ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)") if _two_player else ConfigManager.t("mg_cor_start_1p", "Ваш хід — займіть верхній правий кут!"))
 
 
 func _in_b(r: int, c: int) -> bool:
@@ -96,10 +96,10 @@ func _do_move(from_p: Vector2i, to_p: Vector2i) -> void:
 		game_over = true
 		if _turn == 1:
 			add_score(500); AudioSfx.play_fanfare()
-			_banner = (ConfigManager.t("mg_p1_wins_turns", "ПЕРЕМІГ ГРАВЕЦЬ 1 (%d ХОДІВ)!") % _turns_count) if _two_player else ("ПЕРЕМОГА ЗА %d ХОДІВ!" % _turns_count)
+			_banner = (ConfigManager.t("mg_p1_wins_turns", "ПЕРЕМІГ ГРАВЕЦЬ 1 (%d ХОДІВ)!") % _turns_count) if _two_player else (ConfigManager.t("mg_cor_win_turns", "ПЕРЕМОГА ЗА %d ХОДІВ!") % _turns_count)
 		else:
 			AudioSfx.play_fanfare() if _two_player else AudioSfx.play_hit()
-			_banner = ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else "ШІ ЗІБРАВ КУТ ПЕРШИМ!"
+			_banner = ConfigManager.t("mg_p2_wins_title", "ПЕРЕМІГ ГРАВЕЦЬ 2!") if _two_player else ConfigManager.t("mg_cor_ai_win", "ШІ ЗІБРАВ КУТ ПЕРШИМ!")
 		status_changed.emit(_banner)
 		queue_redraw()
 		return
@@ -112,9 +112,9 @@ func _do_move(from_p: Vector2i, to_p: Vector2i) -> void:
 			status_changed.emit(ConfigManager.t("mg_cor_turn_p2", "Хід Гравця 2 (Сині) — нижній лівий кут"))
 		else:
 			_ai_timer = 0.25
-			status_changed.emit("Хід суперника...")
+			status_changed.emit(ConfigManager.t("mg_cor_opp_turn", "Хід суперника..."))
 	else:
-		status_changed.emit((ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)")) if _two_player else ("Ваш хід (ходів: %d)" % _turns_count))
+		status_changed.emit((ConfigManager.t("mg_cor_turn_p1", "Хід Гравця 1 (Золоті)")) if _two_player else (ConfigManager.t("mg_cor_your_turn", "Ваш хід (ходів: %d)") % _turns_count))
 	queue_redraw()
 
 
@@ -185,9 +185,8 @@ func on_key_pressed(phys_key: int) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.11, 0.09))
-	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.24, 0.16, 0.10))
-	draw_rect(Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.75, 0.58, 0.24), false, 2.0)
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.10, 0.14, 0.11), Color(0.05, 0.07, 0.06))
+	draw_bevel_rect(self, Rect2(OX - 8, OY - 8, CELL * 8 + 16, CELL * 8 + 16), Color(0.26, 0.17, 0.10), Color(0.75, 0.58, 0.24), 0.28)
 
 	for r in range(8):
 		for c in range(8):
@@ -202,10 +201,9 @@ func _draw() -> void:
 			if v != 0:
 				var ctr := sq.get_center()
 				var pc := Color(0.95, 0.75, 0.20) if v == 1 else Color(0.22, 0.56, 0.92)
-				draw_circle(ctr + Vector2(1.5, 2.5), 15.0, Color(0, 0, 0, 0.30))
-				draw_circle(ctr, 15.0, pc)
-				draw_arc(ctr, 10.0, 0, TAU, 18, pc.darkened(0.25), 2.0)
-				draw_arc(ctr, 15.0, 0, TAU, 22, Color(0.14, 0.12, 0.10), 1.5)
+				draw_gloss_orb(self, ctr, 15.0, pc)
+				draw_arc(ctr, 10.0, 0, TAU, 18, pc.darkened(0.28), 1.6)
+				draw_arc(ctr, 15.0, 0, TAU, 22, Color(0.14, 0.12, 0.10), 1.4)
 
 	for dp in _reachable:
 		var ctr := Vector2(OX + dp.x * CELL + CELL * 0.5, OY + dp.y * CELL + CELL * 0.5)
@@ -215,12 +213,12 @@ func _draw() -> void:
 		draw_rect(Rect2(OX + _cursor.x * CELL + 2, OY + _cursor.y * CELL + 2, CELL - 4, CELL - 4), Color(0.95, 0.78, 0.22) if _turn == 1 else Color(0.32, 0.72, 0.98), false, 2.5)
 
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(432, 24, 188, 352), Color(0.06, 0.08, 0.07))
-	draw_rect(Rect2(432, 24, 188, 352), Color(0.68, 0.52, 0.22), false, 1.8)
-	draw_string(f, Vector2(446, 56), "УГОЛКИ", HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
-	draw_string(f, Vector2(446, 98), "Ходів: %d" % _turns_count, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.86, 0.94, 0.86))
-	var ct_lbl := (ConfigManager.t("mg_cor_turn_p1", "Хід Гр.1 (Золоті)") if _turn == 1 else ConfigManager.t("mg_cor_turn_p2", "Хід Гр.2 (Сині)")) if _two_player else "Ваша ціль:"
+	draw_bevel_rect(self, Rect2(432, 24, 188, 352), Color(0.08, 0.10, 0.09), Color(0.68, 0.52, 0.22), 0.24)
+	draw_shadow_string(self, f, Vector2(446, 56), ConfigManager.t("mg_cor_hdr", "УГОЛКИ"), HORIZONTAL_ALIGNMENT_CENTER, 160, 22, Color(0.96, 0.84, 0.42))
+	draw_string(f, Vector2(446, 98), ConfigManager.t("mg_moves", "Ходів: %d") % _turns_count, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.86, 0.94, 0.86))
+	var ct_lbl := (ConfigManager.t("mg_cor_turn_p1", "Хід Гр.1 (Золоті)") if _turn == 1 else ConfigManager.t("mg_cor_turn_p2", "Хід Гр.2 (Сині)")) if _two_player else ConfigManager.t("mg_cor_goal_lbl", "Ваша ціль:")
 	draw_string(f, Vector2(446, 138), ct_lbl, HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30) if _turn == 1 else Color(0.38, 0.76, 1.0))
-	draw_string(f, Vector2(446, 155), "в лівий низ" if (_two_player and _turn == -1) else "верхній правий кут", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.85, 0.88, 0.85))
+	draw_string(f, Vector2(446, 155), ConfigManager.t("mg_cor_bot_left", "в лівий низ") if (_two_player and _turn == -1) else ConfigManager.t("mg_cor_top_right", "верхній правий кут"), HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.85, 0.88, 0.85))
 	draw_mode_btn(self, BTN_MODE, _two_player)
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)
 	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

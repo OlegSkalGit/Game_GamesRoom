@@ -9,6 +9,8 @@ extends Node3D
 #   target pointing, [E]/LMB interaction reach, [F] lantern tap & labyrinth splat throw
 # - Floating downward Landing Target Ring when airborne above balloons, clouds, or terrain
 
+const SPLAY_WEIGHTS := [-0.08, -0.02, 0.05, 0.14]
+
 var _arms_root: Node3D
 var _legs_root: Node3D
 var _left_hand: Node3D
@@ -31,8 +33,16 @@ var _left_tap_t: float = 0.0
 var _land_squash: float = 0.0
 var _was_on_floor: bool = true
 var _pose_init: bool = false
+var _prev_yaw: float = 0.0
+var _yaw_sway: float = 0.0
 var _lh_open: Array[float] = [0.25, 0.28, 0.30, 0.32, 0.25] # index, mid, ring, pinky, thumb
 var _rh_open: Array[float] = [0.25, 0.28, 0.30, 0.32, 0.25]
+
+var _ray_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
+var _ex_typed: Array[RID] = []
+var _foot_ray_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
+var _foot_ray_yaw: float = 1e9
+var _cached_foot_dy: Array[float] = [0.0, 0.0]
 
 var _mat_skin: StandardMaterial3D
 var _mat_cuff: StandardMaterial3D
@@ -40,6 +50,7 @@ var _mat_boot: StandardMaterial3D
 var _mat_sole: StandardMaterial3D
 var _mat_tongue: StandardMaterial3D
 var _mat_accent: StandardMaterial3D
+var _foot_meshes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -52,37 +63,48 @@ func _ready() -> void:
 func _init_materials() -> void:
 	_mat_skin = StandardMaterial3D.new()
 	_mat_skin.albedo_color = Color(0.95, 0.81, 0.70)
-	_mat_skin.roughness = 0.62
+	_mat_skin.roughness = 0.58
 	_mat_skin.metallic = 0.02
+	_mat_skin.rim_enabled = true
+	_mat_skin.rim = 0.24
+	_mat_skin.rim_tint = 0.45
 
 	_mat_cuff = StandardMaterial3D.new()
 	_mat_cuff.albedo_color = Color(0.16, 0.36, 0.56)
-	_mat_cuff.roughness = 0.58
-	_mat_cuff.metallic = 0.08
+	_mat_cuff.roughness = 0.50
+	_mat_cuff.metallic = 0.14
+	_mat_cuff.rim_enabled = true
+	_mat_cuff.rim = 0.16
+	_mat_cuff.rim_tint = 0.35
 
 	_mat_boot = StandardMaterial3D.new()
 	_mat_boot.albedo_color = Color(0.18, 0.42, 0.78)
-	_mat_boot.roughness = 0.50
-	_mat_boot.metallic = 0.05
+	_mat_boot.roughness = 0.44
+	_mat_boot.metallic = 0.08
+	_mat_boot.clearcoat_enabled = true
+	_mat_boot.clearcoat = 0.35
+	_mat_boot.clearcoat_roughness = 0.36
 
 	_mat_sole = StandardMaterial3D.new()
 	_mat_sole.albedo_color = Color(0.96, 0.96, 0.94)
-	_mat_sole.roughness = 0.68
+	_mat_sole.roughness = 0.64
 	_mat_sole.metallic = 0.03
 
 	_mat_tongue = StandardMaterial3D.new()
 	_mat_tongue.albedo_color = Color(0.10, 0.16, 0.30)
-	_mat_tongue.roughness = 0.74
+	_mat_tongue.roughness = 0.72
 	_mat_tongue.metallic = 0.04
 
 	_mat_accent = StandardMaterial3D.new()
 	_mat_accent.albedo_color = Color(0.98, 0.54, 0.14)
-	_mat_accent.roughness = 0.46
-	_mat_accent.metallic = 0.08
+	_mat_accent.roughness = 0.36
+	_mat_accent.metallic = 0.22
+	_mat_accent.clearcoat_enabled = true
+	_mat_accent.clearcoat = 0.42
 
 
-func _add_part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
-	return _add_static_part(parent, mesh, pos, mat, rot_deg, scl)
+func _add_part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE, cast_sh: bool = true) -> MeshInstance3D:
+	return _add_static_part(parent, mesh, pos, mat, rot_deg, scl, cast_sh)
 
 
 func _build_hands() -> void:
@@ -106,14 +128,14 @@ func _build_hands() -> void:
 	_arms_root.add_child(_right_hand)
 
 
-static func _add_static_part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
+static func _add_static_part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE, cast_sh: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.scale = scl
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.ignore_occlusion_culling = true
 	parent.add_child(mi)
 	return mi
@@ -168,7 +190,7 @@ static func create_hand_node(is_right: bool, mat_skin: Material, mat_cuff: Mater
 		tip.height = frad * 2.1
 		tip.radial_segments = 10
 		tip.rings = 6
-		_add_static_part(fpiv, tip, Vector3(0.0, -0.032, 0.016), mat_skin, Vector3(72.0, 0.0, 0.0), Vector3(0.95, 1.05, 1.12))
+		_add_static_part(fpiv, tip, Vector3(0.0, -0.032, 0.016), mat_skin, Vector3(72.0, 0.0, 0.0), Vector3(0.95, 1.05, 1.12), false)
 		fingers.append(fpiv)
 
 	var th_piv := Node3D.new()
@@ -195,6 +217,32 @@ func _build_feet() -> void:
 	_legs_root.name = "LegsRoot"
 	add_child(_legs_root)
 
+	# Build shared foot primitive meshes once (halves GPU mesh resources across Left/Right sneakers)
+	var sole_m := CapsuleMesh.new()
+	sole_m.radius = 0.064; sole_m.height = 0.275; sole_m.radial_segments = 14
+	var toe_bumper_m := SphereMesh.new()
+	toe_bumper_m.radius = 0.064; toe_bumper_m.height = 0.072; toe_bumper_m.radial_segments = 14; toe_bumper_m.rings = 6
+	var toe_m := SphereMesh.new()
+	toe_m.radius = 0.062; toe_m.height = 0.088; toe_m.radial_segments = 14; toe_m.rings = 8
+	var mid_m := SphereMesh.new()
+	mid_m.radius = 0.060; mid_m.height = 0.11; mid_m.radial_segments = 14; mid_m.rings = 8
+	var heel_m := CapsuleMesh.new()
+	heel_m.radius = 0.054; heel_m.height = 0.135; heel_m.radial_segments = 12
+	var cuff_m := TorusMesh.new()
+	cuff_m.inner_radius = 0.036; cuff_m.outer_radius = 0.058; cuff_m.rings = 14; cuff_m.ring_segments = 8
+	var tab_m := BoxMesh.new()
+	tab_m.size = Vector3(0.044, 0.046, 0.022)
+	var tongue_m := BoxMesh.new()
+	tongue_m.size = Vector3(0.062, 0.024, 0.112)
+	var lace_m := CapsuleMesh.new()
+	lace_m.radius = 0.0075; lace_m.height = 0.068; lace_m.radial_segments = 8
+	var stripe_m := CapsuleMesh.new()
+	stripe_m.radius = 0.009; stripe_m.height = 0.115; stripe_m.radial_segments = 8
+	_foot_meshes = {
+		"sole": sole_m, "bumper": toe_bumper_m, "toe": toe_m, "mid": mid_m, "heel": heel_m,
+		"cuff": cuff_m, "tab": tab_m, "tongue": tongue_m, "lace": lace_m, "stripe": stripe_m,
+	}
+
 	_left_foot = _build_sculpted_foot(false)
 	_left_foot.name = "LeftFoot"
 	_legs_root.add_child(_left_foot)
@@ -209,74 +257,32 @@ func _build_sculpted_foot(is_right: bool) -> Node3D:
 	var side := 1.0 if is_right else -1.0
 
 	# Sculpted white athletic rubber midsole & rounded front toe bumper
-	var sole_m := CapsuleMesh.new()
-	sole_m.radius = 0.064
-	sole_m.height = 0.275
-	sole_m.radial_segments = 14
-	_add_part(root, sole_m, Vector3(0.0, 0.030, -0.020), _mat_sole, Vector3(90.0, 0.0, 0.0), Vector3(1.08, 1.04, 0.44))
-
-	var toe_bumper_m := SphereMesh.new()
-	toe_bumper_m.radius = 0.064
-	toe_bumper_m.height = 0.072
-	toe_bumper_m.radial_segments = 14
-	toe_bumper_m.rings = 6
-	_add_part(root, toe_bumper_m, Vector3(-side * 0.004, 0.046, -0.106), _mat_sole, Vector3(-8.0, 0.0, 0.0), Vector3(0.98, 0.72, 1.02))
+	_add_part(root, _foot_meshes["sole"] as Mesh, Vector3(0.0, 0.030, -0.020), _mat_sole, Vector3(90.0, 0.0, 0.0), Vector3(1.08, 1.04, 0.44))
+	_add_part(root, _foot_meshes["bumper"] as Mesh, Vector3(-side * 0.004, 0.046, -0.106), _mat_sole, Vector3(-8.0, 0.0, 0.0), Vector3(0.98, 0.72, 1.02), false)
 
 	# Sporty cobalt sneaker upper (forefoot + midfoot arch + heel cup)
-	var toe_m := SphereMesh.new()
-	toe_m.radius = 0.062
-	toe_m.height = 0.088
-	toe_m.radial_segments = 14
-	toe_m.rings = 8
-	_add_part(root, toe_m, Vector3(-side * 0.004, 0.056, -0.082), _mat_boot, Vector3(4.0, 0.0, 0.0), Vector3(1.01, 0.74, 1.24))
-
-	var mid_m := SphereMesh.new()
-	mid_m.radius = 0.060
-	mid_m.height = 0.11
-	mid_m.radial_segments = 14
-	mid_m.rings = 8
-	_add_part(root, mid_m, Vector3(0.0, 0.070, -0.012), _mat_boot, Vector3(-14.0, 0.0, 0.0), Vector3(0.96, 0.78, 1.32))
-
-	var heel_m := CapsuleMesh.new()
-	heel_m.radius = 0.054
-	heel_m.height = 0.135
-	heel_m.radial_segments = 12
-	_add_part(root, heel_m, Vector3(0.0, 0.092, 0.058), _mat_boot, Vector3(10.0, 0.0, 0.0), Vector3(0.96, 1.0, 1.05))
+	_add_part(root, _foot_meshes["toe"] as Mesh, Vector3(-side * 0.004, 0.056, -0.082), _mat_boot, Vector3(4.0, 0.0, 0.0), Vector3(1.01, 0.74, 1.24))
+	_add_part(root, _foot_meshes["mid"] as Mesh, Vector3(0.0, 0.070, -0.012), _mat_boot, Vector3(-14.0, 0.0, 0.0), Vector3(0.96, 0.78, 1.32))
+	_add_part(root, _foot_meshes["heel"] as Mesh, Vector3(0.0, 0.092, 0.058), _mat_boot, Vector3(10.0, 0.0, 0.0), Vector3(0.96, 1.0, 1.05))
 
 	# Padded white ankle collar + bright orange heel stabilizer tab
-	var cuff_m := TorusMesh.new()
-	cuff_m.inner_radius = 0.036
-	cuff_m.outer_radius = 0.058
-	cuff_m.rings = 14
-	cuff_m.ring_segments = 8
-	_add_part(root, cuff_m, Vector3(0.0, 0.138, 0.064), _mat_sole, Vector3(8.0, 0.0, 0.0), Vector3(0.98, 0.62, 1.04))
-
-	var tab_m := BoxMesh.new()
-	tab_m.size = Vector3(0.044, 0.046, 0.022)
-	_add_part(root, tab_m, Vector3(0.0, 0.118, 0.116), _mat_accent, Vector3(16.0, 0.0, 0.0))
+	_add_part(root, _foot_meshes["cuff"] as Mesh, Vector3(0.0, 0.138, 0.064), _mat_sole, Vector3(8.0, 0.0, 0.0), Vector3(0.98, 0.62, 1.04), false)
+	_add_part(root, _foot_meshes["tab"] as Mesh, Vector3(0.0, 0.118, 0.116), _mat_accent, Vector3(16.0, 0.0, 0.0), Vector3.ONE, false)
 
 	# Dark mesh sneaker tongue ("язичок") + 3 white athletic shoelaces ("шнурівки")
-	var tongue_m := BoxMesh.new()
-	tongue_m.size = Vector3(0.062, 0.024, 0.112)
-	_add_part(root, tongue_m, Vector3(0.0, 0.100, -0.024), _mat_tongue, Vector3(-28.0, 0.0, 0.0))
+	_add_part(root, _foot_meshes["tongue"] as Mesh, Vector3(0.0, 0.100, -0.024), _mat_tongue, Vector3(-28.0, 0.0, 0.0), Vector3.ONE, false)
 
-	var lace_m := CapsuleMesh.new()
-	lace_m.radius = 0.0075
-	lace_m.height = 0.068
-	lace_m.radial_segments = 8
+	var lace_m := _foot_meshes["lace"] as Mesh
 	for li: int in range(3):
 		var u := float(li)
 		var lz := -0.058 + u * 0.026
 		var ly := 0.092 + u * 0.013
-		_add_part(root, lace_m, Vector3(0.0, ly, lz), _mat_sole, Vector3(0.0, 12.0 if li % 2 == 0 else -12.0, 90.0))
+		_add_part(root, lace_m, Vector3(0.0, ly, lz), _mat_sole, Vector3(0.0, 12.0 if li % 2 == 0 else -12.0, 90.0), Vector3.ONE, false)
 
 	# Side sporty accent stripes along sneaker sides
-	var stripe_m := CapsuleMesh.new()
-	stripe_m.radius = 0.009
-	stripe_m.height = 0.115
-	stripe_m.radial_segments = 8
-	_add_part(root, stripe_m, Vector3(-0.058, 0.066, -0.008), _mat_accent, Vector3(82.0, -8.0, 0.0))
-	_add_part(root, stripe_m, Vector3(0.058, 0.066, -0.008), _mat_accent, Vector3(82.0, 8.0, 0.0))
+	var stripe_m := _foot_meshes["stripe"] as Mesh
+	_add_part(root, stripe_m, Vector3(-0.058, 0.066, -0.008), _mat_accent, Vector3(82.0, -8.0, 0.0), Vector3.ONE, false)
+	_add_part(root, stripe_m, Vector3(0.058, 0.066, -0.008), _mat_accent, Vector3(82.0, 8.0, 0.0), Vector3.ONE, false)
 
 	return root
 
@@ -377,10 +383,17 @@ func update_pose(
 	if in_water:
 		_swim_phase += delta * (4.4 if horiz_speed > 0.8 else 2.2)
 
-	var ex_typed: Array[RID] = []
+	var yaw_delta := wrapf(yaw - _prev_yaw, -PI, PI) if _pose_init else 0.0
+	_prev_yaw = yaw
+	var target_sway := clampf(yaw_delta * 2.2, -0.055, 0.055) if delta > 0.0001 else 0.0
+	_yaw_sway = lerpf(_yaw_sway, target_sway, clampf(delta * 12.0, 0.0, 1.0))
+
+	_ex_typed.clear()
 	for r in exclude_rids:
 		if r is RID:
-			ex_typed.append(r)
+			_ex_typed.append(r)
+	_ray_query.collision_mask = 5
+	_ray_query.exclude = _ex_typed
 
 	# Feet track body yaw flat on ground/canopy and conform cleanly to local trail/cobble height
 	if _legs_root:
@@ -405,23 +418,20 @@ func update_pose(
 			r_rot.x = sr * (0.34 if sprinting else 0.22) * minf(move_amt, 1.2) + land_curve * 0.26
 
 			if world_space != null and visible_body and global_position.y > -72.0:
-				var fy_basis := Basis(Vector3.UP, yaw)
-				for fi: int in range(2):
-					var loc_p := l_off if fi == 0 else r_off
-					var w_foot := global_position + fy_basis * Vector3(loc_p.x, 0.0, loc_p.z)
-					var fq := PhysicsRayQueryParameters3D.create(
-						Vector3(w_foot.x, global_position.y + 0.58, w_foot.z),
-						Vector3(w_foot.x, global_position.y - 0.52, w_foot.z),
-						5
-					)
-					fq.exclude = ex_typed
-					var fhit := world_space.intersect_ray(fq)
-					if not fhit.is_empty():
-						var fdy := clampf((fhit["position"] as Vector3).y - global_position.y, -0.10, 0.28)
-						if fi == 0:
-							l_off.y += fdy
-						else:
-							r_off.y += fdy
+				var need_ray := horiz_speed >= 0.05 or _foot_ray_pos.distance_squared_to(global_position) >= 0.0004 or absf(yaw - _foot_ray_yaw) >= 0.01
+				if need_ray:
+					_foot_ray_pos = global_position
+					_foot_ray_yaw = yaw
+					var fy_basis := Basis(Vector3.UP, yaw)
+					for fi: int in range(2):
+						var loc_p := l_off if fi == 0 else r_off
+						var w_foot := global_position + fy_basis * Vector3(loc_p.x, 0.0, loc_p.z)
+						_ray_query.from = Vector3(w_foot.x, global_position.y + 0.58, w_foot.z)
+						_ray_query.to = Vector3(w_foot.x, global_position.y - 0.52, w_foot.z)
+						var fhit := world_space.intersect_ray(_ray_query)
+						_cached_foot_dy[fi] = clampf((fhit["position"] as Vector3).y - global_position.y, -0.10, 0.28) if not fhit.is_empty() else 0.0
+				l_off.y += _cached_foot_dy[0]
+				r_off.y += _cached_foot_dy[1]
 		else:
 			var air_tuck := clampf(-vel.y * 0.014, -0.06, 0.09)
 			var kick := sin(_walk_phase) * (0.04 if is_gliding else 0.07)
@@ -435,10 +445,11 @@ func update_pose(
 			l_rot.x = -0.22 + kick * 2.2
 			r_rot.x = -0.22 - kick * 2.2
 
-		_left_foot.position = _left_foot.position.lerp(l_off, clampf(delta * 18.0, 0.0, 1.0))
-		_right_foot.position = _right_foot.position.lerp(r_off, clampf(delta * 18.0, 0.0, 1.0))
-		_left_foot.rotation = l_rot
-		_right_foot.rotation = r_rot
+		var foot_k := 1.0 if (not _pose_init or delta <= 0.0001) else clampf(delta * 18.0, 0.0, 1.0)
+		_left_foot.position = _left_foot.position.lerp(l_off, foot_k)
+		_right_foot.position = _right_foot.position.lerp(r_off, foot_k)
+		_left_foot.rotation = _left_foot.rotation.lerp(l_rot, foot_k)
+		_right_foot.rotation = _right_foot.rotation.lerp(r_rot, foot_k)
 		_left_foot.scale = Vector3(1.0, squash_sc, 1.0)
 		_right_foot.scale = Vector3(1.0, squash_sc, 1.0)
 
@@ -612,6 +623,13 @@ func update_pose(
 				lerpf(rf_tgt[4], 0.72, reach_curve)
 			]
 
+		# Soft turn-inertia sway on hands when rotating camera
+		if absf(_yaw_sway) > 0.0005:
+			lh_pos.x += _yaw_sway * 0.42
+			rh_pos.x += _yaw_sway * 0.42
+			lh_rot.z -= _yaw_sway * 1.4
+			rh_rot.z -= _yaw_sway * 1.4
+
 		var hand_k := 1.0 if (not _pose_init or delta <= 0.0001) else clampf(delta * 15.0, 0.0, 1.0)
 		var fast_act := throw_active or _reach_t > 0.0
 		var rh_k := 1.0 if (not _pose_init or delta <= 0.0001) else clampf(delta * (24.0 if fast_act else 15.0), 0.0, 1.0)
@@ -629,10 +647,9 @@ func update_pose(
 			_drop_ring.visible = false
 		else:
 			var from_p := global_position + Vector3(0.0, 0.25, 0.0)
-			var to_p := from_p - Vector3(0.0, 32.0, 0.0)
-			var rq := PhysicsRayQueryParameters3D.create(from_p, to_p, 5)
-			rq.exclude = ex_typed
-			var hit := world_space.intersect_ray(rq)
+			_ray_query.from = from_p
+			_ray_query.to = from_p - Vector3(0.0, 32.0, 0.0)
+			var hit := world_space.intersect_ray(_ray_query)
 			if hit.is_empty():
 				_drop_ring.visible = false
 			else:
@@ -657,11 +674,10 @@ func update_pose(
 func _pose_fingers(delta: float, fingers: Array[Node3D], thumb: Node3D, is_right: bool, tgt: Array[float], cur: Array[float], speed_mul: float = 16.0) -> void:
 	var k := 1.0 if (not _pose_init or delta <= 0.0001) else clampf(delta * speed_mul, 0.0, 1.0)
 	var thumb_side := -1.0 if is_right else 1.0
-	var splay_weights := [-0.08, -0.02, 0.05, 0.14]
 	for fi: int in range(mini(4, fingers.size())):
 		var v := lerpf(cur[fi], clampf(tgt[fi], 0.0, 1.0), k)
 		cur[fi] = v
-		fingers[fi].rotation = Vector3(v * 1.42, 0.0, thumb_side * splay_weights[fi] * v)
+		fingers[fi].rotation = Vector3(v * 1.42, 0.0, thumb_side * SPLAY_WEIGHTS[fi] * v)
 	if is_instance_valid(thumb):
 		var tv := lerpf(cur[4], clampf(tgt[4], 0.0, 1.0), k)
 		cur[4] = tv

@@ -11,7 +11,7 @@ layout(push_constant, std430) uniform Params {
 	vec2 raster_size;
 	vec2 sun_uv;
 	vec4 ray_color; // rgb = tint, a = strength
-	vec4 cfg;       // x = density, y = decay, z = weight, w = pass_mode (0 fast 8-sample, 1 crisp 16-sample, 2 full-res blend)
+	vec4 cfg;       // x = density (or pass-2 blur step in full-res px), y = decay, z = weight, w = pass_mode (0 fast 8-sample, 1 crisp 16-sample, 2 full-res blend)
 } params;
 
 float ign(vec2 p) {
@@ -38,8 +38,9 @@ void main() {
 		}
 
 		int sample_count = (params.cfg.w < 0.5) ? 8 : 16;
-		float step_weight = params.cfg.z * (16.0 / float(sample_count));
-		float decay_step = pow(params.cfg.y, 16.0 / float(sample_count));
+		float scale_k = 16.0 / float(sample_count);
+		float step_weight = params.cfg.z * scale_k;
+		float decay_step = pow(max(params.cfg.y, 0.0001), scale_k);
 		vec2 delta = (uv - params.sun_uv) * (params.cfg.x / float(sample_count));
 		vec2 cur_uv = uv - delta * ign(vec2(gid));
 		float illum = 1.0;
@@ -47,10 +48,13 @@ void main() {
 
 		for (int i = 0; i < sample_count; i++) {
 			cur_uv -= delta;
-			if (all(greaterThanEqual(cur_uv, vec2(0.0))) && all(lessThanEqual(cur_uv, vec2(1.0)))) {
-				vec2 suv = clamp(cur_uv, texel, 1.0 - texel);
-				float d = textureLod(depth_tex, suv, 0.0).r;
-				float sky_mask = 1.0 - smoothstep(0.00001, 0.00014, d);
+			if (any(lessThan(cur_uv, vec2(0.0))) || any(greaterThan(cur_uv, vec2(1.0)))) {
+				break;
+			}
+			vec2 suv = clamp(cur_uv, texel, 1.0 - texel);
+			float d = textureLod(depth_tex, suv, 0.0).r;
+			float sky_mask = 1.0 - smoothstep(0.00001, 0.00014, d);
+			if (sky_mask > 0.001) {
 				vec3 c = textureLod(src_tex, suv, 0.0).rgb;
 				float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
 				vec3 shaft = min(c, vec3(2.4)) * smoothstep(0.18, 1.15, luma) * sky_mask;
@@ -59,16 +63,20 @@ void main() {
 			illum *= decay_step;
 		}
 
-		vec3 tinted = accum * params.ray_color.rgb * params.ray_color.a * dist_mask;
+		// Soft edge vignette so shafts never hard-clip near screen borders
+		vec2 edge_d = min(uv, 1.0 - uv);
+		float edge_fade = smoothstep(0.0, 0.05, min(edge_d.x, edge_d.y));
+		vec3 tinted = accum * params.ray_color.rgb * params.ray_color.a * dist_mask * (0.45 + 0.55 * edge_fade);
 		tinted = tinted / (1.0 + tinted * 0.42);
 		imageStore(dst_image, gid, vec4(tinted, 1.0));
 	} else {
-		vec2 ht = texel * 1.5;
-		vec3 ray = textureLod(src_tex, uv, 0.0).rgb * 0.40;
-		ray += textureLod(src_tex, uv + vec2(ht.x, 0.0), 0.0).rgb * 0.15;
-		ray += textureLod(src_tex, uv - vec2(ht.x, 0.0), 0.0).rgb * 0.15;
-		ray += textureLod(src_tex, uv + vec2(0.0, ht.y), 0.0).rgb * 0.15;
-		ray += textureLod(src_tex, uv - vec2(0.0, ht.y), 0.0).rgb * 0.15;
+		// 4-tap bilinear diagonal tent filter scaled to scratch resolution (smooths quarter-res cleanly in 4 taps vs 5)
+		vec2 ht = texel * max(params.cfg.x, 1.25);
+		vec3 ray = textureLod(src_tex, uv + vec2(ht.x, ht.y), 0.0).rgb;
+		ray += textureLod(src_tex, uv + vec2(-ht.x, ht.y), 0.0).rgb;
+		ray += textureLod(src_tex, uv + vec2(ht.x, -ht.y), 0.0).rgb;
+		ray += textureLod(src_tex, uv + vec2(-ht.x, -ht.y), 0.0).rgb;
+		ray *= 0.25;
 
 		vec4 base_col = imageLoad(dst_image, gid);
 		imageStore(dst_image, gid, vec4(base_col.rgb + ray, base_col.a));

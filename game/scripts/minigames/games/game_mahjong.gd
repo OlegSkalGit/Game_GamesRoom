@@ -18,7 +18,7 @@ var _won_board: bool = false
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_mahjong", "Маджонг Пасьянс")
+	return ConfigManager.t("g_mahjong", "Маджонг")
 
 
 func get_controls_hint() -> String:

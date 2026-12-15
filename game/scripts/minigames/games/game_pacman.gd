@@ -159,11 +159,11 @@ func _get_step_interval() -> float:
 
 
 func get_game_title() -> String:
-	return "Пак-Лабіринт"
+	return ConfigManager.t("g_pacman", "Ласун")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — рух | Зберіть усі точки у 8 лабіринтах! | PgUp/PgDn — лабіринт | R — заново"
+	return ConfigManager.t("mg_hint_pacman", "WASD / Стрілки — рух | Зберіть усі точки у 8 лабіринтах! | PgUp/PgDn — лабіринт | R — заново")
 
 
 func reset_game() -> void:
@@ -308,7 +308,7 @@ func step_game(delta: float) -> void:
 					AudioSfx.play_hit()
 					if _lives <= 0:
 						game_over = true
-						status_changed.emit("Спіймано!")
+						status_changed.emit(ConfigManager.t("mg_pm_caught", "Спіймано!"))
 					else:
 						_reset_positions()
 					break
@@ -320,7 +320,7 @@ func step_game(delta: float) -> void:
 			_load_maze()
 
 	if not game_over:
-		status_changed.emit("Лабіринт %d/%d  |  Життів: %d  |  Точок: %d" % [_level, MAPS.size(), _lives, _dots.size() + _pills.size()])
+		status_changed.emit(ConfigManager.t("mg_pm_hud", "Лабіринт %d/%d  |  Життів: %d  |  Точок: %d") % [_level, MAPS.size(), _lives, _dots.size() + _pills.size()])
 	queue_redraw()
 
 
@@ -364,33 +364,44 @@ func _draw() -> void:
 	var frac := clampf(_step_t / _get_step_interval(), 0.0, 1.0)
 	var p_smooth := Vector2(_p_prev).lerp(Vector2(_p_pos), frac)
 	var pc := _cell_center(p_smooth)
-	draw_circle(pc, 10.5, Color(1.0, 0.88, 0.14))
-	var mouth := 0.15 + absf(sin(_anim_t * 14.0)) * 0.52
+	# Original Neon Cyber-Orb explorer with pulsing plasma core and directional visor
+	var pulse := 0.85 + absf(sin(_anim_t * 10.0)) * 0.25
+	draw_circle(pc, 11.5 * pulse, Color(0.10, 0.78, 0.96, 0.28))
+	draw_circle(pc, 9.8, Color(0.14, 0.88, 0.98))
+	draw_circle(pc, 6.5, Color(0.55, 0.96, 1.0))
 	var ang := Vector2(_p_dir).angle()
+	var fwd := Vector2.from_angle(ang)
+	var rgt := Vector2(-fwd.y, fwd.x)
 	draw_colored_polygon(PackedVector2Array([
-		pc,
-		pc + Vector2.from_angle(ang - mouth) * 11.2,
-		pc + Vector2.from_angle(ang + mouth) * 11.2
-	]), Color(0.02, 0.02, 0.07))
+		pc + fwd * 11.0,
+		pc + fwd * 2.0 + rgt * 6.0,
+		pc - fwd * 2.0,
+		pc + fwd * 2.0 - rgt * 6.0
+	]), Color(0.98, 0.96, 0.42))
 
 	for g in _ghosts:
 		var gs := Vector2(g["prev"]).lerp(Vector2(g["pos"]), frac)
 		var gp := _cell_center(gs)
 		var scared := _fright_t > 0.0
 		var flash := scared and _fright_t < 2.0 and int(_anim_t * 10.0) % 2 == 0
-		var gcol: Color = Color(0.92, 0.94, 1.0) if flash else (Color(0.16, 0.34, 0.95) if scared else g["color"])
-		draw_circle(gp + Vector2(0, -1), 10.0, gcol)
-		draw_rect(Rect2(gp - Vector2(10, 1), Vector2(20, 9)), gcol)
-		for sc_i in range(3):
-			draw_circle(gp + Vector2(-6.6 + float(sc_i) * 6.6, 8.0), 3.3, gcol)
+		var gcol: Color = Color(0.92, 0.94, 1.0) if flash else (Color(0.18, 0.42, 0.95) if scared else g["color"])
+		# Original Geometric Security Patrol Drone (octagonal hull + stabilizer fins)
+		var spin := 0.0 if scared else sin(_anim_t * 6.0) * 0.8
+		draw_colored_polygon(PackedVector2Array([
+			gp + Vector2(0.0, -10.5),
+			gp + Vector2(10.0, -2.5),
+			gp + Vector2(7.5, 9.0 + spin),
+			gp + Vector2(-7.5, 9.0 - spin),
+			gp + Vector2(-10.0, -2.5)
+		]), gcol)
+		draw_rect(Rect2(gp - Vector2(6.5, 4.0), Vector2(13.0, 5.0)), Color(0.05, 0.07, 0.14))
 		if scared:
-			draw_circle(gp + Vector2(-3.5, -2), 1.8, Color.WHITE)
-			draw_circle(gp + Vector2(3.5, -2), 1.8, Color.WHITE)
+			draw_circle(gp + Vector2(-3.0, -1.5), 1.6, Color(0.60, 0.85, 1.0))
+			draw_circle(gp + Vector2(3.0, -1.5), 1.6, Color(0.60, 0.85, 1.0))
 		else:
-			var gd := Vector2(g["dir"]) * 1.4
-			draw_circle(gp + Vector2(-3.5, -2), 2.8, Color.WHITE)
-			draw_circle(gp + Vector2(3.5, -2), 2.8, Color.WHITE)
-			draw_circle(gp + Vector2(-3.5, -2) + gd, 1.4, Color(0.08, 0.15, 0.45))
-			draw_circle(gp + Vector2(3.5, -2) + gd, 1.4, Color(0.08, 0.15, 0.45))
+			var gd := Vector2(g["dir"]) * 1.8
+			draw_circle(gp + gd + Vector2(0.0, -1.5), 2.5, Color(1.0, 0.32, 0.32) if flash else Color(0.96, 0.98, 1.0))
+			draw_line(gp + Vector2(-11.0, -1.0), gp + Vector2(-8.0, -1.0), gcol.lightened(0.3), 2.0)
+			draw_line(gp + Vector2(8.0, -1.0), gp + Vector2(11.0, -1.0), gcol.lightened(0.3), 2.0)
 
 	draw_game_over_banner()

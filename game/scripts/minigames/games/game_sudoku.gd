@@ -27,11 +27,11 @@ const BTN_NUMS_OY := 146.0
 
 
 func get_game_title() -> String:
-	return "Судоку"
+	return ConfigManager.t("g_sudoku", "Судоку")
 
 
 func get_controls_hint() -> String:
-	return "Миша/Стрілки — клітинка | 1-9 — цифра | N — нотатки | H — підказка | PgUp/PgDn — завдання (%d)" % NUM_STAGES
+	return ConfigManager.t("mg_hint_sudoku", "Миша/Стрілки — клітинка | 1-9 — цифра | N — нотатки | H — підказка | PgUp/PgDn — завдання")
 
 
 func reset_game() -> void:
@@ -148,7 +148,7 @@ func _build_puzzle(d_idx: int, st: int = -1) -> void:
 			g_test[p.y][p.x] = backup
 
 	_sel = cells[0]
-	status_changed.emit("%s #%d/%d | Порожніх: %d (унікальний розв'язок!)" % [DIFFS[_diff_idx]["name"], _stage, NUM_STAGES, removed])
+	status_changed.emit(ConfigManager.t("mg_su_start", "%s #%d/%d | Порожніх: %d (унікальний розв'язок!)") % [ConfigManager.t("mg_su_d%d" % _diff_idx, str(DIFFS[_diff_idx]["name"])), _stage, NUM_STAGES, removed])
 	queue_redraw()
 
 
@@ -207,9 +207,9 @@ func _check_win() -> void:
 		game_over = true
 		add_score(400)
 		AudioSfx.play_fanfare()
-		status_changed.emit("СУДОКУ #%d ВИРІШЕНО!" % _stage)
+		status_changed.emit(ConfigManager.t("mg_su_win", "СУДОКУ #%d ВИРІШЕНО!") % _stage)
 	else:
-		status_changed.emit("%s #%d | Залишилось: %d | Помилок: %d" % [DIFFS[_diff_idx]["name"], _stage, rem, _mistakes])
+		status_changed.emit(ConfigManager.t("mg_su_hud", "%s #%d | Залишилось: %d | Помилок: %d") % [ConfigManager.t("mg_su_d%d" % _diff_idx, str(DIFFS[_diff_idx]["name"])), _stage, rem, _mistakes])
 
 
 func on_mouse_click(pos: Vector2) -> void:
@@ -300,10 +300,10 @@ func _draw() -> void:
 
 	draw_rect(Rect2(414, 24, 204, 351), Color(0.09, 0.11, 0.16))
 	draw_rect(Rect2(414, 24, 204, 351), Color(0.75, 0.60, 0.26), false, 2.0)
-	draw_string(f, Vector2(420, 56), "СУДОКУ #%d/%d" % [_stage, NUM_STAGES], HORIZONTAL_ALIGNMENT_CENTER, 192, 17, Color(0.98, 0.84, 0.34))
-	draw_string(f, Vector2(420, 78), "Вирішено: %d" % _solved_lvls.size(), HORIZONTAL_ALIGNMENT_CENTER, 192, 12, Color(0.45, 0.94, 0.56))
+	draw_string(f, Vector2(420, 56), ConfigManager.t("mg_su_hdr", "СУДОКУ #%d/%d") % [_stage, NUM_STAGES], HORIZONTAL_ALIGNMENT_CENTER, 192, 17, Color(0.98, 0.84, 0.34))
+	draw_string(f, Vector2(420, 78), ConfigManager.t("mg_su_solved_cnt", "Вирішено: %d") % _solved_lvls.size(), HORIZONTAL_ALIGNMENT_CENTER, 192, 12, Color(0.45, 0.94, 0.56))
 	for i in range(DIFFS.size()):
-		draw_ui_btn(self, Rect2(424.0 + float(i) * 62.0, 92.0, 58.0, 32.0), DIFFS[i]["name"], _diff_idx == i)
+		draw_ui_btn(self, Rect2(424.0 + float(i) * 62.0, 92.0, 58.0, 32.0), ConfigManager.t("mg_su_d%d" % i, str(DIFFS[i]["name"])), _diff_idx == i)
 	for d in range(1, 10):
 		var r := (d - 1) / 3
 		var c := (d - 1) % 3

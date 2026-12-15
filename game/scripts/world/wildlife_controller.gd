@@ -205,15 +205,21 @@ func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT) -> v
 			var mi := n as MeshInstance3D
 			if mi.name.ends_with("_LOD1"):
 				mi.visible = false
-			elif coat_color != Color.TRANSPARENT and mi.mesh != null:
+			elif mi.mesh != null:
 				for s in range(mi.mesh.get_surface_count()):
 					var mat := mi.get_active_material(s)
 					if mat is StandardMaterial3D:
-						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-						dup.albedo_color = coat_color
-						dup.roughness = 0.72
-						dup.metallic = 0.0
-						mi.set_surface_override_material(s, dup)
+						var sm := mat as StandardMaterial3D
+						var need_dup := (coat_color != Color.TRANSPARENT) or (sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK)
+						if need_dup:
+							var dup := sm.duplicate() as StandardMaterial3D
+							if coat_color != Color.TRANSPARENT:
+								dup.albedo_color = coat_color
+								dup.roughness = 0.72
+								dup.metallic = 0.0
+							if dup.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+								dup.cull_mode = BaseMaterial3D.CULL_BACK
+							mi.set_surface_override_material(s, dup)
 		for c in n.get_children():
 			stack.append(c)
 

@@ -1,6 +1,6 @@
 extends MinigameBase
 
-# Вовк та яйця (класична аркада у стилі «Ну, постривай!»):
+# Вовк та яйця (фермерська аркада):
 # - Керування: Q/4 (верх ліво), A/1 (низ ліво), E/6 (верх право), D/3 (низ право) + NumPad 1/3/4/6 + клік
 # - 20 рівнів, по 3 життя та по 50 яєць на рівень
 # - Яйце безперервно котиться по поличці (на 1-му рівні повний прохід за 1*3 = 3.0 с без візуальних пауз)
@@ -74,7 +74,7 @@ static func _chute_geom(chute: int) -> Dictionary:
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_wolfeggs", "Вовк та яйця")
+	return ConfigManager.t("g_wolfeggs", "Яйцелов")
 
 
 func get_controls_hint() -> String:
@@ -552,7 +552,7 @@ func _draw_wolf() -> void:
 		draw_line(hip, knee, Color(0.10, 0.10, 0.13), 11.0)
 		draw_line(knee, foot + Vector2(0.0, -4.0), Color(0.10, 0.10, 0.13), 10.0)
 
-	# Iconic magenta-pink shirt torso
+	# Forest-green farmer vest torso
 	var shoulder := wp + Vector2(lean_x, -86.0)
 	var waist := wp + Vector2(lean_x * 0.35, -42.0)
 	var shirt := PackedVector2Array([
@@ -561,9 +561,9 @@ func _draw_wolf() -> void:
 		waist + Vector2(16.0, 4.0),
 		waist + Vector2(-16.0, 4.0),
 	])
-	draw_colored_polygon(shirt, Color(0.90, 0.24, 0.72))
-	draw_polyline(shirt, Color(0.16, 0.06, 0.14), 1.8, true)
-	draw_line(shoulder + Vector2(3.0 * side_mix, 4.0), waist + Vector2(2.0 * side_mix, 2.0), Color(0.55, 0.10, 0.42), 1.6)
+	draw_colored_polygon(shirt, Color(0.18, 0.56, 0.28))
+	draw_polyline(shirt, Color(0.08, 0.22, 0.11), 1.8, true)
+	draw_line(shoulder + Vector2(3.0 * side_mix, 4.0), waist + Vector2(2.0 * side_mix, 2.0), Color(0.10, 0.34, 0.16), 1.6)
 
 	# Wolf Head, Ears, Shaggy Hair, Snout & Smile
 	var head := shoulder + Vector2(4.0 * side_mix, -22.0)
@@ -594,7 +594,7 @@ func _draw_wolf() -> void:
 	var b_bounce := sin(_catch_flash * PI) * 8.0
 	var bpos := basket_base + Vector2(-42.0 * side_mix * 0.45, b_bounce)
 
-	draw_line(shoulder + Vector2(8.0 * side_mix, 6.0), bpos + Vector2(-12.0 * side_mix, 2.0), Color(0.90, 0.24, 0.72), 6.5)
+	draw_line(shoulder + Vector2(8.0 * side_mix, 6.0), bpos + Vector2(-12.0 * side_mix, 2.0), Color(0.18, 0.56, 0.28), 6.5)
 	draw_circle(bpos + Vector2(-12.0 * side_mix, 2.0), 4.5, Color(0.62, 0.64, 0.68))
 
 	# Woven brown basket angled slightly open upward
@@ -764,7 +764,7 @@ func draw_wall_preview(ci: CanvasItem, rect: Rect2, anim_t: float) -> void:
 	# Cartoon Wolf & Basket + moving egg
 	var swing := sin(anim_t * 2.4)
 	var wx := cx + swing * rect.size.x * 0.08
-	ci.draw_rect(Rect2(wx - 7.0, bot - 28.0, 14.0, 18.0), Color(0.90, 0.24, 0.72))
+	ci.draw_rect(Rect2(wx - 7.0, bot - 28.0, 14.0, 18.0), Color(0.18, 0.56, 0.28))
 	ci.draw_circle(Vector2(wx, bot - 34.0), 8.0, Color(0.60, 0.62, 0.66))
 	ci.draw_rect(Rect2(wx + (10.0 if swing >= 0.0 else -24.0), bot - 22.0, 14.0, 9.0), Color(0.78, 0.54, 0.22))
 	var ex_p := cx - rect.size.x * 0.28 + fmod(anim_t * 18.0, 22.0)

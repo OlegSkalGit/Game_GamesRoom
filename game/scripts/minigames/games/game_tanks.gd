@@ -47,11 +47,11 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Танчики"
+	return ConfigManager.t("g_tanks", "Танчики")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — танк | Пробіл — постріл | PgUp/PgDn — карта (%d) | Захищайте штаб!" % MAPS.size()
+	return ConfigManager.t("mg_hint_tanks", "WASD / Стрілки — танк | Пробіл — постріл | PgUp/PgDn — карта | Захищайте штаб!")
 
 
 func reset_game() -> void:
@@ -258,7 +258,7 @@ func step_game(delta: float) -> void:
 				_bullets.remove_at(bi)
 				game_over = true
 				AudioSfx.play_hit()
-				status_changed.emit("ШТАБ ЗНИЩЕНО!")
+				status_changed.emit(ConfigManager.t("mg_tk_hq_lost", "ШТАБ ЗНИЩЕНО!"))
 				break
 
 		if bool(b["from_player"]):
@@ -296,7 +296,7 @@ func step_game(delta: float) -> void:
 				_p2_pos = P2_SPAWN
 			if _lives <= 0 and (not _two_player or _p2_lives <= 0):
 				game_over = true
-				status_changed.emit("Танк знищено!" if not _two_player else ConfigManager.t("mg_tanks_both_lost", "Обидва танки знищено!"))
+				status_changed.emit(ConfigManager.t("mg_tk_lost", "Танк знищено!") if not _two_player else ConfigManager.t("mg_tanks_both_lost", "Обидва танки знищено!"))
 
 	if _enemies.is_empty() and not game_over:
 		_wave += 1
@@ -314,7 +314,7 @@ func step_game(delta: float) -> void:
 		if _two_player:
 			status_changed.emit(ConfigManager.t("mg_tanks_status_2p", "Хвиля %d/%d  |  Гр.1 ♥%d  Гр.2 ♥%d") % [_wave, MAPS.size(), maxi(0, _lives), maxi(0, _p2_lives)])
 		else:
-			status_changed.emit("Хвиля %d/%d  |  Життів: %d  |  Рівень гармати: %d" % [_wave, MAPS.size(), _lives, _star_lvl + 1])
+			status_changed.emit(ConfigManager.t("mg_tk_hud", "Хвиля %d/%d  |  Життів: %d  |  Рівень гармати: %d") % [_wave, MAPS.size(), _lives, _star_lvl + 1])
 	queue_redraw()
 
 

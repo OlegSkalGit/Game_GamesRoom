@@ -51,11 +51,11 @@ const BTN_TRAY_NEXT := Rect2(564.0, 342.0, 56.0, 30.0)
 
 
 func get_game_title() -> String:
-	return "Пазли: Галерея"
+	return ConfigManager.t("g_puzzle", "Пазли")
 
 
 func get_controls_hint() -> String:
-	return "Миша: тягніть або клікайте фрагменти | H — підказка | Пробіл — авто-крок | Esc — вийти"
+	return ConfigManager.t("mg_hint_puzzle", "Миша: тягніть або клікайте фрагменти | H — підказка | Пробіл — авто-крок | Esc — вийти")
 
 
 func _ready() -> void:
@@ -101,9 +101,9 @@ func _on_state_restored() -> void:
 	_clamp_tray_page()
 	_refresh_art_vp()
 	if _solved:
-		status_changed.emit("КАРТИНУ ЗІБРАНО! Натисніть «Далі»")
+		status_changed.emit(ConfigManager.t("mg_pz_solved", "КАРТИНУ ЗІБРАНО! Натисніть «Далі»"))
 	else:
-		status_changed.emit("%s (%dx%d) — Зібрано: %d/%d" % [spec["title"], _cols, _rows, _placed.size(), _cols * _rows])
+		status_changed.emit(ConfigManager.t("mg_pz_prog_grid", "%s (%dx%d) — Зібрано: %d/%d") % [ConfigManager.t("mg_pz_lvl_%d" % (_lvl_idx + 1), str(spec["title"])), _cols, _rows, _placed.size(), _cols * _rows])
 
 
 func _load_level(idx: int) -> void:
@@ -126,7 +126,7 @@ func _load_level(idx: int) -> void:
 	_tray.shuffle()
 
 	_refresh_art_vp()
-	status_changed.emit("%s (%dx%d) — Зібрано: 0/%d" % [spec["title"], _cols, _rows, _cols * _rows])
+	status_changed.emit(ConfigManager.t("mg_pz_prog_grid", "%s (%dx%d) — Зібрано: %d/%d") % [ConfigManager.t("mg_pz_lvl_%d" % (_lvl_idx + 1), str(spec["title"])), _cols, _rows, 0, _cols * _rows])
 	queue_redraw()
 
 
@@ -162,9 +162,9 @@ func _try_place(src_piece: Vector2i, target_cell: Vector2i) -> void:
 			_solved_lvls[_lvl_idx] = true
 			add_score(300)
 			AudioSfx.play_fanfare()
-			status_changed.emit("КАРТИНУ ЗІБРАНО! Натисніть «Далі»")
+			status_changed.emit(ConfigManager.t("mg_pz_solved", "КАРТИНУ ЗІБРАНО! Натисніть «Далі»"))
 		else:
-			status_changed.emit("%s — Зібрано: %d/%d" % [LEVELS[_lvl_idx]["title"], _placed.size(), _cols * _rows])
+			status_changed.emit(ConfigManager.t("mg_pz_prog", "%s — Зібрано: %d/%d") % [ConfigManager.t("mg_pz_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["title"])), _placed.size(), _cols * _rows])
 	else:
 		# Wrong cell -> bounce gently back into tray
 		_tray.append(src_piece)
@@ -290,7 +290,7 @@ func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.11, 0.08, 0.06))
 	var star := " ★" if _solved_lvls.has(_lvl_idx) else ""
-	draw_string(f, Vector2(26, 28), "ПАЗЛ %d/%d: «%s» (%dx%d)%s" % [_lvl_idx + 1, LEVELS.size(), LEVELS[_lvl_idx]["title"], _cols, _rows, star], HORIZONTAL_ALIGNMENT_LEFT, 376, 17, Color(0.98, 0.84, 0.36))
+	draw_string(f, Vector2(26, 28), ConfigManager.t("mg_pz_hdr", "ПАЗЛ %d/%d: «%s» (%dx%d)%s") % [_lvl_idx + 1, LEVELS.size(), ConfigManager.t("mg_pz_lvl_%d" % (_lvl_idx + 1), str(LEVELS[_lvl_idx]["title"])), _cols, _rows, star], HORIZONTAL_ALIGNMENT_LEFT, 376, 17, Color(0.98, 0.84, 0.36))
 
 	# Wooden frame + target canvas backdrop
 	draw_rect(Rect2(BOARD_POS - Vector2(6, 6), BOARD_SIZE + Vector2(12, 12)), Color(0.22, 0.15, 0.09))
@@ -312,7 +312,7 @@ func _draw() -> void:
 	# Right Pieces Tray (paged 4x5 slots = 20 visible per page + progress footer)
 	draw_rect(Rect2(TRAY_POS - Vector2(8, 8), Vector2(TRAY_W + 16, 336)), Color(0.08, 0.06, 0.05))
 	draw_rect(Rect2(TRAY_POS - Vector2(8, 8), Vector2(TRAY_W + 16, 336)), Color(0.60, 0.46, 0.22), false, 1.8)
-	draw_string(f, Vector2(TRAY_POS.x, 28), "Фрагменти: %d  |  Прогрес: %d/%d" % [_tray.size(), _solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_LEFT, 224, 13, Color(0.88, 0.86, 0.78))
+	draw_string(f, Vector2(TRAY_POS.x, 28), ConfigManager.t("mg_pz_pieces", "Фрагменти: %d  |  Прогрес: %d/%d") % [_tray.size(), _solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_LEFT, 224, 13, Color(0.88, 0.86, 0.78))
 
 	var base := _tray_page * TRAY_PAGE_SIZE
 	var show_n := mini(_tray.size() - base, TRAY_PAGE_SIZE)
@@ -328,7 +328,7 @@ func _draw() -> void:
 
 	var total_pages := maxi(1, (_tray.size() + TRAY_PAGE_SIZE - 1) / TRAY_PAGE_SIZE)
 	draw_ui_btn(self, BTN_TRAY_PREV, "<", _tray_page > 0)
-	draw_string(f, Vector2(468, 362), "Стор. %d/%d" % [_tray_page + 1, total_pages], HORIZONTAL_ALIGNMENT_CENTER, 94, 13, Color(0.88, 0.85, 0.75))
+	draw_string(f, Vector2(468, 362), ConfigManager.t("mg_pz_page", "Стор. %d/%d") % [_tray_page + 1, total_pages], HORIZONTAL_ALIGNMENT_CENTER, 94, 13, Color(0.88, 0.85, 0.75))
 	draw_ui_btn(self, BTN_TRAY_NEXT, ">", _tray_page < total_pages - 1)
 
 	if _dragging:
@@ -342,15 +342,15 @@ func _draw() -> void:
 	for sp in _sparks:
 		draw_circle(sp["pos"], 3.0, Color(1.0, 0.92, 0.35))
 
-	draw_ui_btn(self, BTN_PREV, "< Картина", true)
-	draw_ui_btn(self, BTN_HINT, "Підказка (H)", _show_hint)
-	draw_ui_btn(self, BTN_NEXT, "Далі >", true)
+	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_pz_prev", "< Картина"), true)
+	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint_h", "Підказка [H]"), _show_hint)
+	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Далі ▶"), true)
 
 	if _solved:
 		draw_rect(Rect2(66, 150, 280, 74), Color(0.05, 0.14, 0.08, 0.90))
 		draw_rect(Rect2(66, 150, 280, 74), Color(0.98, 0.84, 0.26), false, 2.5)
-		draw_string(f, Vector2(74, 184), "ПАЗЛ ЗІБРАНО!", HORIZONTAL_ALIGNMENT_CENTER, 264, 21, Color(1.0, 0.92, 0.38))
-		draw_string(f, Vector2(74, 208), "Клік — наступна картина", HORIZONTAL_ALIGNMENT_CENTER, 264, 14, Color(0.88, 0.95, 0.88))
+		draw_string(f, Vector2(74, 184), ConfigManager.t("mg_pz_banner_win", "ПАЗЛ ЗІБРАНО!"), HORIZONTAL_ALIGNMENT_CENTER, 264, 21, Color(1.0, 0.92, 0.38))
+		draw_string(f, Vector2(74, 208), ConfigManager.t("mg_pz_banner_sub", "Клік — наступна картина"), HORIZONTAL_ALIGNMENT_CENTER, 264, 14, Color(0.88, 0.95, 0.88))
 
 
 class _ArtPainter extends Control:

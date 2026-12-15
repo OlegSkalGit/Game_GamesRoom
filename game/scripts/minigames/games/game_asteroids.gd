@@ -26,7 +26,7 @@ var _stars: Array = []
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_asteroids", "Астероїди")
+	return ConfigManager.t("g_asteroids", "Метеори")
 
 
 func get_controls_hint() -> String:

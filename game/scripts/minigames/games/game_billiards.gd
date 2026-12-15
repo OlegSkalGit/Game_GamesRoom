@@ -75,7 +75,7 @@ var _solved_lvls: Dictionary = {}
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_billiards", "Більярд 8-Ball")
+	return ConfigManager.t("g_billiards", "Більярд")
 
 
 func get_controls_hint() -> String:

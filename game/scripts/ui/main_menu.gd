@@ -427,6 +427,20 @@ func _build_ui() -> void:
 	c_btns.add_child(_confirm_no_btn)
 
 
+func _input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if _confirm_overlay and _confirm_overlay.visible and event is InputEventKey:
+		var k := event as InputEventKey
+		if k.pressed and not k.echo and k.physical_keycode == KEY_ESCAPE:
+			AudioSfx.play_ui_click()
+			_confirm_overlay.visible = false
+			_confirm_cb = Callable()
+			var vp := get_viewport()
+			if vp:
+				vp.set_input_as_handled()
+
+
 func _refresh_language_texts() -> void:
 	if _lbl_title: _lbl_title.text = ConfigManager.t("app_title")
 	if _lbl_sub: _lbl_sub.text = ConfigManager.t("menu_subtitle")
@@ -439,6 +453,8 @@ func _refresh_language_texts() -> void:
 	if _btn_tab_controls: _btn_tab_controls.text = ConfigManager.t("tab_controls")
 	if _btn_apply: _btn_apply.text = ConfigManager.t("disp_apply")
 	if _cfg_path_lbl: _cfg_path_lbl.text = ConfigManager.t("disp_cfg_path") % ConfigManager.get_config_path()
+	if _confirm_yes_btn: _confirm_yes_btn.text = ConfigManager.t("confirm_yes")
+	if _confirm_no_btn: _confirm_no_btn.text = ConfigManager.t("confirm_no")
 	if _pending_active:
 		_pending_disp["language"] = ConfigManager.get_current_language()
 	if _sub_panel and _sub_panel.visible and _active_tab != "":

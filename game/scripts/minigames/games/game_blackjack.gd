@@ -20,11 +20,11 @@ var _doubled: bool = false
 
 
 func get_game_title() -> String:
-	return "Блекджек 21"
+	return ConfigManager.t("g_blackjack", "Блекджек")
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ або H/Пробіл — Ще | S — Досить | D — Подвоїти | R — новий банк | Esc — вийти"
+	return ConfigManager.t("mg_hint_blackjack", "ЛКМ або H/Пробіл — Ще | S — Досить | D — Подвоїти | R — новий банк | Esc — вийти")
 
 
 func reset_game() -> void:
@@ -59,7 +59,7 @@ func _deal_round() -> void:
 	_doubled = false
 	if _chips < _bet:
 		_chips = 1000
-		_msg = "Банкрот! Новий кредит 1000 фішок"
+		_msg = ConfigManager.t("mg_bj_bankrupt", "Банкрот! Новий кредит 1000 фішок")
 	if _deck.size() < 20:
 		_new_deck()
 	_chips -= _bet
@@ -73,17 +73,17 @@ func _deal_round() -> void:
 		if _hand_value(_d_hand) == 21:
 			_chips += _bet
 			_state = "DONE"
-			_msg = "ОБОПІЛЬНИЙ БЛЕКДЖЕК — Нічия (Push)"
+			_msg = ConfigManager.t("mg_bj_push_nat", "ОБОПІЛЬНИЙ БЛЕКДЖЕК — Нічия (Push)")
 			AudioSfx.play_ui_click()
 		else:
 			_chips += int(_bet * 2.5)
 			add_score(150)
 			_state = "DONE"
-			_msg = "БЛЕКДЖЕК! Ви виграли +%d!" % int(_bet * 1.5)
+			_msg = ConfigManager.t("mg_bj_nat", "БЛЕКДЖЕК! Ви виграли +%d!") % int(_bet * 1.5)
 			AudioSfx.play_fanfare()
 	else:
-		_msg = "Ваш хід: Ще чи Досить?"
-	status_changed.emit("Фішки: %d  |  Ставка: %d" % [_chips, _bet])
+		_msg = ConfigManager.t("mg_bj_turn", "Ваш хід: Ще чи Досить?")
+	status_changed.emit(ConfigManager.t("mg_bj_status", "Фішки: %d  |  Ставка: %d") % [_chips, _bet])
 	queue_redraw()
 
 
@@ -94,7 +94,7 @@ func _hit() -> void:
 	var pv := _hand_value(_p_hand)
 	if pv > 21:
 		_state = "DONE"
-		_msg = "ПЕРЕБІР (%d)! Дилер виграв" % pv
+		_msg = ConfigManager.t("mg_bj_bust", "ПЕРЕБІР (%d)! Дилер виграв") % pv
 		AudioSfx.play_hit()
 	elif pv == 21:
 		_stand()
@@ -106,7 +106,7 @@ func _stand() -> void:
 	if _state != "PLAYER": return
 	_state = "DEALER"
 	_dealer_t = 0.42
-	_msg = "Хід дилера..."
+	_msg = ConfigManager.t("mg_bj_dealer_turn", "Хід дилера...")
 	queue_redraw()
 
 
@@ -118,7 +118,7 @@ func _double_down() -> void:
 	AudioSfx.play_coin()
 	if _hand_value(_p_hand) > 21:
 		_state = "DONE"
-		_msg = "ПЕРЕБІР ПІСЛЯ ПОДВОЄННЯ!"
+		_msg = ConfigManager.t("mg_bj_bust_dbl", "ПЕРЕБІР ПІСЛЯ ПОДВОЄННЯ!")
 		_bet /= 2
 		AudioSfx.play_hit()
 	else:
@@ -151,16 +151,16 @@ func step_game(delta: float) -> void:
 				if dv > 21 or pv > dv:
 					_chips += _bet * 2
 					add_score(_bet)
-					_msg = "ПЕРЕМОГА! (%d проти %d)" % [pv, dv]
+					_msg = ConfigManager.t("mg_bj_win", "ПЕРЕМОГА! (%d проти %d)") % [pv, dv]
 					AudioSfx.play_fanfare()
 				elif pv == dv:
 					_chips += _bet
-					_msg = "РІВНО (%d:%d) — ставка повернена" % [pv, dv]
+					_msg = ConfigManager.t("mg_bj_tie", "РІВНО (%d:%d) — ставка повернена") % [pv, dv]
 					AudioSfx.play_ui_click()
 				else:
-					_msg = "Дилер виграв (%d проти %d)" % [dv, pv]
+					_msg = ConfigManager.t("mg_bj_dealer_win", "Дилер виграв (%d проти %d)") % [dv, pv]
 					AudioSfx.play_hit()
-				status_changed.emit("Фішки: %d  |  Ставка: %d" % [_chips, _bet])
+				status_changed.emit(ConfigManager.t("mg_bj_status", "Фішки: %d  |  Ставка: %d") % [_chips, _bet])
 				if _doubled:
 					_bet = maxi(50, _bet / 2)
 					_doubled = false
@@ -177,10 +177,11 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.04, 0.22, 0.13))
-	draw_arc(Vector2(320, 40), 270.0, 0.25, PI - 0.25, 48, Color(0.86, 0.70, 0.28, 0.55), 2.5)
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.25, 0.15), Color(0.02, 0.12, 0.08))
+	draw_arc(Vector2(320, 40), 272.0, 0.24, PI - 0.24, 48, Color(0.86, 0.70, 0.28, 0.62), 2.5)
+	draw_arc(Vector2(320, 40), 265.0, 0.26, PI - 0.26, 48, Color(0.86, 0.70, 0.28, 0.24), 1.0)
 	var f := ConfigManager.get_ui_font()
-	draw_string(f, Vector2(120, 198), "BLACKJACK PAYS 3:2  •  DEALER STANDS ON 17", HORIZONTAL_ALIGNMENT_CENTER, 400, 12, Color(0.85, 0.75, 0.42, 0.75))
+	draw_shadow_string(self, f, Vector2(120, 198), "BLACKJACK PAYS 3:2  •  DEALER STANDS ON 17", HORIZONTAL_ALIGNMENT_CENTER, 400, 12, Color(0.88, 0.78, 0.45, 0.85))
 
 	# Dealer Hand
 	var dx := 320.0 - float(_d_hand.size()) * 32.0
@@ -189,21 +190,22 @@ func _draw() -> void:
 		var c: Dictionary = _d_hand[i]
 		draw_playing_card(self, Vector2(dx + float(i) * 64.0, 26), CARD_SZ, RANKS[int(c["r"])], int(c["s"]), show)
 	var dv_txt := "?" if _state == "PLAYER" else str(_hand_value(_d_hand))
-	draw_string(f, Vector2(20, 68), "Дилер: %s" % dv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.88, 0.75))
+	draw_shadow_string(self, f, Vector2(20, 68), ConfigManager.t("mg_bj_dealer_lbl", "Дилер: %s") % dv_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.88, 0.75))
 
 	# Player Hand
 	var px := 320.0 - float(_p_hand.size()) * 32.0
 	for i in range(_p_hand.size()):
 		var c: Dictionary = _p_hand[i]
 		draw_playing_card(self, Vector2(px + float(i) * 64.0, 214), CARD_SZ, RANKS[int(c["r"])], int(c["s"]), true)
-	draw_string(f, Vector2(20, 260), "Ви: %d" % _hand_value(_p_hand), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.98, 0.94, 0.72))
-	draw_string(f, Vector2(20, 290), "Банк: %d" % _chips, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.45, 0.95, 0.58))
+	draw_shadow_string(self, f, Vector2(20, 260), ConfigManager.t("mg_bj_you_lbl", "Ви: %d") % _hand_value(_p_hand), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.98, 0.94, 0.72))
+	draw_shadow_string(self, f, Vector2(20, 290), ConfigManager.t("mg_bj_bank_lbl", "Банк: %d") % _chips, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.45, 0.95, 0.58))
 
-	draw_string(f, Vector2(100, 158), _msg, HORIZONTAL_ALIGNMENT_CENTER, 440, 17, Color(1.0, 0.94, 0.65))
+	draw_shadow_string(self, f, Vector2(100, 158), _msg, HORIZONTAL_ALIGNMENT_CENTER, 440, 17, Color(1.0, 0.94, 0.65))
 
 	if _state == "PLAYER":
-		draw_ui_btn(self, BTN_HIT, "Ще (H)", true)
-		draw_ui_btn(self, BTN_STAND, "Досить (S)", true)
-		draw_ui_btn(self, BTN_DOUBLE, "Подвоїти (D)", _p_hand.size() == 2 and _chips >= _bet)
+		draw_ui_btn(self, BTN_HIT, ConfigManager.t("mg_bj_hit", "Ще (H)"), true)
+		draw_ui_btn(self, BTN_STAND, ConfigManager.t("mg_bj_stand", "Досить (S)"), true)
+		draw_ui_btn(self, BTN_DOUBLE, ConfigManager.t("mg_bj_double", "Подвоїти (D)"), _p_hand.size() == 2 and _chips >= _bet)
 	elif _state == "DONE":
-		draw_ui_btn(self, BTN_DEAL, "Нова роздача", true)
+		draw_ui_btn(self, BTN_DEAL, ConfigManager.t("mg_bj_deal", "Нова роздача"), true)
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.28)

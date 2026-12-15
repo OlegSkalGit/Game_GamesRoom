@@ -1,6 +1,6 @@
 extends MinigameBase
 
-# Mario states: 0 = Small, 1 = Super (Big), 2 = Fire Mario
+# Hopper Hero states: 0 = Standard, 1 = Turbo (Tall), 2 = Blaze Hero
 var _level: int = 1
 var _px: float = 64.0
 var _py: float = 290.0
@@ -45,11 +45,11 @@ const CASTLE_X := 2575.0
 
 
 func get_game_title() -> String:
-	return "Маріо"
+	return ConfigManager.t("g_mario", "Стрибун")
 
 
 func get_controls_hint() -> String:
-	return "A/D — біг | W/Пробіл — стрибок | S/▼ — труба | Shift — вогонь | PgUp/PgDn — рівень (%d) | R — заново" % TOTAL_LEVELS
+	return ConfigManager.t("mg_hint_mario", "A/D — біг | W/Пробіл — стрибок | S/▼ — труба | Shift — вогонь | PgUp/PgDn — рівень | R — заново")
 
 
 func reset_game() -> void:
@@ -339,7 +339,7 @@ func _enter_bonus_room(warp_id: String, exit_x: float) -> void:
 		_coins.append({"pos": Vector2(cx, 305), "taken": false})
 	_enemies = []
 	_items = []
-	_add_popup(Vector2(240, 110), "БОНУСНА КІМНАТА!", Color(0.45, 0.95, 1.0))
+	_add_popup(Vector2(240, 110), ConfigManager.t("mg_mr_bonus_pop", "БОНУСНА КІМНАТА!"), Color(0.45, 0.95, 1.0))
 
 
 func _exit_bonus_room() -> void:
@@ -446,17 +446,17 @@ func _hurt_mario() -> void:
 		_py += 10.0
 		_invuln_t = 1.6
 		AudioSfx.play_hit()
-		_add_popup(Vector2(_px, _py - 10), "МАЛИЙ!", Color(1.0, 0.55, 0.35))
+		_add_popup(Vector2(_px, _py - 10), ConfigManager.t("mg_mr_small_pop", "МАЛИЙ!"), Color(1.0, 0.55, 0.35))
 	else:
 		_lives -= 1
 		AudioSfx.play_hit()
 		if _lives <= 0:
 			game_over = true
-			status_changed.emit("ГРА ЗАВЕРШЕНА!")
+			status_changed.emit(ConfigManager.t("mg_mr_over", "ГРА ЗАВЕРШЕНА!"))
 		else:
 			_build_level()
 			_invuln_t = 1.4
-			status_changed.emit("Рівень 1-%d  |  Життів: %d" % [_level, _lives])
+			status_changed.emit(ConfigManager.t("mg_mr_lives_hud", "Рівень 1-%d  |  Життів: %d") % [_level, _lives])
 
 
 func step_game(delta: float) -> void:
@@ -525,12 +525,12 @@ func step_game(delta: float) -> void:
 					_level += 1
 					_build_level()
 					AudioSfx.play_powerup()
-					_add_popup(Vector2(140, 200), "РІВЕНЬ 1-%d!" % _level, Color(0.45, 1.0, 0.55))
+					_add_popup(Vector2(140, 200), ConfigManager.t("mg_mr_lvl_pop", "РІВЕНЬ 1-%d!") % _level, Color(0.45, 1.0, 0.55))
 				else:
 					_campaign_won = true
 					game_over = true
 					AudioSfx.play_fanfare()
-					status_changed.emit("ПЕРЕМОГА! Усі %d рівнів пройдено!" % TOTAL_LEVELS)
+					status_changed.emit(ConfigManager.t("mg_mr_win_all", "ПЕРЕМОГА! Усі %d рівнів пройдено!") % TOTAL_LEVELS)
 		_cam_x = clampf(_px - 260.0, 0.0, LEVEL_END_X - CANVAS_SIZE.x)
 		queue_redraw()
 		return
@@ -798,13 +798,13 @@ func step_game(delta: float) -> void:
 		add_score(height_bonus)
 		_add_popup(Vector2(FLAG_X, _py), "+%d" % height_bonus)
 		AudioSfx.play_fanfare()
-		status_changed.emit("РІВЕНЬ 1-%d ПРОЙДЕНО! +%d" % [_level, height_bonus])
+		status_changed.emit(ConfigManager.t("mg_mr_lvl_clear", "РІВЕНЬ 1-%d ПРОЙДЕНО! +%d") % [_level, height_bonus])
 
 	_cam_x = 0.0 if _in_bonus else clampf(_px - 230.0, 0.0, LEVEL_END_X - CANVAS_SIZE.x)
 	if not _won and not game_over:
-		var mode_txt := "Вогняний" if _power_state == 2 else ("Великий" if _power_state == 1 else "Малий")
-		var area := "Бонус-підвал" if _in_bonus else ("1-%d" % _level)
-		status_changed.emit("Рівень %s  |  Життів: %d  |  %s Маріо" % [area, _lives, mode_txt])
+		var mode_txt := ConfigManager.t("mg_mr_fire", "Вогняний") if _power_state == 2 else (ConfigManager.t("mg_mr_big", "Великий") if _power_state == 1 else ConfigManager.t("mg_mr_small", "Малий"))
+		var area := ConfigManager.t("mg_mr_bonus", "Бонус-підвал") if _in_bonus else ("1-%d" % _level)
+		status_changed.emit(ConfigManager.t("mg_mr_hud", "Рівень %s  |  Життів: %d  |  %s Стрибун") % [area, _lives, mode_txt])
 	queue_redraw()
 
 
@@ -815,18 +815,19 @@ func _draw_mario_sprite() -> void:
 	var pp := Vector2(_px - _cam_x, _py)
 	var sc_y := ph / 32.0
 	var sc_x := pw / 24.0
-	var shirt := Color(0.98, 0.96, 0.94) if _power_state == 2 else Color(0.88, 0.16, 0.14)
-	var overall := Color(0.88, 0.18, 0.14) if _power_state == 2 else Color(0.16, 0.34, 0.84)
+	var jacket := Color(0.98, 0.56, 0.14) if _power_state == 2 else Color(0.14, 0.68, 0.44)
+	var pants := Color(0.45, 0.16, 0.12) if _power_state == 2 else Color(0.18, 0.24, 0.36)
 	var stride := sin(_anim_t * 18.0) * (3.0 if absf(_vx) > 25.0 and _on_ground else 0.0)
-	draw_rect(Rect2(pp + Vector2(3 * sc_x, 26 * sc_y), Vector2(7 * sc_x, 6 * sc_y + stride * 0.4)), Color(0.32, 0.16, 0.08))
-	draw_rect(Rect2(pp + Vector2(14 * sc_x, 26 * sc_y), Vector2(7 * sc_x, 6 * sc_y - stride * 0.4)), Color(0.32, 0.16, 0.08))
-	draw_rect(Rect2(pp + Vector2(3 * sc_x, 15 * sc_y), Vector2(18 * sc_x, 12 * sc_y)), overall)
-	draw_rect(Rect2(pp + Vector2(2 * sc_x, 10 * sc_y), Vector2(20 * sc_x, 7 * sc_y)), shirt)
-	draw_rect(Rect2(pp + Vector2(4 * sc_x, 4 * sc_y), Vector2(16 * sc_x, 8 * sc_y)), Color(0.96, 0.78, 0.62))
-	draw_rect(Rect2(pp + Vector2(2 * sc_x, 0), Vector2(20 * sc_x, 5 * sc_y)), shirt)
+	draw_rect(Rect2(pp + Vector2(3 * sc_x, 26 * sc_y), Vector2(7 * sc_x, 6 * sc_y + stride * 0.4)), Color(0.24, 0.16, 0.10))
+	draw_rect(Rect2(pp + Vector2(14 * sc_x, 26 * sc_y), Vector2(7 * sc_x, 6 * sc_y - stride * 0.4)), Color(0.24, 0.16, 0.10))
+	draw_rect(Rect2(pp + Vector2(3 * sc_x, 15 * sc_y), Vector2(18 * sc_x, 12 * sc_y)), pants)
+	draw_rect(Rect2(pp + Vector2(2 * sc_x, 10 * sc_y), Vector2(20 * sc_x, 7 * sc_y)), jacket)
+	draw_rect(Rect2(pp + Vector2(4 * sc_x, 4 * sc_y), Vector2(16 * sc_x, 8 * sc_y)), Color(0.95, 0.80, 0.66))
+	# Explorer headband & glowing crystal crest
+	draw_rect(Rect2(pp + Vector2(3 * sc_x, 1 * sc_y), Vector2(18 * sc_x, 4 * sc_y)), Color(0.18, 0.24, 0.36))
+	draw_rect(Rect2(pp + Vector2((14 if _facing > 0 else 5) * sc_x, 1.5 * sc_y), Vector2(5 * sc_x, 3 * sc_y)), Color(0.98, 0.82, 0.22))
 	var eye_x := pp.x + (15 * sc_x if _facing > 0 else 5 * sc_x)
-	draw_rect(Rect2(eye_x, pp.y + 5 * sc_y, 3, 3), Color.BLACK)
-	draw_rect(Rect2(eye_x - (2 if _facing > 0 else 0), pp.y + 9 * sc_y, 7, 2), Color(0.24, 0.12, 0.06))
+	draw_rect(Rect2(eye_x, pp.y + 6 * sc_y, 3, 3), Color.BLACK)
 
 
 func _draw() -> void:
@@ -940,14 +941,17 @@ func _draw() -> void:
 	for it in _items:
 		var ip: Vector2 = (it["pos"] as Vector2) - Vector2(_cam_x, 0)
 		if str(it["kind"]) == "mushroom":
-			draw_rect(Rect2(ip.x + 5, ip.y + 10, 12, 12), Color(0.96, 0.88, 0.72))
-			draw_circle(ip + Vector2(11, 10), 10.5, Color(0.90, 0.16, 0.14))
-			draw_circle(ip + Vector2(6, 8), 3.0, Color.WHITE)
-			draw_circle(ip + Vector2(15, 8), 3.0, Color.WHITE)
+			# Emerald Energy Crystal Elixir
+			draw_colored_polygon(PackedVector2Array([
+				ip + Vector2(11, 0), ip + Vector2(21, 11), ip + Vector2(11, 22), ip + Vector2(1, 11)
+			]), Color(0.14, 0.88, 0.56))
+			draw_colored_polygon(PackedVector2Array([
+				ip + Vector2(11, 4), ip + Vector2(16, 11), ip + Vector2(11, 18), ip + Vector2(6, 11)
+			]), Color(0.68, 1.0, 0.85))
 		else:
-			draw_rect(Rect2(ip.x + 9, ip.y + 11, 4, 11), Color(0.18, 0.76, 0.24))
-			draw_circle(ip + Vector2(11, 8), 8.0, Color(0.98, 0.42, 0.14))
-			draw_circle(ip + Vector2(11, 8), 4.0, Color(1.0, 0.92, 0.24))
+			# Solar Blaze Core
+			draw_circle(ip + Vector2(11, 11), 9.5, Color(0.98, 0.42, 0.12))
+			draw_circle(ip + Vector2(11, 11), 5.0, Color(1.0, 0.94, 0.34))
 
 	for fb in _fireballs:
 		var fp: Vector2 = (fb["pos"] as Vector2) - Vector2(_cam_x, 0)
@@ -965,19 +969,23 @@ func _draw() -> void:
 		if str(e["kind"]) == "koopa":
 			var is_sh := bool(e.get("shell", false))
 			if is_sh:
-				draw_circle(Vector2(ex + 13, ey + 15), 11.0, Color(0.16, 0.72, 0.24))
-				draw_rect(Rect2(ex + 4, ey + 16, 18, 8), Color(0.92, 0.84, 0.56))
+				# Rolled Metallic Armored Carapace
+				draw_circle(Vector2(ex + 13, ey + 15), 11.0, Color(0.18, 0.62, 0.78))
+				draw_circle(Vector2(ex + 13, ey + 15), 5.5, Color(0.84, 0.94, 0.98))
 			else:
-				draw_rect(Rect2(ex + 5, ey + 2, 14, 12), Color(0.94, 0.84, 0.48))
-				draw_circle(Vector2(ex + 13, ey + 20), 11.0, Color(0.16, 0.72, 0.24))
+				# Cyan Armored Spiky Beetle
+				draw_circle(Vector2(ex + 13, ey + 16), 11.5, Color(0.16, 0.56, 0.76))
+				draw_rect(Rect2(ex + 5, ey + 20, 16, 6), Color(0.82, 0.92, 0.96))
+				draw_circle(Vector2(ex + 13, ey + 9), 2.5, Color(1.0, 0.86, 0.25))
 		else:
-			draw_circle(Vector2(ex + 13, ey + 11), 12.0, Color(0.58, 0.28, 0.12))
-			draw_rect(Rect2(ex + 5, ey + 15, 16, 8), Color(0.88, 0.76, 0.58))
-			draw_rect(Rect2(ex + 6, ey + 7, 4, 5), Color.WHITE)
-			draw_rect(Rect2(ex + 16, ey + 7, 4, 5), Color.WHITE)
+			# Original Forest Purple Crystal Slime
+			draw_circle(Vector2(ex + 13, ey + 13), 11.5, Color(0.54, 0.22, 0.78))
+			draw_rect(Rect2(ex + 3, ey + 15, 20, 10), Color(0.46, 0.18, 0.68))
+			draw_rect(Rect2(ex + 6, ey + 9, 4, 4), Color(0.95, 0.98, 1.0))
+			draw_rect(Rect2(ex + 16, ey + 9, 4, 4), Color(0.95, 0.98, 1.0))
 			var step_off := 3.0 * sin(_anim_t * 14.0)
-			draw_rect(Rect2(ex + 3 + step_off, ey + 22, 8, 4), Color(0.18, 0.12, 0.08))
-			draw_rect(Rect2(ex + 15 - step_off, ey + 22, 8, 4), Color(0.18, 0.12, 0.08))
+			draw_circle(Vector2(ex + 7 + step_off, ey + 24), 3.0, Color(0.36, 0.12, 0.55))
+			draw_circle(Vector2(ex + 19 - step_off, ey + 24), 3.0, Color(0.36, 0.12, 0.55))
 
 	if _pipe_state == 0:
 		_draw_mario_sprite()

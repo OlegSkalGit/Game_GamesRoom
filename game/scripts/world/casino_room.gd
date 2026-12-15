@@ -18,62 +18,62 @@ const RED_NUMS: Array[int] = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27,
 # Basement Cellar (1 Logic) & Vault (1 Code Lock), Mansard Attic (9 Snakes, Falcon, Grid Logic & Words)
 const PAINTING_SPECS: Array[Dictionary] = [
 	# 1F Main Hall: Retro Arcade, Shooters & Ball-Paddle Sports
-	{"id": "mario", "title": "Маріо", "pos": Vector3(-5.2, 2.75, -8.68), "yaw": 0.0},
-	{"id": "pacman", "title": "Пак-Лабіринт", "pos": Vector3(0.0, 2.75, -8.68), "yaw": 0.0},
-	{"id": "bomberman", "title": "Бомбермен", "pos": Vector3(5.2, 2.75, -8.68), "yaw": 0.0},
-	{"id": "arcade", "title": "Космічна Аркада", "pos": Vector3(-8.68, 2.75, -5.2), "yaw": PI * 0.5},
+	{"id": "mario", "title": "Стрибун", "pos": Vector3(-5.2, 2.75, -8.68), "yaw": 0.0},
+	{"id": "pacman", "title": "Ласун", "pos": Vector3(0.0, 2.75, -8.68), "yaw": 0.0},
+	{"id": "bomberman", "title": "Підривник", "pos": Vector3(5.2, 2.75, -8.68), "yaw": 0.0},
+	{"id": "arcade", "title": "Зореліт", "pos": Vector3(-8.68, 2.75, -5.2), "yaw": PI * 0.5},
 	{"id": "tanks", "title": "Танчики", "pos": Vector3(-8.68, 2.75, 5.2), "yaw": PI * 0.5},
-	{"id": "arkanoid", "title": "Арканоїд", "pos": Vector3(8.68, 2.75, -5.2), "yaw": -PI * 0.5},
-	{"id": "pong", "title": "Теніс (Pong)", "pos": Vector3(8.68, 2.75, 5.2), "yaw": -PI * 0.5},
+	{"id": "arkanoid", "title": "Цеглобій", "pos": Vector3(8.68, 2.75, -5.2), "yaw": -PI * 0.5},
+	{"id": "pong", "title": "Теніс", "pos": Vector3(8.68, 2.75, 5.2), "yaw": -PI * 0.5},
 
 	# 1F West Wing: Classic Board & Tabletop Strategy (X: -20 .. -9)
-	{"id": "tictactoe", "title": "Хрестики-Нулики", "pos": Vector3(-14.5, 2.75, -8.68), "yaw": 0.0},
+	{"id": "tictactoe", "title": "Хрестики", "pos": Vector3(-14.5, 2.75, -8.68), "yaw": 0.0},
 	{"id": "chess", "title": "Шахи", "pos": Vector3(-19.68, 2.75, -5.0), "yaw": PI * 0.5},
 	{"id": "checkers", "title": "Шашки", "pos": Vector3(-19.68, 2.75, 0.0), "yaw": PI * 0.5},
 	{"id": "corners", "title": "Уголки", "pos": Vector3(-19.68, 2.75, 5.0), "yaw": PI * 0.5},
-	{"id": "battleship", "title": "Морський бій", "pos": Vector3(-14.5, 2.75, 8.68), "yaw": PI},
-	{"id": "connect4", "title": "Чотири в ряд", "pos": Vector3(-9.32, 2.75, -5.4), "yaw": -PI * 0.5},
-	{"id": "reversi", "title": "Реверсі (Отелло)", "pos": Vector3(-9.32, 2.75, 5.4), "yaw": -PI * 0.5},
+	{"id": "battleship", "title": "Армада", "pos": Vector3(-14.5, 2.75, 8.68), "yaw": PI},
+	{"id": "connect4", "title": "Четвірка", "pos": Vector3(-9.32, 2.75, -5.4), "yaw": -PI * 0.5},
+	{"id": "reversi", "title": "Реверсі", "pos": Vector3(-9.32, 2.75, 5.4), "yaw": -PI * 0.5},
 
 	# 1F East Hall: Ball Sports & Vector Arcade (X: +9 .. +20)
 	{"id": "soccer", "title": "Соккер", "pos": Vector3(11.9, 2.75, -8.68), "yaw": 0.0},
 	{"id": "volleyball", "title": "Волейбол", "pos": Vector3(15.8, 2.75, -8.68), "yaw": 0.0},
-	{"id": "billiards", "title": "Більярд 8-Ball", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
+	{"id": "billiards", "title": "Більярд", "pos": Vector3(9.32, 2.75, -5.4), "yaw": PI * 0.5},
 	{"id": "airhockey", "title": "Аерохокей", "pos": Vector3(9.32, 2.75, 5.4), "yaw": PI * 0.5},
-	{"id": "wolfeggs", "title": "Вовк та яйця", "pos": Vector3(11.9, 2.75, 8.68), "yaw": PI},
-	{"id": "asteroids", "title": "Астероїди", "pos": Vector3(15.8, 2.75, 8.68), "yaw": PI},
+	{"id": "wolfeggs", "title": "Яйцелов", "pos": Vector3(11.9, 2.75, 8.68), "yaw": PI},
+	{"id": "asteroids", "title": "Метеори", "pos": Vector3(15.8, 2.75, 8.68), "yaw": PI},
 
 	# Basement Room 1: Card Club — all 4 Card Games (Y = -4.0, X: +5.2 .. +19.0)
-	{"id": "durak", "title": "Дурак", "pos": Vector3(8.0, -1.95, -8.12), "yaw": 0.0},
-	{"id": "blackjack", "title": "Блекджек", "pos": Vector3(12.2, -1.95, -8.12), "yaw": 0.0},
+	{"id": "durak", "title": "Дурак", "pos": Vector3(7.6, -1.95, -8.12), "yaw": 0.0},
+	{"id": "blackjack", "title": "Блекджек", "pos": Vector3(10.8, -1.95, -8.12), "yaw": 0.0},
 	{"id": "poker", "title": "Покер", "pos": Vector3(5.68, -1.95, -4.5), "yaw": PI * 0.5},
 	{"id": "solitaire", "title": "Косинка", "pos": Vector3(8.6, -1.95, 8.12), "yaw": PI},
 
 	# Basement Room 2: Tiles, Blocks & Color Puzzles on Tripods (X: -6.8 .. +5.2)
-	{"id": "tetris", "title": "Тетріс", "pos": Vector3(-3.3, -2.28, -4.4), "yaw": PI * 0.35, "easel": true},
+	{"id": "tetris", "title": "Блокопад", "pos": Vector3(-3.3, -2.28, -4.4), "yaw": PI * 0.35, "easel": true},
 	{"id": "2048", "title": "2048", "pos": Vector3(-3.9, -2.28, 0.0), "yaw": PI * 0.50, "easel": true},
 	{"id": "hexa", "title": "Гекса", "pos": Vector3(-3.3, -2.28, 4.4), "yaw": PI * 0.65, "easel": true},
 	{"id": "match3", "title": "Самоцвіти", "pos": Vector3(2.2, -2.28, -5.2), "yaw": -PI * 0.30, "easel": true},
-	{"id": "zuma", "title": "Зума", "pos": Vector3(2.2, -2.28, 5.2), "yaw": -PI * 0.70, "easel": true},
+	{"id": "zuma", "title": "Сфери", "pos": Vector3(2.2, -2.28, 5.2), "yaw": -PI * 0.70, "easel": true},
 	{"id": "puzzle", "title": "Пазли", "pos": Vector3(-0.6, -2.28, -6.5), "yaw": 0.0, "easel": true},
-	{"id": "pipes", "title": "Потік (Труби)", "pos": Vector3(-0.6, -2.28, 6.5), "yaw": PI, "easel": true},
+	{"id": "pipes", "title": "Потік", "pos": Vector3(-0.6, -2.28, 6.5), "yaw": PI, "easel": true},
 
 	# Basement Room 3 (Cellar Logic) & Room 4 (Bank Vault Code Lock)
 	{"id": "sudoku", "title": "Судоку", "pos": Vector3(-11.2, -2.28, -6.1), "yaw": -0.45, "easel": true},
-	{"id": "codelock", "title": "Кодовий замок", "pos": Vector3(-11.2, -2.28, 6.1), "yaw": PI + 0.45, "easel": true},
+	{"id": "codelock", "title": "Кодозамок", "pos": Vector3(-11.2, -2.28, 6.1), "yaw": PI + 0.45, "easel": true},
 
 	# Mansard Gallery: Snakes & Flight (East), Grid Logic (Center), Memory & Word Games (West) (Floor Y=+6.80 -> Easel Y=+8.52)
-	{"id": "snake", "title": "Змійка 3D", "pos": Vector3(12.6, 8.52, -4.6), "yaw": -0.22, "easel": true},
+	{"id": "snake", "title": "Змійка", "pos": Vector3(12.6, 8.52, -4.6), "yaw": -0.22, "easel": true},
 	{"id": "python3d", "title": "Пітон", "pos": Vector3(12.6, 8.52, 4.6), "yaw": PI + 0.22, "easel": true},
-	{"id": "flappy", "title": "Сокіл Долини", "pos": Vector3(7.2, 8.52, -4.6), "yaw": 0.0, "easel": true},
-	{"id": "sokoban", "title": "Сокобан", "pos": Vector3(7.2, 8.52, 4.6), "yaw": PI, "easel": true},
+	{"id": "flappy", "title": "Сокіл", "pos": Vector3(7.2, 8.52, -4.6), "yaw": 0.0, "easel": true},
+	{"id": "sokoban", "title": "Комірник", "pos": Vector3(7.2, 8.52, 4.6), "yaw": PI, "easel": true},
 	{"id": "fifteen", "title": "П'ятнашки", "pos": Vector3(1.8, 8.52, -4.6), "yaw": 0.0, "easel": true},
 	{"id": "minesweeper", "title": "Сапер", "pos": Vector3(1.8, 8.52, 4.6), "yaw": PI, "easel": true},
 	{"id": "memory", "title": "Меморі", "pos": Vector3(-3.6, 8.52, -4.6), "yaw": 0.0, "easel": true},
-	{"id": "bullscows", "title": "Бики та Корови", "pos": Vector3(-8.6, 8.52, -4.6), "yaw": 0.28, "easel": true},
+	{"id": "bullscows", "title": "Числокод", "pos": Vector3(-8.6, 8.52, -4.6), "yaw": 0.28, "easel": true},
 	{"id": "balda", "title": "Балда", "pos": Vector3(-8.6, 8.52, 4.6), "yaw": PI - 0.28, "easel": true},
 	{"id": "nonogram", "title": "Нонограми", "pos": Vector3(-3.6, 8.52, 4.6), "yaw": PI, "easel": true},
-	{"id": "mahjong", "title": "Маджонг Пасьянс", "pos": Vector3(-15.5, 8.52, -5.2), "yaw": -0.25, "easel": true},
+	{"id": "mahjong", "title": "Маджонг", "pos": Vector3(-15.5, 8.52, -5.2), "yaw": -0.25, "easel": true},
 	{"id": "plumbing", "title": "Водопровід", "pos": Vector3(-15.5, 8.52, 5.2), "yaw": PI + 0.25, "easel": true}
 ]
 
@@ -2347,8 +2347,9 @@ class PaintingCanvasDrawer extends Control:
 					var p := Vector2(128.0 + cos(ang) * rad, 80.0 + sin(ang) * rad * 0.72)
 					draw_circle(p, 8.5, z_cols[k % z_cols.size()])
 					draw_circle(p + Vector2(-2.5, -2.5), 2.5, Color(1, 1, 1, 0.6))
-				draw_circle(Vector2(128, 80), 16.0, Color(0.16, 0.55, 0.28))
-				draw_circle(Vector2(128, 70), 6.0, Color(0.96, 0.80, 0.16))
+				draw_circle(Vector2(128, 80), 16.0, Color(0.26, 0.24, 0.20))
+				draw_circle(Vector2(128, 80), 12.0, Color(0.72, 0.56, 0.20))
+				draw_circle(Vector2(128, 69), 4.5, Color(0.20, 0.86, 0.72))
 			"puzzle":
 				draw_rect(r, Color(0.14, 0.10, 0.07))
 				var p_cols := [Color(0.26, 0.56, 0.88), Color(0.86, 0.64, 0.26), Color(0.28, 0.74, 0.44), Color(0.72, 0.32, 0.58), Color(0.92, 0.42, 0.26), Color(0.24, 0.78, 0.86)]
@@ -2368,7 +2369,9 @@ class PaintingCanvasDrawer extends Control:
 				draw_rect(Rect2(92, 62, 22, 22), Color(0.95, 0.72, 0.14))
 				draw_string(f, Vector2(98, 79), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.35, 0.18, 0.0))
 				var mx := 38.0 + fmod(anim_t * 28.0, 96.0)
-				draw_rect(Rect2(mx, 96, 18, 26), Color(0.88, 0.18, 0.14))
+				draw_rect(Rect2(mx, 96, 18, 26), Color(0.14, 0.68, 0.44))
+				draw_rect(Rect2(mx, 94, 18, 5), Color(0.18, 0.24, 0.36))
+				draw_rect(Rect2(mx + 11, 95, 5, 3), Color(0.98, 0.82, 0.22))
 				draw_circle(Vector2(142, 52), 7.0, Color(0.98, 0.84, 0.20))
 			"tetris":
 				draw_rect(r, Color(0.06, 0.08, 0.14))
@@ -2428,7 +2431,7 @@ class PaintingCanvasDrawer extends Control:
 						draw_circle(Vector2(px0 + sx_f * 1.0, py - 16.0), 3.0, Color(0.88, 0.14, 0.14))
 				var w_sw := sin(anim_t * 2.4)
 				var wx_p := 128.0 + w_sw * 14.0
-				draw_rect(Rect2(wx_p - 9.0, 96.0, 18.0, 26.0), Color(0.90, 0.24, 0.72))
+				draw_rect(Rect2(wx_p - 9.0, 96.0, 18.0, 26.0), Color(0.18, 0.56, 0.28))
 				draw_circle(Vector2(wx_p, 86.0), 10.0, Color(0.60, 0.62, 0.66))
 				draw_rect(Rect2(wx_p + (14.0 if w_sw >= 0.0 else -32.0), 102.0, 18.0, 11.0), Color(0.76, 0.54, 0.22))
 				var ex_w := 56.0 + fmod(anim_t * 22.0, 28.0)
@@ -2456,8 +2459,10 @@ class PaintingCanvasDrawer extends Control:
 				draw_rect(Rect2(154, 26, 68, 22), Color(0.16, 0.28, 0.88), false, 3.0)
 				for dot_x in range(30, 230, 22):
 					draw_circle(Vector2(dot_x, 92), 3.0, Color(0.98, 0.86, 0.65))
-				draw_circle(Vector2(44.0 + fmod(anim_t * 36.0, 168.0), 92), 12.0, Color(0.98, 0.88, 0.18))
-				draw_circle(Vector2(180, 62), 10.0, Color(0.96, 0.26, 0.32))
+				var orb_x := 44.0 + fmod(anim_t * 36.0, 168.0)
+				draw_circle(Vector2(orb_x, 92), 11.5, Color(0.14, 0.88, 0.98))
+				draw_circle(Vector2(orb_x + 3.0, 92), 4.5, Color(0.98, 0.96, 0.42))
+				draw_polygon(PackedVector2Array([Vector2(180, 51), Vector2(191, 62), Vector2(180, 73), Vector2(169, 62)]), PackedColorArray([Color(0.96, 0.26, 0.42)]))
 			"tanks":
 				draw_rect(r, Color(0.08, 0.10, 0.08))
 				for bx in [48, 96, 168, 196]:

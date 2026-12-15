@@ -56,11 +56,11 @@ var _msg: String = ""
 
 
 func get_game_title() -> String:
-	return "Балда"
+	return ConfigManager.t("g_balda", "Балда")
 
 
 func get_controls_hint() -> String:
-	return "1) Клік по сусідній порожній клітинці й літері  2) Клік по літерах слова -> Enter/Здати | Backspace — відміна"
+	return ConfigManager.t("mg_hint_balda", "1) Клік по сусідній порожній клітинці й літері  2) Клік по літерах слова -> Enter/Здати | Backspace — відміна")
 
 
 func reset_game() -> void:
@@ -82,7 +82,7 @@ func reset_game() -> void:
 	_cursor = Vector2i(2, 2)
 	_kb_idx = 0
 	_show_cursor = false
-	_msg = "Початкове слово: %s. Оберіть клітинку!" % seed_w
+	_msg = ConfigManager.t("mg_ba_start", "Початкове слово: %s. Оберіть клітинку!") % seed_w
 	super.reset_game()
 	status_changed.emit(_status_str())
 	queue_redraw()
@@ -91,8 +91,8 @@ func reset_game() -> void:
 func _status_str() -> String:
 	if _two_player:
 		var t := ConfigManager.t("mg_balda_turn_p1", "Хід Гр.1") if _turn == 1 else ConfigManager.t("mg_balda_turn_p2", "Хід Гр.2")
-		return "%s | Г1 %d : %d Г2 | %s" % [t, _p_score, _ai_score, _msg]
-	return "Ви %d : %d Бот | %s" % [_p_score, _ai_score, _msg]
+		return ConfigManager.t("mg_ba_stat_2p", "%s | Г1 %d : %d Г2 | %s") % [t, _p_score, _ai_score, _msg]
+	return ConfigManager.t("mg_ba_stat_1p", "Ви %d : %d Бот | %s") % [_p_score, _ai_score, _msg]
 
 
 func _has_filled_neighbor(idx: int) -> bool:
@@ -125,15 +125,15 @@ func _click_board_idx(idx: int) -> void:
 	if _board[idx] == "" and _placed_idx < 0:
 		if _has_filled_neighbor(idx):
 			_placed_idx = idx
-			_msg = "Оберіть літеру справа!"
+			_msg = ConfigManager.t("mg_ba_pick_let", "Оберіть літеру справа!")
 			AudioSfx.play_ui_click()
 		else:
 			AudioSfx.play_brick_bump()
-			_msg = "Клітинка має межувати з літерою!"
+			_msg = ConfigManager.t("mg_ba_adj", "Клітинка має межувати з літерою!")
 		queue_redraw()
 	elif _board[idx] != "":
 		if _placed_idx < 0 or _board[_placed_idx] == "":
-			_msg = "Спочатку впишіть нову літеру!"
+			_msg = ConfigManager.t("mg_ba_need_let", "Спочатку впишіть нову літеру!")
 			queue_redraw(); return
 		if idx in _path:
 			if _path[_path.size() - 1] == idx:
@@ -149,7 +149,7 @@ func _pick_kb_letter(i: int) -> void:
 	_board[_placed_idx] = UKR_KEYS[i]
 	_path.clear()
 	_path.append(_placed_idx)
-	_msg = "З'єднайте літери слова (клік) і натисніть Здати!"
+	_msg = ConfigManager.t("mg_ba_trace", "З'єднайте літери слова (клік) і натисніть Здати!")
 	AudioSfx.play_puzzle_snap()
 	queue_redraw()
 
@@ -178,7 +178,7 @@ func on_mouse_click(pos: Vector2) -> void:
 				status_changed.emit(_status_str())
 				queue_redraw()
 		else:
-			_msg = "Пас — хід Бота!"
+			_msg = ConfigManager.t("mg_ba_pass_bot", "Пас — хід Бота!")
 			_ai_turn()
 		return
 
@@ -244,12 +244,12 @@ func _submit_player_word() -> void:
 		AudioSfx.play_brick_bump(); return
 	var w := _cur_word()
 	if w.length() < 3:
-		_msg = "Слово має бути від 3 літер!"; AudioSfx.play_brick_bump(); queue_redraw(); return
+		_msg = ConfigManager.t("mg_ba_min3", "Слово має бути від 3 літер!"); AudioSfx.play_brick_bump(); queue_redraw(); return
 	if _used.has(w):
-		_msg = "Слово '%s' вже було!" % w; AudioSfx.play_brick_bump(); queue_redraw(); return
+		_msg = ConfigManager.t("mg_ba_used", "Слово '%s' вже було!") % w; AudioSfx.play_brick_bump(); queue_redraw(); return
 	# Accept any dictionary word cleanly (plus allow creative 4+ words? Better verify dictionary or allow 3+ words if valid in DICT — keep fair against AI!)
 	if not (w in DICT):
-		_msg = "'%s' відсутнє у словнику гри!" % w
+		_msg = ConfigManager.t("mg_ba_not_found", "'%s' відсутнє у словнику гри!") % w
 		AudioSfx.play_brick_bump()
 		queue_redraw()
 		return
@@ -260,11 +260,11 @@ func _submit_player_word() -> void:
 	if _two_player and _turn == 2:
 		_ai_score += pts
 		_last_ai_word = "%s (+%d)" % [w, pts]
-		_msg = "Гр.2 склав: %s (+%d)" % [w, pts]
+		_msg = ConfigManager.t("mg_ba_p2_made", "Гр.2 склав: %s (+%d)") % [w, pts]
 	else:
 		_p_score += pts
 		add_score(pts)
-		_msg = ("Гр.1 склав: %s (+%d)" if _two_player else "Ви склали: %s (+%d)") % [w, pts]
+		_msg = (ConfigManager.t("mg_ba_p1_made", "Гр.1 склав: %s (+%d)") if _two_player else ConfigManager.t("mg_ba_you_made", "Ви склали: %s (+%d)")) % [w, pts]
 	_placed_idx = -1
 	_path.clear()
 	AudioSfx.play_coin()
@@ -301,11 +301,11 @@ func _ai_turn() -> void:
 		_ai_score += pts
 		_last_ai_word = "%s (+%d)" % [best_w, pts]
 	else:
-		_last_ai_word = "Пас"
+		_last_ai_word = ConfigManager.t("mg_ba_pass_word", "Пас")
 	if not ("" in _board):
 		_finish_game()
 	else:
-		status_changed.emit("Ви %d : %d Бот | Бот: %s" % [_p_score, _ai_score, _last_ai_word])
+		status_changed.emit(ConfigManager.t("mg_ba_bot_stat", "Ви %d : %d Бот | Бот: %s") % [_p_score, _ai_score, _last_ai_word])
 	queue_redraw()
 
 
@@ -359,10 +359,10 @@ func _finish_game() -> void:
 	if _p_score >= _ai_score:
 		AudioSfx.play_fanfare()
 		add_score(150)
-		status_changed.emit("ФІНАЛ: ВИ ПЕРЕМОГЛИ %d : %d! | R — заново" % [_p_score, _ai_score])
+		status_changed.emit(ConfigManager.t("mg_ba_win_1p", "ФІНАЛ: ВИ ПЕРЕМОГЛИ %d : %d! | R — заново") % [_p_score, _ai_score])
 	else:
 		AudioSfx.play_hit()
-		status_changed.emit("ФІНАЛ: Бот переміг %d : %d | R — реванш" % [_ai_score, _p_score])
+		status_changed.emit(ConfigManager.t("mg_ba_lose_1p", "ФІНАЛ: Бот переміг %d : %d | R — реванш") % [_ai_score, _p_score])
 
 
 func _draw() -> void:
@@ -383,13 +383,13 @@ func _draw() -> void:
 		var crect := Rect2(BOARD_ORG + Vector2(float(_cursor.x), float(_cursor.y)) * CELL, Vector2(CELL, CELL)).grow(-1.0)
 		draw_rect(crect, Color(0.32, 0.88, 1.0) if _turn == 1 else Color(1.0, 0.56, 0.34), false, 2.5)
 
-	draw_string(f, Vector2(22, 294), "Слово: " + _cur_word(), HORIZONTAL_ALIGNMENT_LEFT, 250, 17, Color(0.32, 0.96, 0.62))
+	draw_string(f, Vector2(22, 294), ConfigManager.t("mg_ba_word_lbl", "Слово: ") + _cur_word(), HORIZONTAL_ALIGNMENT_LEFT, 250, 17, Color(0.32, 0.96, 0.62))
 	draw_string(f, Vector2(22, 322), _msg, HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color(0.92, 0.88, 0.72))
-	var sc_line := ("Рахунок: Г1 %d — %d Г2" if _two_player else "Рахунок: Ви %d — %d Бот") % [_p_score, _ai_score]
+	var sc_line := (ConfigManager.t("mg_ba_sc_2p", "Рахунок: Г1 %d — %d Г2") if _two_player else ConfigManager.t("mg_ba_sc_1p", "Рахунок: Ви %d — %d Бот")) % [_p_score, _ai_score]
 	draw_string(f, Vector2(22, 352), sc_line, HORIZONTAL_ALIGNMENT_LEFT, 250, 15, Color(0.98, 0.84, 0.34))
 
-	draw_string(f, Vector2(290, 44), "АЛФАВІТ (для обраної клітинки)", HORIZONTAL_ALIGNMENT_CENTER, 326, 15, Color(0.98, 0.84, 0.34))
-	var last_lbl := ("Останнє Гр.2: %s" if _two_player else "Останнє слово Бота: %s") % (_last_ai_word if _last_ai_word != "" else "—")
+	draw_string(f, Vector2(290, 44), ConfigManager.t("mg_ba_alpha", "АЛФАВІТ (для обраної клітинки)"), HORIZONTAL_ALIGNMENT_CENTER, 326, 15, Color(0.98, 0.84, 0.34))
+	var last_lbl := (ConfigManager.t("mg_ba_last_p2", "Останнє Гр.2: %s") if _two_player else ConfigManager.t("mg_ba_last_bot", "Останнє слово Бота: %s")) % (_last_ai_word if _last_ai_word != "" else "—")
 	draw_string(f, Vector2(290, 68), last_lbl, HORIZONTAL_ALIGNMENT_CENTER, 326, 13, Color(0.76, 0.84, 0.88))
 	for i: int in range(UKR_KEYS.length()):
 		var kr := _kb_rect(i)
@@ -400,9 +400,9 @@ func _draw() -> void:
 	var turn_badge := (ConfigManager.t("mg_balda_turn_p1", "ХІД: ГРАВЕЦЬ 1") if _turn == 1 else ConfigManager.t("mg_balda_turn_p2", "ХІД: ГРАВЕЦЬ 2")) if _two_player else ConfigManager.t("mg_balda_your_turn", "ВАШ ХІД")
 	draw_string(f, Vector2(290, 267), turn_badge, HORIZONTAL_ALIGNMENT_LEFT, 158, 13, Color(0.32, 0.88, 1.0) if _turn == 1 else Color(1.0, 0.56, 0.34))
 	MinigameBase.draw_mode_btn(self, BTN_MODE, _two_player)
-	MinigameBase.draw_ui_btn(self, BTN_SUBMIT, "Здати слово [Enter]", _cur_word().length() >= 3 and not game_over, Color(0.24, 0.88, 0.46))
-	MinigameBase.draw_ui_btn(self, BTN_CANCEL, "Відміна [Bksp]", _placed_idx >= 0 and not game_over, Color(0.86, 0.52, 0.24))
-	MinigameBase.draw_ui_btn(self, BTN_PASS, "Пропустити хід (Пас)", not game_over)
+	MinigameBase.draw_ui_btn(self, BTN_SUBMIT, ConfigManager.t("mg_ba_submit", "Здати слово [Enter]"), _cur_word().length() >= 3 and not game_over, Color(0.24, 0.88, 0.46))
+	MinigameBase.draw_ui_btn(self, BTN_CANCEL, ConfigManager.t("mg_ba_cancel", "Відміна [Bksp]"), _placed_idx >= 0 and not game_over, Color(0.86, 0.52, 0.24))
+	MinigameBase.draw_ui_btn(self, BTN_PASS, ConfigManager.t("mg_ba_pass_btn", "Пропустити хід (Пас)"), not game_over)
 	if _two_player and game_over:
 		var fin := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") % [_p_score, _ai_score]) if _p_score > _ai_score else ((ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)") % [_p_score, _ai_score]) if _ai_score > _p_score else (ConfigManager.t("mg_draw_score_short", "НІЧИЯ (%d:%d)") % [_p_score, _ai_score]))
 		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % fin)

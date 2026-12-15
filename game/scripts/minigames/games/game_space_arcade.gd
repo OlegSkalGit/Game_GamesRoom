@@ -1,8 +1,8 @@
 extends MinigameBase
 
-# Authentic pixel-matrix alien invader frames & destructible shields!
-const ALIEN_A := ["..X.....X..", "...X...X...", "..XXXXXXX..", ".XX.XXX.XX.", "XXXXXXXXXXX", "X.XXXXXXX.X", "X.X.....X.X", "...XX.XX..."]
-const ALIEN_B := ["...XXXXX...", ".XXXXXXXXX.", "XXXXXXXXXXX", "XXX..X..XXX", "XXXXXXXXXXX", "..XXX.XXX..", ".XX..X..XX.", "XX.......XX"]
+# Original cosmic swarm drone pixel-matrix sprites & destructible shields
+const ALIEN_A := ["...XX.XX...", "..XXXXXXX..", ".XX.XXX.XX.", "XXXXXXXXXXX", "X.XXXXXXX.X", "..X.XXX.X..", ".X.......X.", "X.........X"]
+const ALIEN_B := ["....XXX....", "..XXXXXXX..", ".XXX.X.XXX.", "XXXXXXXXXXX", ".XXXXXXXXX.", "..X.XXX.X..", ".XX.....XX.", "...X...X..."]
 
 var _ship_x: float = 320.0
 var _shoot_cd: float = 0.0
@@ -20,11 +20,11 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Космічна Аркада"
+	return ConfigManager.t("g_arcade", "Зореліт")
 
 
 func get_controls_hint() -> String:
-	return "A/D або ◀/▶ — корабель | Пробіл — постріл | R — заново | Esc — вийти"
+	return ConfigManager.t("mg_hint_arcade", "A/D або ◀/▶ — корабель | Пробіл — постріл | R — заново | Esc — вийти")
 
 
 func reset_game() -> void:
@@ -211,7 +211,7 @@ func step_game(delta: float) -> void:
 		_spawn_wave()
 
 	if not game_over:
-		status_changed.emit("Хвиля %d  |  Життів: %d" % [_wave, _lives])
+		status_changed.emit(ConfigManager.t("mg_sa_hud", "Хвиля %d  |  Життів: %d") % [_wave, _lives])
 	queue_redraw()
 
 
@@ -220,7 +220,7 @@ func _damage_player() -> void:
 	AudioSfx.play_hit()
 	if _lives <= 0:
 		game_over = true
-		status_changed.emit("Корабель знищено!")
+		status_changed.emit(ConfigManager.t("mg_sa_lost", "Корабель знищено!"))
 
 
 func _draw_alien(center: Vector2, shape_idx: int, col: Color) -> void:

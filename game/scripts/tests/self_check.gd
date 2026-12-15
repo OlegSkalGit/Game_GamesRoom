@@ -57,10 +57,11 @@ func _restore_orig_cfg() -> void:
 			DirAccess.remove_absolute(_orig_mg_path)
 
 
-func func_make_key(phys: int, is_pressed: bool) -> InputEventKey:
+func func_make_key(phys: int, is_pressed: bool, loc: int = KEY_LOCATION_UNSPECIFIED) -> InputEventKey:
 	var ev := InputEventKey.new()
 	ev.physical_keycode = phys
 	ev.pressed = is_pressed
+	ev.location = loc
 	return ev
 
 
@@ -347,7 +348,7 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	while (main._transitioning or not host.is_active()) and tw_p_open < 60:
 		await get_tree().create_timer(0.03).timeout
 		tw_p_open += 1
-	if not _check(not main._transitioning and host.is_active() and host.get_active_game().get_game_title() == "Пак-Лабіринт", "Painting dive did not open Пак-Лабіринт"): return
+	if not _check(not main._transitioning and host.is_active() and host.get_active_game().get_game_title() == ConfigManager.t("g_pacman", "Ласун"), "Painting dive did not open Chomper / Ласун"): return
 
 	host.exit_requested.emit()
 	var tw_p_exit := 0
@@ -356,6 +357,48 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 		tw_p_exit += 1
 	if not _check(not host.is_active(), "Exit from minigame did not return to room"): return
 	if not _check(player.controls_enabled == true, "Player controls not restored after exiting painting"): return
+	var cam_chk := player.get_camera()
+	if not _check(absf(cam_chk.fov - 74.0) < 0.05 and cam_chk.position.distance_to(Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)) < 0.01, "Camera zoom/offset not restored after pacman exit (fov=%.2f pos=%s)" % [cam_chk.fov, str(cam_chk.position)]): return
+
+	# Verify ALL 45 CasinoRoom paintings/easels are raycast-reachable AND specifically test Arkanoid ("Цеглобій") dive + camera restoration
+	for p_info: Dictionary in world.casino_room.paintings:
+		var pid := str(p_info["id"])
+		var p_node := p_info["node"] as Node3D
+		var target := p_node.global_position
+		var front_dir := p_node.global_transform.basis.z.normalized()
+		player.global_position = target + front_dir * 1.65 - Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		player.velocity = Vector3.ZERO
+		var eye := player.global_position + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		var dv := target - eye
+		player.set_view_angles(atan2(-dv.x, -dv.z), atan2(dv.y, sqrt(dv.x * dv.x + dv.z * dv.z)))
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		if not _check(player._targeted_painting_id == pid, "CasinoRoom station '%s' unreachable from front (got '%s')" % [pid, player._targeted_painting_id]): return
+
+	var ak_info := world.casino_room.get_painting_by_id("arkanoid")
+	var ak_node := ak_info["node"] as Node3D
+	var ak_target := ak_node.global_position
+	var ak_front := ak_node.global_transform.basis.z.normalized()
+	player.global_position = ak_target + ak_front * 1.65 - Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+	player.velocity = Vector3.ZERO
+	var ak_dv := ak_target - (player.global_position + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0))
+	player.set_view_angles(atan2(-ak_dv.x, -ak_dv.z), atan2(ak_dv.y, sqrt(ak_dv.x * ak_dv.x + ak_dv.z * ak_dv.z)))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not _check(player._targeted_painting_id == "arkanoid", "Expected target 'arkanoid', got '%s'" % player._targeted_painting_id): return
+	player._input(func_make_key(KEY_E, true))
+	var tw_ak_o := 0
+	while (main._transitioning or not host.is_active()) and tw_ak_o < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_ak_o += 1
+	if not _check(not main._transitioning and host.is_active() and host.get_active_game().get_game_title() == ConfigManager.t("g_arkanoid", "Цеглобій"), "Failed to enter Arkanoid via painting"): return
+	host.exit_requested.emit()
+	var tw_ak_x := 0
+	while (main._transitioning or host.is_active()) and tw_ak_x < 60:
+		await get_tree().create_timer(0.03).timeout
+		tw_ak_x += 1
+	if not _check(not host.is_active() and absf(cam_chk.fov - 74.0) < 0.05 and cam_chk.position.distance_to(Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)) < 0.01 and cam_chk.scale.distance_to(Vector3.ONE) < 0.01, "Arkanoid exit camera not restored (fov=%.2f pos=%s)" % [cam_chk.fov, str(cam_chk.position)]): return
+	print("[PASS] All 45 CasinoRoom stations reachable & Arkanoid camera restore verified")
 
 	# Verify walking cleanly up Basement stairs & Mansard stairs WITHOUT jumping
 	player.global_position = Vector3(14.5, 2.08, 6.6)
@@ -998,6 +1041,13 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 		var note_val := str(lcfg.get_value("strings", "gfx_compat_note", ""))
 		if not _check(note_val != "" and not note_val.contains("compatibility") and not note_val.contains("сумісності"), "Legacy OpenGL compat note in %s: %s" % [code_s, note_val]): return
 		if not _check(str(lcfg.get_value("strings", "map_z1", "")).contains("(20)") and str(lcfg.get_value("strings", "map_z3", "")).contains("(12)"), "Map floor counts (20)/(12) outdated in %s" % code_s): return
+		var seen_g_names: Dictionary = {}
+		for ek: String in en_keys:
+			if ek.begins_with("g_"):
+				var gv := str(lcfg.get_value("strings", ek, ""))
+				if not _check(gv != "" and not gv.contains(" ") and not gv.contains("-") and not gv.contains("(") and not gv.contains("/"), "One-word game title violation %s:%s='%s'" % [code_s, ek, gv]): return
+				if not _check(not seen_g_names.has(gv), "Duplicate 1-word game title '%s' in %s (%s vs %s)" % [gv, code_s, ek, str(seen_g_names.get(gv, ""))]): return
+				seen_g_names[gv] = ek
 		if code_s != "en":
 			for req_tr_key: String in ["prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title", "g_wolfeggs", "mg_help_wolfeggs", "map_modal_hint_click", "map_has_save"]:
 				var tr_v := str(lcfg.get_value("strings", req_tr_key, ""))
@@ -2430,10 +2480,10 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(rv._n == 8, "Reversi L4 must be 8x8"): return
 	host.close_game()
 
-	# Nonogram: 24 levels, clue solving & win detection
+	# Nonogram: 28 levels, clue solving & win detection
 	if not _check(host.open_game("nonogram"), "Failed to open nonogram"): return
 	var ng = host.get_active_game()
-	if not _check(ng.LEVELS.size() == 24, "Nonogram expected 24 levels, got %d" % ng.LEVELS.size()): return
+	if not _check(ng.LEVELS.size() == 28, "Nonogram expected 28 levels, got %d" % ng.LEVELS.size()): return
 	for r_i in range(ng._rows):
 		for c_i in range(ng._cols):
 			if int(ng._target[r_i][c_i]) == 1:
@@ -2449,12 +2499,12 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(pp._n == 9 and pp._pairs.size() >= 7, "Pipes L24 expected 9x9 grid"): return
 	host.close_game()
 
-	# Plumbing (Водопровід): 30 verified levels (5x5..9x9), CSP backtracking solvability proof across all 30, live solve check
+	# Plumbing (Водопровід): 40 verified levels (5x5..10x10), CSP backtracking solvability proof across all 40, live solve check
 	if not _check(host.open_game("plumbing"), "Failed to open plumbing"): return
 	var pl = host.get_active_game()
-	if not _check(pl.TOTAL_LEVELS == 30 and pl._n == 5 and not host.is_help_open() and not ("_show_rules" in pl), "Plumbing expected 30 levels starting 5x5 without duplicate startup rules overlay"): return
+	if not _check(pl.TOTAL_LEVELS == 40 and pl._n == 5 and not host.is_help_open() and not ("_show_rules" in pl), "Plumbing expected 40 levels starting 5x5 without duplicate startup rules overlay"): return
 	var pl_ver: Dictionary = pl.verify_all_levels()
-	if not _check(bool(pl_ver.get("ok", false)) and int(pl_ver.get("count", 0)) == 30, "Plumbing CSP level solvability check failed at L%s: %s" % [str(pl_ver.get("failed_level", "?")), str(pl_ver.get("reason", ""))]): return
+	if not _check(bool(pl_ver.get("ok", false)) and int(pl_ver.get("count", 0)) == 40, "Plumbing CSP level solvability check failed at L%s: %s" % [str(pl_ver.get("failed_level", "?")), str(pl_ver.get("reason", ""))]): return
 	# Solve Level 1 via interactive rotations & verify win detection + zero leaks
 	pl._load_level(0)
 	var l1_rot_lim: int = pl._n * pl._n
@@ -2467,6 +2517,8 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(pl._solved and pl._leak_edges.is_empty() and pl._drains_fed == pl._drains_total and pl.score >= 140, "Plumbing interactive solve failed to trigger win"): return
 	pl._load_level(29)
 	if not _check(pl._n == 9 and pl._drains_total >= 2, "Plumbing L30 expected 9x9 grid with >=2 drains"): return
+	pl._load_level(39)
+	if not _check(pl._n == 10 and pl._drains_total >= 3, "Plumbing L40 expected 10x10 grid with >=3 drains"): return
 	host.close_game()
 
 	# Blobby Volleyball: layout/case-independent A/D/W & Arrow keys, 1-3 touches rule, 4th-touch fault, net/ground & 15-pt win-by-2
@@ -2774,10 +2826,12 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(mj._hint_pair.size() == 2, "Mahjong Hint failed to highlight pair"): return
 	host.close_game()
 
-	# Upgraded classics spot-checks: Sokoban 32, Pac-Man 8, Tanks 12 (+bullet cancel), Mario 10, Zuma 12, Sudoku unique, Tetris hold/7bag, Fifteen reset, Minesweeper 6
+	# Upgraded classics spot-checks: Sokoban 36, Pac-Man 8, Tanks 12 (+bullet cancel), Mario 10, Zuma 12, Sudoku unique, Tetris hold/7bag, Fifteen reset, Minesweeper 6, Arkanoid 24, Codelock 18, Solitaire auto-undo
 	if not _check(host.open_game("sokoban"), "Failed open sokoban"): return
 	var sk = host.get_active_game()
-	if not _check(sk.LEVELS.size() == 32, "Sokoban expected 32 levels"): return
+	if not _check(sk.LEVELS.size() == 36, "Sokoban expected 36 levels, got %d" % sk.LEVELS.size()): return
+	sk._load_level(35)
+	if not _check(sk._crates.size() == 4 and sk._targets.size() == 4, "Sokoban L36 failed to load 4 crates/targets"): return
 	host.close_game()
 
 	if not _check(host.open_game("pacman"), "Failed open pacman"): return
@@ -2838,6 +2892,28 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(host.open_game("minesweeper"), "Failed open minesweeper"): return
 	var ms_g = host.get_active_game()
 	if not _check(ms_g.MODES.size() == 6, "Minesweeper expected 6 modes"): return
+	host.close_game()
+
+	if not _check(host.open_game("arkanoid"), "Failed open arkanoid"): return
+	var ak_g = host.get_active_game()
+	if not _check(ak_g.TOTAL_LEVELS == 24, "Arkanoid expected 24 levels, got %d" % ak_g.TOTAL_LEVELS): return
+	ak_g._level = 24; ak_g._build_level()
+	if not _check(ak_g._bricks.size() >= 12, "Arkanoid L24 failed to build bricks"): return
+	host.close_game()
+
+	if not _check(host.open_game("codelock"), "Failed open codelock"): return
+	var cl_g = host.get_active_game()
+	if not _check(cl_g.LEVELS.size() == 18, "Codelock expected 18 levels, got %d" % cl_g.LEVELS.size()): return
+	cl_g._lvl = 17; cl_g.reset_game()
+	if not _check(cl_g._code_len == 6 and cl_g._clues.size() >= 4, "Codelock L18 failed to load 6-peg puzzle"): return
+	host.close_game()
+
+	if not _check(host.open_game("solitaire"), "Failed open solitaire"): return
+	var sl_g = host.get_active_game()
+	sl_g._auto_any_step()
+	if not _check(sl_g._undo_stack.size() == 1, "Solitaire auto step missed undo push"): return
+	sl_g._do_undo()
+	if not _check(sl_g._undo_stack.is_empty(), "Solitaire undo after auto step failed"): return
 	host.close_game()
 	print("[PASS] All 8 New Games + Expanded Level Packs & Rule Fixes Verified!")
 
@@ -3029,9 +3105,12 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	vb2.handle_input_event(func_make_key(KEY_UP, false))
 	if not _check(vb2._ai_pos.x < vb2_x - 8.0 and vb2._ai_pos.y < vb2.FLOOR_Y and is_equal_approx(vb2._p_pos.x, vb1_x), "Volleyball 2P: P2 Arrows must move/jump only P2"): return
 	vb2._serve_side = 1; vb2._serving = true; vb2._point_pause = 0.0
-	vb2.handle_input_event(func_make_key(KEY_CTRL, true))
-	vb2.handle_input_event(func_make_key(KEY_CTRL, false))
-	if not _check(not vb2._serving and vb2._ball_vel.x < 0.0, "Volleyball 2P: P2 Ctrl serve failed"): return
+	vb2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_LEFT))
+	vb2.handle_input_event(func_make_key(KEY_CTRL, false, KEY_LOCATION_LEFT))
+	if not _check(vb2._serving, "Volleyball 2P: Left Ctrl MUST NOT actuate Player 2"): return
+	vb2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
+	vb2.handle_input_event(func_make_key(KEY_CTRL, false, KEY_LOCATION_RIGHT))
+	if not _check(not vb2._serving and vb2._ball_vel.x < 0.0, "Volleyball 2P: P2 Right Ctrl serve failed"): return
 	host.close_game()
 
 	# 2. Pong 2P
@@ -3094,10 +3173,10 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	tk2.handle_input_event(func_make_key(KEY_A, false))
 	tk2.handle_input_event(func_make_key(KEY_RIGHT, false))
 	tk2.handle_input_event(func_make_key(KEY_SPACE, true))
-	tk2.handle_input_event(func_make_key(KEY_CTRL, true))
+	tk2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	tk2.step_game(0.05)
 	tk2.handle_input_event(func_make_key(KEY_SPACE, false))
-	tk2.handle_input_event(func_make_key(KEY_CTRL, false))
+	tk2.handle_input_event(func_make_key(KEY_CTRL, false, KEY_LOCATION_RIGHT))
 	var p_bullets: int = 0
 	for _tb in tk2._bullets:
 		if bool(_tb["from_player"]):
@@ -3117,7 +3196,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	ch2.step_game(0.5)
 	if not _check(ch2._turn == -1 and int(ch2._board[4][4]) == 1, "Chess 2P: AI must wait for P2 move"): return
 	ch2._cursor = Vector2i(4, 1)
-	ch2.handle_input_event(func_make_key(KEY_CTRL, true)) # select e7
+	ch2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT)) # select e7
 	ch2.handle_input_event(func_make_key(KEY_DOWN, true))
 	ch2.handle_input_event(func_make_key(KEY_KP_0, true)) # e7->e6
 	if not _check(ch2._turn == 1 and int(ch2._board[2][4]) == -1, "Chess 2P: P2 Arrows+Ctrl/KP_0 move failed"): return
@@ -3135,7 +3214,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	ck2.step_game(0.6)
 	if not _check(ck2._turn == -1 and int(ck2._board[4][3]) == 1, "Checkers 2P must wait for P2 move"): return
 	ck2._cursor = Vector2i(1, 2)
-	ck2.handle_input_event(func_make_key(KEY_CTRL, true))
+	ck2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	ck2.handle_input_event(func_make_key(KEY_DOWN, true))
 	ck2.handle_input_event(func_make_key(KEY_RIGHT, true))
 	ck2.handle_input_event(func_make_key(KEY_KP_0, true))
@@ -3154,9 +3233,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	co2.step_game(0.5)
 	if not _check(co2._turn == -1 and int(co2._board[4][2]) == 1, "Corners 2P must wait for P2"): return
 	co2._cursor = Vector2i(5, 2)
-	co2.handle_input_event(func_make_key(KEY_CTRL, true))
+	co2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	co2.handle_input_event(func_make_key(KEY_DOWN, true))
-	co2.handle_input_event(func_make_key(KEY_CTRL, true))
+	co2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	if not _check(co2._turn == 1 and int(co2._board[3][5]) == -1, "Corners 2P P2 move failed"): return
 	host.close_game()
 
@@ -3183,7 +3262,10 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	c4_2.step_game(0.5)
 	if not _check(not c4_2._player_turn and int(c4_2._grid[5][3]) == 1 and int(c4_2._grid[4][3]) == 0, "Connect4 2P must wait for P2 after P1 drop"): return
 	c4_2.handle_input_event(func_make_key(KEY_RIGHT, true))
-	c4_2.handle_input_event(func_make_key(KEY_CTRL, true))
+	c4_2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_LEFT))
+	for _c4l in range(5): c4_2.step_game(0.05)
+	if not _check(not c4_2._player_turn and int(c4_2._grid[5][4]) == 0, "Connect4 2P: Left Ctrl MUST NOT actuate Player 2"): return
+	c4_2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	for _c4s2 in range(25): c4_2.step_game(0.05)
 	if not _check(c4_2._player_turn and int(c4_2._grid[5][4]) == 2, "Connect4 2P P2 drop failed"): return
 	host.close_game()
@@ -3200,7 +3282,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(not rv2._player_turn, "Reversi 2P must wait for P2"): return
 	var rv_m2: Array = rv2._legal_moves(rv2._grid, 2)
 	rv2._cur = rv_m2[0]
-	rv2.handle_input_event(func_make_key(KEY_CTRL, true))
+	rv2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	if not _check(rv2._player_turn, "Reversi 2P P2 Ctrl move failed"): return
 	host.close_game()
 
@@ -3215,7 +3297,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	for _bls in range(40): bl2.step_game(0.05)
 	bl2.step_game(1.0)
 	if not _check(not bl2._player_turn and not bl2._moving, "Billiards 2P must wait for P2 after P1 miss"): return
-	bl2.handle_input_event(func_make_key(KEY_CTRL, true))
+	bl2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT))
 	if not _check(bl2._moving, "Billiards 2P P2 Ctrl shot failed"): return
 	host.close_game()
 
@@ -3227,7 +3309,7 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	_click_pt.call(ba2, ba2.BTN_PASS.get_center())
 	if not _check(ba2._turn == 2 and not ba2.game_over, "Balda 2P pass must switch to P2"): return
 	ba2._cursor = Vector2i(0, 1)
-	ba2.handle_input_event(func_make_key(KEY_CTRL, true)) # select cell (0,1)
+	ba2.handle_input_event(func_make_key(KEY_CTRL, true, KEY_LOCATION_RIGHT)) # select cell (0,1)
 	if not _check(ba2._placed_idx == 5, "Balda 2P P2 Ctrl cell pick failed"): return
 	ba2.handle_input_event(func_make_key(KEY_KP_0, true)) # pick first alphabet letter А
 	if not _check(ba2._board[5] != "", "Balda 2P P2 KP_0 letter pick failed"): return
@@ -3235,4 +3317,33 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(ba2.game_over, "Balda 2P 2nd pass must finish match"): return
 	host.close_game()
 
-	print("[PASS] Two-Player Mode (WASD+Space vs Arrows+Ctrl/KP_0) verified across all 13 games!")
+	# 14. MinigameHost Modern UI, Opponent Selector ("З комп'ютером / З ігроком"), Staunton Chess & 31-lang i18n check
+	ConfigManager.set_language("uk", false)
+	if not _check(host.open_game("tetris"), "Modern UI test open tetris"): return
+	if not _check(not host.is_opponent_toggle_visible(), "1P game tetris must hide opponent toggle"): return
+	if not _check(not host.get_controls_bar_text().is_empty(), "Controls bar text must not be empty"): return
+	host.close_game()
+
+	ConfigManager.clear_minigame_state("chess")
+	if not _check(host.open_game("chess"), "Modern UI test open chess"): return
+	var ch_ui = host.get_active_game()
+	if not _check(host.is_opponent_toggle_visible(), "2P game chess must show opponent toggle"): return
+	if not _check("З комп'ютером" in host.get_opponent_button_text(), "UK opponent button default mismatch: " + host.get_opponent_button_text()): return
+	host.press_opponent_toggle()
+	if not _check(ch_ui.is_two_player() and "З ігроком" in host.get_opponent_button_text(), "Pressing opponent toggle must switch to Human"): return
+	if not _check("Правий Ctrl" in host.get_controls_bar_text() and "2P" in host.get_help_text(), "2P controls bar and help section must activate cleanly"): return
+	ConfigManager.set_language("en", false)
+	if not _check("Play vs: Human" in host.get_opponent_button_text() and "Right Ctrl" in host.get_controls_bar_text(), "EN opponent button/controls bar live language update failed"): return
+	ch_ui.set_two_player(false)
+	if not _check("Play vs: Computer" in host.get_opponent_button_text(), "Bidirectional set_two_player sync failed"): return
+	if not _check(ConfigManager.t("g_mario") == "Hopper" and ConfigManager.t("g_pacman") == "Chomper" and ConfigManager.t("g_tetris") == "Blockfall" and ConfigManager.t("g_zuma") == "Spheres", "EN renamed copyright-safe 1-word titles mismatch"): return
+	if not _check(ch_ui.has_method("_draw_staunton") and int(ch_ui._board[0][4]) == -6 and int(ch_ui._board[7][4]) == 6 and host._subviewport.size_2d_override == Vector2i(640, 400), "Staunton chess board & method check failed"): return
+	ch_ui.queue_redraw()
+	await get_tree().process_frame
+	if DisplayServer.get_name() != "headless":
+		var chess_img := host._subviewport.get_texture().get_image()
+		if not _check(chess_img != null and chess_img.get_width() == 640 and chess_img.get_height() == 400, "Staunton chess viewport render check failed"): return
+	host.close_game()
+	ConfigManager.set_language(saved_lang, false)
+
+	print("[PASS] Two-Player Mode (WASD+Space vs Arrows+RightCtrl/KP_0), Modern UI & Opponent Selector verified across all games!")

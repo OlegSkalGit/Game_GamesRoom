@@ -16,11 +16,11 @@ const BTN_UNDO := Rect2(544.0, 352.0, 82.0, 30.0)
 
 
 func get_game_title() -> String:
-	return "Косинка"
+	return ConfigManager.t("g_solitaire", "Косинка")
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ — перенос карт (вкл. з бази) | ПКМ / Пробіл — авто-збір | Z — назад | R — роздати"
+	return ConfigManager.t("mg_hint_solitaire", "ЛКМ — перенос карт (вкл. з бази) | ПКМ / Пробіл — авто-збір | Z — назад | R — роздати")
 
 
 func reset_game() -> void:
@@ -44,7 +44,7 @@ func reset_game() -> void:
 			(_tableau[col] as Array).append(c)
 	_stock = deck
 	super.reset_game()
-	status_changed.emit("Розкладіть масті від Туза до Короля")
+	status_changed.emit(ConfigManager.t("mg_sol_start", "Розкладіть масті від Туза до Короля"))
 
 
 func _is_red(suit: int) -> bool:
@@ -84,9 +84,9 @@ func _check_win() -> void:
 		game_over = true
 		add_score(500)
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПАСЬЯНС ЗІБРАНО!")
+		status_changed.emit(ConfigManager.t("mg_sol_win", "ПАСЬЯНС ЗІБРАНО!"))
 	else:
-		status_changed.emit("На базі: %d / 52  |  Колода: %d" % [total, _stock.size()])
+		status_changed.emit(ConfigManager.t("mg_sol_hud", "На базі: %d / 52  |  Колода: %d") % [total, _stock.size()])
 
 
 func _push_undo() -> void:
@@ -111,7 +111,7 @@ func _do_undo() -> void:
 	queue_redraw()
 
 
-func _try_auto_foundation_from(kind: String, col: int) -> bool:
+func _try_auto_foundation_from(kind: String, col: int, record_undo: bool = true) -> bool:
 	var card: Dictionary = {}
 	if kind == "waste" and not _waste.is_empty():
 		card = _waste[_waste.size() - 1]
@@ -122,6 +122,8 @@ func _try_auto_foundation_from(kind: String, col: int) -> bool:
 		return false
 	for fi in range(4):
 		if _can_place_foundation(card, fi):
+			if record_undo:
+				_push_undo()
 			if kind == "waste":
 				(_foundations[fi] as Array).append(_waste.pop_back())
 			else:
@@ -142,6 +144,7 @@ func _auto_any_step() -> void:
 	for col in range(7):
 		if _try_auto_foundation_from("tab", col):
 			return
+	_push_undo()
 	_draw_stock()
 
 
@@ -181,7 +184,7 @@ func on_mouse_click(pos: Vector2) -> void:
 	if Rect2(Vector2(126, 20), CARD_SZ).has_point(pos) and not _waste.is_empty():
 		if _sel_kind == "waste":
 			_push_undo()
-			if not _try_auto_foundation_from("waste", 0):
+			if not _try_auto_foundation_from("waste", 0, false):
 				_undo_stack.pop_back()
 				_sel_kind = ""
 		else:
@@ -276,13 +279,12 @@ func on_key_pressed(phys_key: int) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.24, 0.14))
-	draw_rect(Rect2(14, 10, 612, 380), Color(0.84, 0.68, 0.28, 0.55), false, 2.0)
+	MinigameBase.draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.28, 0.16), Color(0.03, 0.13, 0.08))
+	draw_rect(Rect2(14, 10, 612, 380), Color(0.84, 0.68, 0.28, 0.62), false, 2.0)
 
 	# Stock & Waste
 	if _stock.is_empty():
-		draw_rect(Rect2(Vector2(46, 20), CARD_SZ), Color(0.04, 0.16, 0.10))
-		draw_rect(Rect2(Vector2(46, 20), CARD_SZ), Color(0.65, 0.72, 0.68, 0.5), false, 1.5)
+		MinigameBase.draw_bevel_rect(self, Rect2(Vector2(46, 20), CARD_SZ), Color(0.04, 0.16, 0.10), Color(0.65, 0.72, 0.68, 0.55), 0.16)
 	else:
 		draw_playing_card(self, Vector2(46, 20), CARD_SZ, "", 0, false)
 	if not _waste.is_empty():
@@ -294,14 +296,13 @@ func _draw() -> void:
 		var fp := Vector2(286.0 + float(fi) * 80.0, 20.0)
 		var pile: Array = _foundations[fi]
 		if pile.is_empty():
-			draw_rect(Rect2(fp, CARD_SZ), Color(0.04, 0.17, 0.10))
-			draw_rect(Rect2(fp, CARD_SZ), Color(0.84, 0.68, 0.28, 0.6), false, 1.6)
+			MinigameBase.draw_bevel_rect(self, Rect2(fp, CARD_SZ), Color(0.04, 0.18, 0.11), Color(0.84, 0.68, 0.28, 0.65), 0.16)
 			draw_suit_pip(self, fp + CARD_SZ * 0.5, fi, 12.0, Color(0.84, 0.68, 0.28, 0.35))
 		else:
 			var top: Dictionary = pile[pile.size() - 1]
 			draw_playing_card(self, fp, CARD_SZ, RANKS[int(top["rank"])], int(top["suit"]), true, _sel_kind == "found" and _sel_idx == fi)
 
-	draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo_stack.is_empty() and not _won, Color(0.32, 0.70, 0.94))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and not _won, Color(0.32, 0.70, 0.94))
 
 	# Tableau
 	for col in range(7):
@@ -314,5 +315,6 @@ func _draw() -> void:
 			var hi := (_sel_kind == "tab" and _sel_idx == col and row >= _sel_card_i)
 			draw_playing_card(self, _tab_card_pos(col, row), CARD_SZ, RANKS[int(c["rank"])], int(c["suit"]), bool(c["up"]), hi)
 
+	MinigameBase.draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.24)
 	if _won:
 		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))

@@ -43,11 +43,11 @@ var _drag_start: Vector2 = Vector2.ZERO
 
 
 func get_game_title() -> String:
-	return "Гекса"
+	return ConfigManager.t("g_hexa", "Гекса")
 
 
 func get_controls_hint() -> String:
-	return "Свайп мишею по полю або Q/E/A/D/Z/C або кнопки — зсув | U — назад | R — заново"
+	return ConfigManager.t("mg_hint_hexa", "Свайп мишею по полю або Q/E/A/D/Z/C або кнопки — зсув | U — назад | R — заново")
 
 
 func reset_game() -> void:
@@ -165,7 +165,7 @@ func _try_slide(dir_idx: int) -> void:
 		_update_status()
 		queue_redraw()
 	elif _has_adjacent_pair() and _merge_req == 3:
-		status_changed.emit("Гекса [Трійки ×3]: потрібно 3 однакових підряд (або перемкніть режим «по 2») | Рахунок: %d" % score)
+		status_changed.emit(ConfigManager.t("mg_hx_no_triple", "Гекса [Трійки ×3]: потрібно 3 однакових підряд (або перемкніть режим «по 2») | Рахунок: %d") % score)
 
 
 func _has_adjacent_pair() -> bool:
@@ -205,11 +205,11 @@ func _is_board_stuck() -> bool:
 
 
 func _update_status() -> void:
-	var mode_str := "Трійки (×3)" if _merge_req == 3 else "Пари (×2)"
+	var mode_str := ConfigManager.t("mg_hx_triples", "Трійки (×3)") if _merge_req == 3 else ConfigManager.t("mg_hx_pairs", "Пари (×2)")
 	if game_over:
-		status_changed.emit("Ходів немає (%s)! Рахунок: %d | R — заново" % [mode_str, score])
+		status_changed.emit(ConfigManager.t("mg_hx_nomoves", "Ходів немає (%s)! Рахунок: %d | R — заново") % [mode_str, score])
 	else:
-		status_changed.emit("Гекса [%s]: зсувайте плитки по %d однакових | Рахунок: %d" % [mode_str, _merge_req, score])
+		status_changed.emit(ConfigManager.t("mg_hx_hud", "Гекса [%s]: зсувайте плитки по %d однакових | Рахунок: %d") % [mode_str, _merge_req, score])
 
 
 func step_game(delta: float) -> void:
@@ -308,15 +308,15 @@ func _draw() -> void:
 			draw_string(f, c + Vector2(-16, 4.5), label, HORIZONTAL_ALIGNMENT_CENTER, 32, fsz, tcol)
 
 	# Right Control Compass & Progression Legend
-	draw_string(f, Vector2(436, 36), "ШКАЛА (%d В РЯД)" % _merge_req, HORIZONTAL_ALIGNMENT_CENTER, 190, 14, Color(0.98, 0.84, 0.34))
+	draw_string(f, Vector2(436, 36), ConfigManager.t("mg_hx_scale", "ШКАЛА (%d В РЯД)") % _merge_req, HORIZONTAL_ALIGNMENT_CENTER, 190, 14, Color(0.98, 0.84, 0.34))
 	for li: int in range(1, 7):
 		var lr := Rect2(436.0 + float(li - 1) * 32.0, 48.0, 29.0, 28.0)
 		draw_rect(lr, COLORS[li])
 		var ltxt := str(_tile_display_value(li))
 		draw_string(f, Vector2(lr.position.x, lr.position.y + 19), ltxt, HORIZONTAL_ALIGNMENT_CENTER, 29, 10 if ltxt.length() < 4 else 8, Color(0.06, 0.08, 0.12) if li <= 4 else Color.WHITE)
 
-	draw_string(f, Vector2(436, 118), "НАПРЯМКИ (або свайп)", HORIZONTAL_ALIGNMENT_CENTER, 190, 14, Color(0.84, 0.90, 0.96))
+	draw_string(f, Vector2(436, 118), ConfigManager.t("mg_hx_dirs", "НАПРЯМКИ (або свайп)"), HORIZONTAL_ALIGNMENT_CENTER, 190, 14, Color(0.84, 0.90, 0.96))
 	for d in DIRS:
 		MinigameBase.draw_ui_btn(self, d["btn"], str(d["name"]), not game_over)
-	MinigameBase.draw_ui_btn(self, BTN_MODE, "Режим: по %d однакових" % _merge_req, true, Color(0.98, 0.78, 0.22))
-	MinigameBase.draw_ui_btn(self, BTN_UNDO, "Крок назад [U]", not _undo.is_empty(), Color(0.32, 0.84, 0.96))
+	MinigameBase.draw_ui_btn(self, BTN_MODE, ConfigManager.t("mg_hx_mode", "Режим: по %d однакових") % _merge_req, true, Color(0.98, 0.78, 0.22))
+	MinigameBase.draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_hx_undo", "Крок назад [U]"), not _undo.is_empty(), Color(0.32, 0.84, 0.96))

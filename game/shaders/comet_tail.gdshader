@@ -27,8 +27,9 @@ void fragment() {
 	float along = v_along;
 	// Soft entry near comet core + long smooth taper to full transparency into mist wake
 	float head_fade = smoothstep(0.0, 0.04, along);
-	float tail_fade = pow(1.0 - along, mix(1.25, 1.85, v_layer));
-	float fresnel = pow(clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), mix(0.95, 1.45, v_layer));
+	float tail_fade = pow(max(1.0 - along, 0.0001), mix(1.25, 1.85, v_layer));
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0001, 1.0);
+	float fresnel = pow(ndv, mix(0.95, 1.45, v_layer));
 
 	// Flowing wispy mist waves dispersing backwards along the trail
 	float u_ang = UV.x * 6.283185;
@@ -38,9 +39,10 @@ void fragment() {
 	float dissolve = mix(1.0, smoothstep(-0.22, 0.72, wave1 * 0.55 + wave2 * 0.45 + (1.0 - along) * 1.15), mix(0.35, 1.0, v_layer) * smoothstep(0.20, 0.92, along));
 
 	float base_alpha = v_col.a * head_fade * tail_fade * fresnel * wisp * dissolve;
-	vec3 core_tint = mix(v_col.rgb, vec3(1.0), (1.0 - along) * (1.0 - v_layer) * 0.22);
-	vec3 mist_tint = mix(v_col.rgb, vec3(0.92, 0.96, 1.0), 0.26 * along);
-	vec3 out_col = mix(core_tint, mist_tint, v_layer) * (mix(1.28, 0.92, v_layer) * (0.90 + v_glow * 0.65));
+	float hot_head = smoothstep(0.22, 0.0, along) * (1.0 - v_layer * 0.65);
+	vec3 core_tint = mix(v_col.rgb, vec3(1.0), (1.0 - along) * (1.0 - v_layer) * 0.24 + hot_head * 0.28);
+	vec3 mist_tint = mix(v_col.rgb, vec3(0.92, 0.96, 1.0), 0.28 * along);
+	vec3 out_col = mix(core_tint, mist_tint, v_layer) * (mix(1.30, 0.94, v_layer) * (0.90 + v_glow * 0.65));
 
 	ALBEDO = out_col;
 	ALPHA = clamp(base_alpha * mix(0.96, 0.58, v_layer), 0.0, 0.90);

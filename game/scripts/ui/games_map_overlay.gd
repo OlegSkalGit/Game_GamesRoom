@@ -78,6 +78,7 @@ var floor_filter: int = -1 # -1 = All 3 floors overview, 0 = 1F, 1 = Basement, 2
 var _buttons: Dictionary = {} # gid -> Button
 var _pin_centers: Dictionary = {} # gid -> {"pin": Vector2, "btn_center": Vector2, "col": Color, "saved": bool}
 var _hovered_gid: String = ""
+var _pin_style_cache: Dictionary = {} # key -> [sb_normal, sb_hover]
 
 
 func _ready() -> void:
@@ -144,26 +145,35 @@ static func _zone_label(zone: String) -> String:
 
 
 func _style_pin_btn(btn: Button, accent: Color, has_save: bool) -> void:
-	var bg := Color(0.09, 0.22, 0.17, 0.94) if has_save else Color(0.08, 0.13, 0.16, 0.92)
-	var bd := Color(0.34, 0.95, 0.62, 0.95) if has_save else accent.lerp(Color.WHITE, 0.18)
-	var hov := bg.lightened(0.16)
-	var sb_n := StyleBoxFlat.new()
-	sb_n.bg_color = bg
-	sb_n.border_color = bd
-	sb_n.set_border_width_all(2 if has_save else 1)
-	sb_n.set_corner_radius_all(4)
-	sb_n.content_margin_left = 4; sb_n.content_margin_right = 4
-	sb_n.content_margin_top = 1; sb_n.content_margin_bottom = 1
+	var key := "%s_%d" % [accent.to_html(false), 1 if has_save else 0]
+	var pair: Array
+	if _pin_style_cache.has(key):
+		pair = _pin_style_cache[key]
+	else:
+		var bg := Color(0.09, 0.22, 0.17, 0.94) if has_save else Color(0.08, 0.13, 0.16, 0.92)
+		var bd := Color(0.34, 0.95, 0.62, 0.95) if has_save else accent.lerp(Color.WHITE, 0.18)
+		var hov := bg.lightened(0.16)
+		var sb_n := StyleBoxFlat.new()
+		sb_n.bg_color = bg
+		sb_n.border_color = bd
+		sb_n.set_border_width_all(2 if has_save else 1)
+		sb_n.set_corner_radius_all(4)
+		sb_n.content_margin_left = 4; sb_n.content_margin_right = 4
+		sb_n.content_margin_top = 1; sb_n.content_margin_bottom = 1
 
-	var sb_h := sb_n.duplicate() as StyleBoxFlat
-	sb_h.bg_color = hov
-	sb_h.border_color = Color(1.0, 0.92, 0.45)
-	sb_h.set_border_width_all(2)
+		var sb_h := sb_n.duplicate() as StyleBoxFlat
+		sb_h.bg_color = hov
+		sb_h.border_color = Color(1.0, 0.92, 0.45)
+		sb_h.set_border_width_all(2)
+		pair = [sb_n, sb_h]
+		_pin_style_cache[key] = pair
 
-	btn.add_theme_stylebox_override("normal", sb_n)
-	btn.add_theme_stylebox_override("hover", sb_h)
-	btn.add_theme_stylebox_override("pressed", sb_h)
-	btn.add_theme_stylebox_override("focus", sb_h)
+	var sb_n_ref: StyleBoxFlat = pair[0]
+	var sb_h_ref: StyleBoxFlat = pair[1]
+	btn.add_theme_stylebox_override("normal", sb_n_ref)
+	btn.add_theme_stylebox_override("hover", sb_h_ref)
+	btn.add_theme_stylebox_override("pressed", sb_h_ref)
+	btn.add_theme_stylebox_override("focus", sb_h_ref)
 	btn.add_theme_color_override("font_color", Color(0.84, 1.0, 0.88) if has_save else Color(0.95, 0.94, 0.88))
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.66))
 	btn.add_theme_font_size_override("font_size", 10 if floor_filter == -1 else 13)
@@ -240,8 +250,8 @@ static func _inner_plan_rect(box: Rect2) -> Rect2:
 
 
 static func _world_to_plan(xz: Vector2, bounds: Rect2, plan_rect: Rect2) -> Vector2:
-	var nx := (xz.x - bounds.position.x) / bounds.size.x
-	var nz := (xz.y - bounds.position.y) / bounds.size.y
+	var nx := (xz.x - bounds.position.x) / maxf(bounds.size.x, 0.001)
+	var nz := (xz.y - bounds.position.y) / maxf(bounds.size.y, 0.001)
 	return Vector2(plan_rect.position.x + nx * plan_rect.size.x, plan_rect.position.y + nz * plan_rect.size.y)
 
 

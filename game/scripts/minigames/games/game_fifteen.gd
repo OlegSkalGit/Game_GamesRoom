@@ -16,11 +16,11 @@ var _solved: bool = false
 
 
 func get_game_title() -> String:
-	return "П'ятнашки"
+	return ConfigManager.t("g_fifteen", "П'ятнашки")
 
 
 func get_controls_hint() -> String:
-	return "Миша — зсунути плитку поруч із пустою | WASD / Стрілки — зсув | R — перемішати"
+	return ConfigManager.t("mg_hint_fifteen", "Миша — зсунути плитку поруч із пустою | WASD / Стрілки — зсув | R — перемішати")
 
 
 func reset_game() -> void:
@@ -56,7 +56,7 @@ func _init_board() -> void:
 		_tiles[_blank] = _tiles[pick]
 		_tiles[pick] = 0
 		_blank = pick
-	status_changed.emit("П'ятнашки (%dx%d) | Ходи: 0" % [_n, _n])
+	status_changed.emit(ConfigManager.t("mg_15_hud", "П'ятнашки (%dx%d) | Ходи: %d") % [_n, _n, 0])
 	queue_redraw()
 
 
@@ -82,9 +82,9 @@ func _slide_idx(idx: int) -> void:
 		_solved = true
 		add_score(maxi(100, 600 - _moves * 2))
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПЕРЕМОГА за %d ходів! Натисніть R для нового розкладу" % _moves)
+		status_changed.emit(ConfigManager.t("mg_15_win", "ПЕРЕМОГА за %d ходів! Натисніть R для нового розкладу") % _moves)
 	else:
-		status_changed.emit("П'ятнашки (%dx%d) | Ходи: %d" % [_n, _n, _moves])
+		status_changed.emit(ConfigManager.t("mg_15_hud", "П'ятнашки (%dx%d) | Ходи: %d") % [_n, _n, _moves])
 	queue_redraw()
 
 
@@ -120,8 +120,8 @@ func on_mouse_click(pos: Vector2) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.09, 0.12))
-	draw_rect(Rect2(BOARD_ORG - Vector2(6, 6), Vector2(BOARD_SZ + 12, BOARD_SZ + 12)), Color(0.16, 0.20, 0.26))
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.09, 0.12, 0.17), Color(0.04, 0.06, 0.09))
+	draw_bevel_rect(self, Rect2(BOARD_ORG - Vector2(8, 8), Vector2(BOARD_SZ + 16, BOARD_SZ + 16)), Color(0.14, 0.18, 0.24), Color(0.42, 0.56, 0.74, 0.70), 0.28)
 	var cell := BOARD_SZ / float(_n)
 	var f := ConfigManager.get_ui_font()
 	for i: int in range(_tiles.size()):
@@ -131,9 +131,11 @@ func _draw() -> void:
 		var r := i / _n; var c := i % _n
 		var rect := Rect2(BOARD_ORG + Vector2(float(c), float(r)) * cell, Vector2(cell, cell)).grow(-4.0)
 		var correct := (v == i + 1)
-		draw_rect(rect, Color(0.14, 0.52, 0.34) if correct else Color(0.22, 0.34, 0.56))
-		draw_rect(rect, Color(0.96, 0.82, 0.32) if _solved else Color(0.62, 0.76, 0.94), false, 2.0)
-		draw_string(f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.65), str(v), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 26 if _n <= 4 else 20, Color.WHITE)
+		var fill := Color(0.14, 0.52, 0.34) if correct else Color(0.22, 0.34, 0.56)
+		var bcol := Color(0.96, 0.82, 0.32) if _solved else Color(0.62, 0.76, 0.94)
+		draw_bevel_rect(self, rect, fill, bcol, 0.30)
+		draw_shadow_string(self, f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.65), str(v), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 26 if _n <= 4 else 20, Color.WHITE)
 
-	MinigameBase.draw_ui_btn(self, BTN_SHUFFLE, "Перемішати [R]", true)
-	MinigameBase.draw_ui_btn(self, BTN_SIZE, "Поле %dx%d" % [_n, _n], true, Color(0.32, 0.86, 0.96))
+	MinigameBase.draw_ui_btn(self, BTN_SHUFFLE, ConfigManager.t("mg_15_shuffle", "Перемішати [R]"), true)
+	MinigameBase.draw_ui_btn(self, BTN_SIZE, ConfigManager.t("mg_15_size", "Поле %dx%d") % [_n, _n], true, Color(0.32, 0.86, 0.96))
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)

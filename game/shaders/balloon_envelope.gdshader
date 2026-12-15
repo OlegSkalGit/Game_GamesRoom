@@ -9,6 +9,16 @@ varying vec3 v_col2;
 varying float v_pat;
 varying float v_state;
 
+// Anti-aliased square wave (period 2.0, duty 0.5) using screen-space derivatives
+float aa_stripe(float coord) {
+	float fw = max(fwidth(coord), 0.001);
+	float f = fract(coord * 0.5);
+	float w = min(fw * 0.5, 0.24);
+	float s = smoothstep(0.5 - w, 0.5 + w, f) * (1.0 - smoothstep(1.0 - w, 1.0, f));
+	// Smooth wrap at 0.0 as well
+	return mix(s, 0.5, clamp((fw - 0.5) * 1.2, 0.0, 1.0));
+}
+
 void vertex() {
 	v_col1 = COLOR.rgb;
 	v_pat = COLOR.a;
@@ -20,10 +30,11 @@ void fragment() {
 	float u = fract(UV.x);
 	float v = clamp(UV.y, 0.0, 1.0);
 
-	// 16 vertical fabric gore seams
+	// 16 vertical fabric gore seams with quilted pillow shading
 	float gore_pos = u * 16.0;
 	float gore_f = fract(gore_pos);
-	float seam = smoothstep(0.0, 0.07, gore_f) * smoothstep(1.0, 0.93, gore_f);
+	float seam = smoothstep(0.0, 0.075, gore_f) * smoothstep(1.0, 0.925, gore_f);
+	float pillow = sin(gore_f * 3.14159265);
 
 	vec3 base_col = v_col1;
 	if (v_pat < 0.18) {
@@ -31,18 +42,18 @@ void fragment() {
 		float band = smoothstep(0.42, 0.44, v) * (1.0 - smoothstep(0.55, 0.57, v));
 		base_col = mix(v_col1, v_col2, band * 0.85);
 	} else if (v_pat < 0.52) {
-		// Checkered ("кубиками")
-		float tx = floor(u * 16.0);
-		float ty = floor(v * 8.0);
-		float chk = mod(tx + ty, 2.0);
+		// Anti-aliased checkered ("кубиками")
+		float sx = aa_stripe(UV.x * 16.0);
+		float sy = aa_stripe(v * 8.0);
+		float chk = sx + sy - 2.0 * sx * sy;
 		base_col = mix(v_col1, v_col2, chk);
 	} else if (v_pat < 0.84) {
-		// Vertical gores striped ("у смужку")
-		float sx = mod(floor(u * 16.0), 2.0);
+		// Anti-aliased vertical gores striped ("у смужку")
+		float sx = aa_stripe(UV.x * 16.0);
 		base_col = mix(v_col1, v_col2, sx);
 	} else {
-		// Diagonal carnival spiral stripes
-		float diag = mod(floor(u * 12.0 + v * 5.0), 2.0);
+		// Anti-aliased diagonal carnival spiral stripes
+		float diag = aa_stripe(UV.x * 12.0 + v * 5.0);
 		base_col = mix(v_col1, v_col2, diag);
 	}
 
@@ -59,19 +70,21 @@ void fragment() {
 	base_col = mix(base_col, reg_col, throat_ring * 0.90);
 	base_col = mix(base_col, mix(reg_col, super_col, is_super), crown * mix(0.90, 1.0, is_super));
 
-	// Subtle fabric gore shading + daytime translucency sheen
-	float gore_shade = mix(0.84, 1.04, seam);
+	// Quilted ripstop nylon gore shading + translucent sunlit nylon backlight
+	float gore_shade = mix(0.82, 1.04, seam) * mix(0.95, 1.03, pillow);
 	ALBEDO = clamp(base_col * gore_shade, 0.0, 1.0);
-	ROUGHNESS = 0.68;
+	ROUGHNESS = mix(0.74, 0.56, pillow * seam);
 	METALLIC = 0.04;
+	SPECULAR = 0.28;
+	BACKLIGHT = ALBEDO * (0.26 + sun_warmth * 0.34);
 
 	float visited_glow = clamp(sub_state / 0.20, 0.0, 1.0);
 	float burner_boost = clamp((sub_state - 0.20) / 0.20, 0.0, 1.0);
-	float throat_heat = pow(clamp(1.0 - v * 1.12, 0.0, 1.0), 1.65);
+	float throat_heat = pow(max(clamp(1.0 - v * 1.12, 0.0, 1.0), 0.0001), 1.65);
 
 	// Self-illumination in own colors at sunset/night + glowing internal burner warmth + red top highlight
 	float night_e = dark_glow * mix(0.95, 1.45, visited_glow * 0.5 + burner_boost * 0.5);
-	vec3 own_emit = ALBEDO * (0.04 + night_e);
+	vec3 own_emit = ALBEDO * (0.04 + night_e + sun_warmth * 0.06);
 	vec3 super_emit = super_col * (is_super * super_crown * (0.28 + 0.55 * dark_glow));
 	vec3 burner_emit = vec3(1.0, 0.58, 0.16) * throat_heat * (0.12 + 0.55 * dark_glow + 1.35 * burner_boost);
 	EMISSION = own_emit + burner_emit + super_emit;

@@ -21,11 +21,11 @@ var _stage_clear: bool = false
 
 
 func get_game_title() -> String:
-	return "Теніс (Pong)"
+	return ConfigManager.t("g_pong", "Теніс")
 
 
 func get_controls_hint() -> String:
-	return "W/S або ↑/↓ або Миша — ракетка | Сет до 5 очок (8 етапів турніру) | PgUp/PgDn — етап | R — заново"
+	return ConfigManager.t("mg_hint_pong", "W/S або ↑/↓ або Миша — ракетка | Сет до 5 очок (8 етапів турніру) | PgUp/PgDn — етап | R — заново")
 
 
 func reset_game() -> void:
@@ -59,7 +59,7 @@ func _serve(to_right: bool) -> void:
 	var spd := 305.0 + float(_stage - 1) * 20.0
 	_vel = Vector2(cos(ang) * (1.0 if to_right else -1.0), sin(ang)) * spd
 	_trail.clear()
-	status_changed.emit(ConfigManager.t("mg_pong_status_2p", "Етап %d/%d  |  Гр.1 %d — %d Гр.2") % [_stage, TOTAL_STAGES, _p_pts, _ai_pts] if _two_player else "Турнір %d/%d  |  Рахунок: Ви %d — %d Бот" % [_stage, TOTAL_STAGES, _p_pts, _ai_pts])
+	status_changed.emit((ConfigManager.t("mg_pong_status_2p", "Етап %d/%d  |  Гр.1 %d — %d Гр.2") if _two_player else ConfigManager.t("mg_pong_status_1p", "Турнір %d/%d  |  Рахунок: Ви %d — %d Бот")) % [_stage, TOTAL_STAGES, _p_pts, _ai_pts])
 	queue_redraw()
 
 
@@ -154,7 +154,7 @@ func step_game(delta: float) -> void:
 				AudioSfx.play_fanfare()
 				status_changed.emit(ConfigManager.t("mg_p2_wins_score", "ПЕРЕМОГА ГРАВЦЯ 2 (%d:%d)! [R] — реванш") % [_p_pts, _ai_pts])
 			else:
-				status_changed.emit("Бот виграв етап %d (%d:%d)! R — реванш" % [_stage, _p_pts, _ai_pts])
+				status_changed.emit(ConfigManager.t("mg_pong_lose_stage", "Бот виграв етап %d (%d:%d)! R — реванш") % [_stage, _p_pts, _ai_pts])
 		else:
 			_serve(true)
 	elif _ball.x > CANVAS_SIZE.x + 12.0:
@@ -171,7 +171,7 @@ func step_game(delta: float) -> void:
 				_start_stage(_stage + 1)
 			else:
 				game_over = true
-				status_changed.emit("ЧЕМПІОН УСІХ 8 ЕТАПІВ (%d:%d)! [R] — заново" % [_p_pts, _ai_pts])
+				status_changed.emit(ConfigManager.t("mg_pong_champ", "ЧЕМПІОН УСІХ 8 ЕТАПІВ (%d:%d)! [R] — заново") % [_p_pts, _ai_pts])
 		else:
 			_serve(false)
 	queue_redraw()
@@ -192,7 +192,7 @@ func _draw() -> void:
 	draw_rect(Rect2(32.0, _p_y - PADDLE_H * 0.5, PADDLE_W, PADDLE_H), Color(0.22, 0.78, 0.98))
 	draw_rect(Rect2(594.0, _ai_y - PADDLE_H * 0.5, PADDLE_W, PADDLE_H), Color(0.96, 0.34, 0.30))
 	var f := ConfigManager.get_ui_font()
-	draw_string(f, Vector2(20, 34), "Етап %d/%d" % [_stage, TOTAL_STAGES], HORIZONTAL_ALIGNMENT_LEFT, 160, 15, Color(0.36, 0.88, 1.0))
+	draw_string(f, Vector2(20, 34), ConfigManager.t("mg_pong_stage_lbl", "Етап %d/%d") % [_stage, TOTAL_STAGES], HORIZONTAL_ALIGNMENT_LEFT, 160, 15, Color(0.36, 0.88, 1.0))
 	draw_string(f, Vector2(210, 56), "%d   :   %d" % [_p_pts, _ai_pts], HORIZONTAL_ALIGNMENT_CENTER, 220, 34, Color(0.98, 0.92, 0.56))
 	draw_mode_btn(self, BTN_MODE, _two_player)
 	if _two_player and game_over:

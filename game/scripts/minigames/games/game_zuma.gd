@@ -33,11 +33,11 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Зума: Храм Скарбів"
+	return ConfigManager.t("g_zuma", "Сфери")
 
 
 func get_controls_hint() -> String:
-	return "Миша або A/D — приціл | ЛКМ / Пробіл — постріл | ПКМ / Tab — зміна кулі | R — заново"
+	return ConfigManager.t("mg_hint_zuma", "Миша або A/D — приціл | ЛКМ / Пробіл — постріл | ПКМ / Tab — зміна кулі | R — заново")
 
 
 func reset_game() -> void:
@@ -159,7 +159,7 @@ func _setup_level(lvl: int) -> void:
 	_cur_color = randi() % num_cols
 	_next_color = randi() % num_cols
 	_cur_power = ""
-	status_changed.emit("Рівень %d  |  Життів: %d  |  Залишилось: %d" % [_level, _lives, _chain.size() + _spawn_pool.size()])
+	status_changed.emit(ConfigManager.t("mg_zm_hud_left", "Рівень %d  |  Життів: %d  |  Залишилось: %d") % [_level, _lives, _chain.size() + _spawn_pool.size()])
 
 
 func _resample_path(raw: Array[Vector2]) -> void:
@@ -381,7 +381,7 @@ func step_game(delta: float) -> void:
 						_chain.remove_at(k)
 						rm_cnt += 1
 				add_score(rm_cnt * 65)
-				_popups.append({"pos": hit_p, "txt": "БУМ +%d" % (rm_cnt * 65), "t": 0.8})
+				_popups.append({"pos": hit_p, "txt": ConfigManager.t("mg_zm_boom", "БУМ +%d") % (rm_cnt * 65), "t": 0.8})
 			else:
 				var front_s := _sample_track(hit_s + BALL_DIAM * 0.45)
 				var back_s := _sample_track(hit_s - BALL_DIAM * 0.45)
@@ -398,7 +398,7 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_hit()
 		if _lives <= 0:
 			game_over = true
-			status_changed.emit("Змії дістались черепа! Фінал")
+			status_changed.emit(ConfigManager.t("mg_zm_lost", "Змії дістались порталу! Фінал"))
 		else:
 			_setup_level(_level)
 	elif _chain.is_empty() and _spawn_pool.is_empty():
@@ -406,7 +406,7 @@ func step_game(delta: float) -> void:
 		AudioSfx.play_fanfare()
 		_setup_level(_level + 1)
 	else:
-		status_changed.emit("Рівень %d  |  Життів: %d  |  Куль: %d" % [_level, _lives, _chain.size() + _spawn_pool.size()])
+		status_changed.emit(ConfigManager.t("mg_zm_hud_balls", "Рівень %d  |  Життів: %d  |  Куль: %d") % [_level, _lives, _chain.size() + _spawn_pool.size()])
 
 	queue_redraw()
 
@@ -445,14 +445,13 @@ func _draw() -> void:
 		draw_circle(entry, 19.0, Color(0.18, 0.20, 0.16))
 		draw_circle(entry, 12.0, Color(0.03, 0.04, 0.03))
 
-		# Golden Skull Vortex at end
+		# Ancient Sun Vortex Portal at end
 		var goal := _path_pts[_path_pts.size() - 1]
 		var pulse := 1.0 + sin(_anim_t * 5.0) * 0.12
-		draw_circle(goal, 22.0 * pulse, Color(0.85, 0.62, 0.14, 0.35))
-		draw_circle(goal, 17.0, Color(0.72, 0.58, 0.24))
-		draw_circle(goal + Vector2(-5, -3), 4.2, Color(0.12, 0.04, 0.04))
-		draw_circle(goal + Vector2(5, -3), 4.2, Color(0.12, 0.04, 0.04))
-		draw_rect(Rect2(goal + Vector2(-5, 6), Vector2(10, 5)), Color(0.12, 0.04, 0.04))
+		draw_circle(goal, 22.0 * pulse, Color(0.92, 0.62, 0.14, 0.35))
+		draw_circle(goal, 17.0, Color(0.76, 0.48, 0.16))
+		draw_circle(goal, 12.0, Color(0.24, 0.08, 0.28))
+		draw_circle(goal, 6.0 * pulse, Color(0.95, 0.35, 0.18, 0.85))
 
 	# Draw marbles chain
 	for b in _chain:
@@ -467,15 +466,19 @@ func _draw() -> void:
 	for d_i in range(1, 9):
 		draw_circle(_frog_pos + aim_dir * (26.0 + float(d_i) * 18.0), 2.2, Color(BALL_COLORS[_cur_color].r, BALL_COLORS[_cur_color].g, BALL_COLORS[_cur_color].b, 0.55 - float(d_i) * 0.05))
 
-	# Aztec Emerald Frog Shooter
+	# Ancient Carved Sun-Idol Turret
 	var perp := Vector2(-aim_dir.y, aim_dir.x)
 	draw_circle(_frog_pos + Vector2(2, 4), 22.0, Color(0, 0, 0, 0.45))
-	draw_circle(_frog_pos, 20.0, Color(0.16, 0.54, 0.28))
-	draw_circle(_frog_pos, 16.0, Color(0.24, 0.68, 0.36))
-	draw_circle(_frog_pos + aim_dir * 6.0 + perp * 11.0, 5.5, Color(0.98, 0.84, 0.22))
-	draw_circle(_frog_pos + aim_dir * 6.0 - perp * 11.0, 5.5, Color(0.98, 0.84, 0.22))
-	draw_circle(_frog_pos + aim_dir * 6.0 + perp * 11.0, 2.2, Color.BLACK)
-	draw_circle(_frog_pos + aim_dir * 6.0 - perp * 11.0, 2.2, Color.BLACK)
+	draw_circle(_frog_pos, 20.0, Color(0.26, 0.24, 0.20))
+	draw_circle(_frog_pos, 16.0, Color(0.68, 0.54, 0.20))
+	draw_colored_polygon(PackedVector2Array([
+		_frog_pos + perp * 9.0,
+		_frog_pos + aim_dir * 20.0 + perp * 5.5,
+		_frog_pos + aim_dir * 20.0 - perp * 5.5,
+		_frog_pos - perp * 9.0
+	]), Color(0.32, 0.30, 0.26))
+	draw_circle(_frog_pos + perp * 11.0, 3.2, Color(0.20, 0.85, 0.72))
+	draw_circle(_frog_pos - perp * 11.0, 3.2, Color(0.20, 0.85, 0.72))
 	_draw_gem_ball(_frog_pos + aim_dir * 16.0, _cur_color, _cur_power, 8.8)
 	_draw_gem_ball(_frog_pos - aim_dir * 6.0, _next_color, "", 6.2)
 

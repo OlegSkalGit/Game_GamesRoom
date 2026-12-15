@@ -46,7 +46,7 @@ func get_game_title() -> String:
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки або свайп мишею — зсув плиток | M — 4x4/5x5 | Z — скасувати | Esc — вийти"
+	return ConfigManager.t("mg_hint_2048", "WASD / Стрілки або свайп мишею — зсув плиток | M — 4x4/5x5 | Z — скасувати | Esc — вийти")
 
 
 func reset_game() -> void:
@@ -68,7 +68,7 @@ func reset_game() -> void:
 	_spawn_tile()
 	_spawn_tile()
 	super.reset_game()
-	status_changed.emit("Режим %dx%d  |  Рекорд: %d" % [_n, _n, _best])
+	status_changed.emit(ConfigManager.t("mg_2048_mode", "Режим %dx%d  |  Рекорд: %d") % [_n, _n, _best])
 
 
 func _clone_grid(src: Array) -> Array:
@@ -182,9 +182,9 @@ func _shift(dir: Vector2i) -> void:
 	if _has_no_moves():
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Ходів не лишилось! Рекорд: %d" % _best)
+		status_changed.emit(ConfigManager.t("mg_2048_nomoves", "Ходів не лишилось! Рекорд: %d") % _best)
 	else:
-		status_changed.emit("Режим %dx%d  |  Рекорд: %d" % [_n, _n, _best])
+		status_changed.emit(ConfigManager.t("mg_2048_mode", "Режим %dx%d  |  Рекорд: %d") % [_n, _n, _best])
 	queue_redraw()
 
 
@@ -347,25 +347,25 @@ func _draw() -> void:
 	# Right Info & Control Panel
 	draw_rect(Rect2(416, 26, 206, 344), Color(0.11, 0.09, 0.08))
 	draw_rect(Rect2(416, 26, 206, 344), Color(0.75, 0.60, 0.25), false, 2.0)
-	draw_string(f, Vector2(426, 62), "2048 • ЛЮКС", HORIZONTAL_ALIGNMENT_CENTER, 186, 22, Color(0.98, 0.84, 0.34))
+	draw_string(f, Vector2(426, 62), ConfigManager.t("mg_2048_title", "2048 • ЛЮКС"), HORIZONTAL_ALIGNMENT_CENTER, 186, 22, Color(0.98, 0.84, 0.34))
 	draw_rect(Rect2(430, 76, 86, 62), Color(0.16, 0.13, 0.11))
 	draw_rect(Rect2(524, 76, 86, 62), Color(0.16, 0.13, 0.11))
-	draw_string(f, Vector2(430, 96), "РАХУНОК", HORIZONTAL_ALIGNMENT_CENTER, 86, 11, Color(0.76, 0.72, 0.65))
+	draw_string(f, Vector2(430, 96), ConfigManager.t("mg_2048_score", "РАХУНОК"), HORIZONTAL_ALIGNMENT_CENTER, 86, 11, Color(0.76, 0.72, 0.65))
 	draw_string(f, Vector2(430, 124), str(score), HORIZONTAL_ALIGNMENT_CENTER, 86, 18, Color.WHITE)
-	draw_string(f, Vector2(524, 96), "РЕКОРД", HORIZONTAL_ALIGNMENT_CENTER, 86, 11, Color(0.76, 0.72, 0.65))
+	draw_string(f, Vector2(524, 96), ConfigManager.t("mg_2048_best", "РЕКОРД"), HORIZONTAL_ALIGNMENT_CENTER, 86, 11, Color(0.76, 0.72, 0.65))
 	draw_string(f, Vector2(524, 124), str(_best), HORIZONTAL_ALIGNMENT_CENTER, 86, 18, Color(0.98, 0.85, 0.35))
-	draw_string(f, Vector2(430, 166), "Сітка:", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.84, 0.80, 0.72))
+	draw_string(f, Vector2(430, 166), ConfigManager.t("mg_2048_grid", "Сітка:"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.84, 0.80, 0.72))
 	draw_ui_btn(self, BTN_MODE4, "4x4", _n == 4)
 	draw_ui_btn(self, BTN_MODE5, "5x5", _n == 5)
-	draw_ui_btn(self, BTN_UNDO, "Скасувати (Z)", _can_undo)
-	draw_ui_btn(self, BTN_NEW, "Нова гра (R)", true)
-	draw_string(f, Vector2(430, 330), "З'єднайте плитки,", HORIZONTAL_ALIGNMENT_CENTER, 180, 13, Color(0.75, 0.82, 0.78))
-	draw_string(f, Vector2(430, 350), "щоб зібрати 2048!", HORIZONTAL_ALIGNMENT_CENTER, 180, 13, Color(0.95, 0.85, 0.45))
+	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_2048_undo", "Скасувати (Z)"), _can_undo)
+	draw_ui_btn(self, BTN_NEW, ConfigManager.t("mg_2048_new", "Нова гра (R)"), true)
+	draw_string(f, Vector2(430, 330), ConfigManager.t("mg_2048_tip1", "З'єднайте плитки,"), HORIZONTAL_ALIGNMENT_CENTER, 180, 13, Color(0.75, 0.82, 0.78))
+	draw_string(f, Vector2(430, 350), ConfigManager.t("mg_2048_tip2", "щоб зібрати 2048!"), HORIZONTAL_ALIGNMENT_CENTER, 180, 13, Color(0.95, 0.85, 0.45))
 
 	if _won_2048 and not _keep_playing:
 		draw_rect(Rect2(76, 145, 304, 105), Color(0.06, 0.12, 0.08, 0.90))
 		draw_rect(Rect2(76, 145, 304, 105), Color(0.98, 0.82, 0.25), false, 3.0)
-		draw_string(f, Vector2(84, 186), "ПЕРЕМОГА: 2048!", HORIZONTAL_ALIGNMENT_CENTER, 288, 22, Color(1.0, 0.92, 0.36))
-		draw_string(f, Vector2(84, 224), "Клік або [Пробіл] — далі!", HORIZONTAL_ALIGNMENT_CENTER, 288, 15, Color(0.90, 0.96, 0.90))
+		draw_string(f, Vector2(84, 186), ConfigManager.t("mg_2048_win", "ПЕРЕМОГА: 2048!"), HORIZONTAL_ALIGNMENT_CENTER, 288, 22, Color(1.0, 0.92, 0.36))
+		draw_string(f, Vector2(84, 224), ConfigManager.t("mg_2048_cont", "Клік або [Пробіл] — далі!"), HORIZONTAL_ALIGNMENT_CENTER, 288, 15, Color(0.90, 0.96, 0.90))
 
 	draw_game_over_banner()

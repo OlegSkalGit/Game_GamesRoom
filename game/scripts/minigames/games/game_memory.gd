@@ -29,11 +29,11 @@ var _combo: int = 0
 
 
 func get_game_title() -> String:
-	return "Меморі"
+	return ConfigManager.t("g_memory", "Меморі")
 
 
 func get_controls_hint() -> String:
-	return "Миша — відкривати карти | Знайдіть усі пари | R — новий розклад"
+	return ConfigManager.t("mg_hint_memory", "Миша — відкривати карти | Знайдіть усі пари | R — новий розклад")
 
 
 func reset_game() -> void:
@@ -124,27 +124,27 @@ func on_mouse_click(pos: Vector2) -> void:
 func _update_status() -> void:
 	var tot := (_cols * _rows) / 2
 	if game_over:
-		status_changed.emit("Усі %d пар знайдено за %d ходів! R — нова гра" % [tot, _moves])
+		status_changed.emit(ConfigManager.t("mg_mem_win", "Усі %d пар знайдено за %d ходів! R — нова гра") % [tot, _moves])
 	else:
-		status_changed.emit("Пари: %d/%d  |  Ходи: %d  |  Рахунок: %d" % [_matched_pairs, tot, _moves, score])
+		status_changed.emit(ConfigManager.t("mg_mem_hud", "Пари: %d/%d  |  Ходи: %d  |  Рахунок: %d") % [_matched_pairs, tot, _moves, score])
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.12, 0.09))
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.07, 0.14, 0.11), Color(0.03, 0.07, 0.05))
 	var f := ConfigManager.get_ui_font()
 	for i: int in range(_cards.size()):
 		var rect := _card_rect(i)
 		var card: Dictionary = _cards[i]
 		var shown := bool(card["face"]) or bool(card["matched"])
 		if not shown:
-			draw_rect(rect, Color(0.14, 0.24, 0.46))
-			draw_rect(rect.grow(-4), Color(0.76, 0.60, 0.24), false, 1.5)
-			draw_string(f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.62), "?", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 22, Color(0.95, 0.85, 0.45))
+			draw_bevel_rect(self, rect, Color(0.15, 0.26, 0.48), Color(0.10, 0.18, 0.34), 0.26)
+			draw_rect(rect.grow(-4), Color(0.78, 0.62, 0.26, 0.85), false, 1.5)
+			draw_shadow_string(self, f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.62), "?", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 22, Color(0.95, 0.85, 0.45))
 		else:
 			var sym: Dictionary = SYMBOLS[int(card["id"]) % SYMBOLS.size()]
-			var bg := Color(0.18, 0.34, 0.22) if bool(card["matched"]) else Color(0.96, 0.95, 0.90)
-			draw_rect(rect, bg)
-			draw_rect(rect, sym["col"], false, 2.5 if bool(card["matched"]) else 1.8)
-			draw_string(f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.68), str(sym["lbl"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 28, sym["col"])
+			var bg := Color(0.18, 0.36, 0.23) if bool(card["matched"]) else Color(0.96, 0.95, 0.90)
+			draw_bevel_rect(self, rect, bg, sym["col"], 0.20)
+			draw_shadow_string(self, f, Vector2(rect.position.x, rect.position.y + rect.size.y * 0.68), str(sym["lbl"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 28, sym["col"], Color(0, 0, 0, 0.35))
 
-	MinigameBase.draw_ui_btn(self, BTN_MODE, "Поле %dx%d" % [_cols, _rows], true, Color(0.32, 0.86, 0.96))
+	MinigameBase.draw_ui_btn(self, BTN_MODE, ConfigManager.t("mg_mem_size", "Поле %dx%d") % [_cols, _rows], true, Color(0.32, 0.86, 0.96))
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.24)

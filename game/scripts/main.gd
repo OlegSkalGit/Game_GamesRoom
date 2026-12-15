@@ -1678,27 +1678,57 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_IN_OUT)
 	if is_instance_valid(frame_node):
-		var z_off := 0.36 if is_casino_painting else 0.56
+		var z_off := 0.42 if is_casino_painting else 0.56
 		var target_tf := Transform3D(frame_node.global_transform.basis, frame_node.to_global(Vector3(0.0, 0.0, z_off)))
-		tw.tween_property(cam, "global_transform", target_tf, 0.62)
-		tw.tween_property(cam, "fov", 38.0, 0.62)
+		tw.tween_property(cam, "global_transform", target_tf, 0.52)
+		tw.tween_property(cam, "fov", 58.0, 0.52)
 		if is_casino_painting:
 			tw.tween_method(func(v: float):
 				if _world and _world.casino_room:
 					_world.casino_room.set_painting_transition(game_id, v, (1.0 - v) * 2.2)
-			, 0.0, 1.0, 0.45)
-		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.26).set_delay(0.36)
+			, 0.0, 1.0, 0.42)
+		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.24).set_delay(0.28)
 	else:
-		tw.tween_property(cam, "fov", 42.0, 0.38)
-		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.24).set_delay(0.14)
+		tw.tween_property(cam, "fov", 60.0, 0.32)
+		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.22).set_delay(0.10)
 	await tw.finished
 
-	_minigame_host.open_game(game_id)
+	var opened := _minigame_host.open_game(game_id)
+	if not opened:
+		_restore_player_camera(cam)
+		if is_casino_painting and _world and _world.casino_room:
+			_world.casino_room.set_painting_transition(game_id, 0.0, 2.2)
+		_active_painting_id = ""
+		_return_to_games_map = false
+		var err_fade := create_tween()
+		err_fade.tween_property(_portal_overlay, "color:a", 0.0, 0.20)
+		await err_fade.finished
+		_portal_overlay.visible = false
+		_transitioning = false
+		_set_minigame_world_frozen(false)
+		_player.set_controls_active(true)
+		_show_toast(ConfigManager.t("mg_open_failed", "Не вдалося відкрити гру: %s") % game_id)
+		return
+
 	var fade_out := create_tween()
-	fade_out.tween_property(_portal_overlay, "color:a", 0.0, 0.28)
+	fade_out.tween_property(_portal_overlay, "color:a", 0.0, 0.26)
 	await fade_out.finished
 	_portal_overlay.visible = false
 	_transitioning = false
+
+
+func _restore_player_camera(cam: Camera3D) -> void:
+	if cam == null:
+		return
+	if is_instance_valid(_player):
+		cam.position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
+		cam.rotation = Vector3(_player._pitch, _player._yaw, 0.0)
+		cam.scale = Vector3.ONE
+		_player.reset_physics_interpolation()
+	else:
+		cam.global_transform = _saved_cam_tf
+	cam.fov = 74.0
+	cam.reset_physics_interpolation()
 
 
 func _on_minigame_exit_requested() -> void:
@@ -1723,9 +1753,7 @@ func _on_minigame_exit_requested() -> void:
 
 	if reopen_map and _games_map_panel != null:
 		if is_instance_valid(_player):
-			var cam_m := _player.get_camera()
-			cam_m.global_transform = _saved_cam_tf
-			cam_m.fov = 74.0
+			_restore_player_camera(_player.get_camera())
 		if _games_map_lbl:
 			_games_map_lbl.text = ConfigManager.t("map_modal_hdr")
 		if _games_map_view:
@@ -1746,13 +1774,11 @@ func _on_minigame_exit_requested() -> void:
 		return
 
 	var cam := _player.get_camera()
+	_restore_player_camera(cam)
 	var tw := create_tween()
-	tw.set_parallel(true)
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(cam, "global_transform", _saved_cam_tf, 0.45)
-	tw.tween_property(cam, "fov", 74.0, 0.45)
-	tw.tween_property(_portal_overlay, "color:a", 0.0, 0.42)
+	tw.tween_property(_portal_overlay, "color:a", 0.0, 0.24)
 	await tw.finished
 
 	_portal_overlay.visible = false

@@ -103,11 +103,11 @@ var _rival_mats: Array[StandardMaterial3D] = []
 
 
 func get_game_title() -> String:
-	return "Змійка 3D"
+	return ConfigManager.t("g_snake", "Змійка")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — плавний поворот | Збирайте яблука, уникайте отрути, перешкод і суперників! | R — заново"
+	return ConfigManager.t("mg_hint_snake", "WASD / Стрілки — плавний поворот | Збирайте яблука, уникайте отрути, перешкод і суперників! | R — заново")
 
 
 func _ready() -> void:
@@ -499,7 +499,7 @@ func import_state(data: Dictionary) -> void:
 			"pos": sr.get("pos", Vector2(7.5, 0.0)), "angle": r_ang, "len": rlen, "trail": tr,
 			"nodes": rnodes, "mat": rmat, "alive": r_alive, "respawn_t": float(sr.get("respawn_t", 0.0))
 		})
-	status_changed.emit("Довжина: %d  |  Суперників: %d" % [_p_len, _rivals.size()])
+	status_changed.emit(ConfigManager.t("mg_sn_hud_len", "Довжина: %d  |  Суперників: %d") % [_p_len, _rivals.size()])
 	score_changed.emit(score)
 	if is_instance_valid(_hud):
 		_hud.queue_redraw()
@@ -570,7 +570,7 @@ func step_game(delta: float) -> void:
 	if _hits_obstacle_or_wall(_p_pos, 0.34):
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Зіткнення з перешкодою!")
+		status_changed.emit(ConfigManager.t("mg_sn_hit_obs", "Зіткнення з перешкодою!"))
 		_hud.queue_redraw()
 		return
 
@@ -580,7 +580,7 @@ func step_game(delta: float) -> void:
 		if _p_pos.distance_to(sp) < 0.44:
 			game_over = true
 			AudioSfx.play_hit()
-			status_changed.emit("Укусили себе!")
+			status_changed.emit(ConfigManager.t("mg_sn_hit_self", "Укусили себе!"))
 			_hud.queue_redraw()
 			return
 
@@ -630,7 +630,7 @@ func step_game(delta: float) -> void:
 			_spawn_item(true)
 			if _p_len < 3:
 				game_over = true
-				status_changed.emit("Смертельне отруєння!")
+				status_changed.emit(ConfigManager.t("mg_sn_poison_dead", "Смертельне отруєння!"))
 				_hud.queue_redraw()
 				return
 			_sync_snake_nodes(_p_nodes, _p_len, _p_head_mat, _p_body_mat, false)
@@ -706,7 +706,7 @@ func step_game(delta: float) -> void:
 			if _p_pos.distance_to(sp) < 0.56:
 				game_over = true
 				AudioSfx.play_hit()
-				status_changed.emit("Зіткнення із суперником!")
+				status_changed.emit(ConfigManager.t("mg_sn_hit_rival", "Зіткнення із суперником!"))
 				_hud.queue_redraw()
 				return
 			if i == 0:
@@ -718,7 +718,7 @@ func step_game(delta: float) -> void:
 						for n2: Node3D in rnodes: n2.visible = false
 						break
 
-	status_changed.emit("Етап %d  |  Довжина: %d/%d  |  Суперників: 2" % [_stage, _p_len, _stage_goal])
+		status_changed.emit(ConfigManager.t("mg_sn_stage_hud", "Етап %d  |  Довжина: %d/%d  |  Суперників: 2") % [_stage, _p_len, _stage_goal])
 	_hud.queue_redraw()
 
 
@@ -728,10 +728,10 @@ func _draw_hud() -> void:
 	var f := ConfigManager.get_ui_font()
 	if _poison_fx_t > 0.0:
 		_hud.draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.55, 0.12, 0.85, _poison_fx_t * 0.25))
-		_hud.draw_string(f, Vector2(210, 44), "ОТРУТА! -3 СЕГМЕНТИ", HORIZONTAL_ALIGNMENT_CENTER, 220, 16, Color(0.92, 0.52, 1.0))
+		_hud.draw_string(f, Vector2(210, 44), ConfigManager.t("mg_sn_poison_banner", "ОТРУТА! -3 СЕГМЕНТИ"), HORIZONTAL_ALIGNMENT_CENTER, 220, 16, Color(0.92, 0.52, 1.0))
 	_hud.draw_rect(Rect2(12, 10, 276, 26), Color(0.03, 0.06, 0.05, 0.72))
-	_hud.draw_string(f, Vector2(20, 28), "Етап %d | Яблуко:+25 | Отрута:-3 | Ціль:%d" % [_stage, _stage_goal], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.94, 0.88))
+	_hud.draw_string(f, Vector2(20, 28), ConfigManager.t("mg_sn_top_bar", "Етап %d | Яблуко:+25 | Отрута:-3 | Ціль:%d") % [_stage, _stage_goal], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.88, 0.94, 0.88))
 	if game_over:
 		_hud.draw_rect(Rect2(90, 155, 460, 90), Color(0.05, 0.05, 0.08, 0.88))
 		_hud.draw_rect(Rect2(90, 155, 460, 90), Color(0.95, 0.78, 0.3), false, 2.5)
-		_hud.draw_string(f, Vector2(110, 206), "ГРУ ЗАВЕРШЕНО — [R] Почати знову", HORIZONTAL_ALIGNMENT_CENTER, 420, 20, Color(1.0, 0.92, 0.72))
+		_hud.draw_string(f, Vector2(110, 206), ConfigManager.t("mg_sn_game_over", "ГРУ ЗАВЕРШЕНО — [R] Почати знову"), HORIZONTAL_ALIGNMENT_CENTER, 420, 20, Color(1.0, 0.92, 0.72))

@@ -56,7 +56,7 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_pipes", "Потік (Труби)")
+	return ConfigManager.t("g_pipes", "Потік")
 
 
 func get_controls_hint() -> String:
@@ -271,11 +271,10 @@ func step_game(delta: float) -> void:
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.05, 0.06, 0.10))
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.08, 0.14), Color(0.03, 0.04, 0.08))
 
 	var cs := _cell_size()
-	draw_rect(Rect2(BOARD_ORIGIN - Vector2(4, 4), Vector2(BOARD_PX + 8, BOARD_PX + 8)), Color(0.08, 0.10, 0.16))
-	draw_rect(Rect2(BOARD_ORIGIN - Vector2(4, 4), Vector2(BOARD_PX + 8, BOARD_PX + 8)), Color(0.32, 0.56, 0.82), false, 2.5)
+	draw_bevel_rect(self, Rect2(BOARD_ORIGIN - Vector2(5, 5), Vector2(BOARD_PX + 10, BOARD_PX + 10)), Color(0.09, 0.11, 0.18), Color(0.34, 0.58, 0.86), 0.26)
 
 	# Grid cells & subtle tint of occupied pipe
 	for r in range(_n):
@@ -284,10 +283,10 @@ func _draw() -> void:
 			var ow := _owner_at(Vector2i(c, r))
 			if ow >= 0:
 				var oc: Color = PIPE_COLORS[ow % PIPE_COLORS.size()]
-				draw_rect(cr, Color(oc.r, oc.g, oc.b, 0.16))
+				draw_rect(cr, Color(oc.r, oc.g, oc.b, 0.18))
 			draw_rect(cr, Color(0.18, 0.24, 0.34), false, 1.0)
 
-	# Draw pipe paths
+	# Draw pipe paths with soft glow core
 	for ci in range(_pairs.size()):
 		var path: Array = _paths.get(ci, [])
 		var col: Color = PIPE_COLORS[ci % PIPE_COLORS.size()]
@@ -297,23 +296,24 @@ func _draw() -> void:
 			var pts := PackedVector2Array()
 			for cell: Vector2i in path:
 				pts.append(BOARD_ORIGIN + Vector2((float(cell.x) + 0.5) * cs, (float(cell.y) + 0.5) * cs))
+			draw_polyline(pts, Color(col.r, col.g, col.b, 0.28), pw * 1.35, true)
 			draw_polyline(pts, col, pw, true)
+			draw_polyline(pts, col.lightened(0.32), pw * 0.30, true)
 			for pt in pts:
 				draw_circle(pt, pw * 0.48, col)
 
-	# Draw port nodes
+	# Draw glossy port nodes
 	for ci in range(_pairs.size()):
 		var col: Color = PIPE_COLORS[ci % PIPE_COLORS.size()]
 		var pair: Array = _pairs[ci]
 		for pt_cell: Vector2i in pair:
 			var center := BOARD_ORIGIN + Vector2((float(pt_cell.x) + 0.5) * cs, (float(pt_cell.y) + 0.5) * cs)
-			draw_circle(center, cs * 0.36, col)
-			draw_circle(center, cs * 0.17, Color(1, 1, 1, 0.85))
+			draw_gloss_orb(self, center, cs * 0.36, col)
+			draw_circle(center, cs * 0.15, Color(1, 1, 1, 0.82))
 
 	# Info panel
-	draw_rect(Rect2(410, 26, 216, 338), Color(0.08, 0.11, 0.17))
-	draw_rect(Rect2(410, 26, 216, 338), Color(0.84, 0.68, 0.28), false, 2.0)
-	draw_string(f, Vector2(418, 56), ConfigManager.t("mg_pp_hdr", "ПОТІК %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 18, Color(1.0, 0.86, 0.36))
+	draw_bevel_rect(self, Rect2(410, 26, 216, 338), Color(0.09, 0.12, 0.19), Color(0.84, 0.68, 0.28), 0.24)
+	draw_shadow_string(self, f, Vector2(418, 56), ConfigManager.t("mg_pp_hdr", "ПОТІК %d / %d") % [_lvl_idx + 1, LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 18, Color(1.0, 0.86, 0.36))
 	draw_string(f, Vector2(418, 84), ConfigManager.t("mg_pp_grid", "Сітка: %dx%d  |  Пар: %d") % [_n, _n, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.84, 0.90, 0.96))
 
 	var conn_cnt := 0
@@ -322,14 +322,15 @@ func _draw() -> void:
 			conn_cnt += 1
 	var occ := _occupied_cells_count()
 	var pct := int(roundf(100.0 * float(occ) / float(_n * _n)))
-	draw_string(f, Vector2(418, 122), ConfigManager.t("mg_pp_connected", "З'єднано: %d / %d") % [conn_cnt, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(0.45, 0.95, 0.60) if conn_cnt == _pairs.size() else Color.WHITE)
+	draw_shadow_string(self, f, Vector2(418, 122), ConfigManager.t("mg_pp_connected", "З'єднано: %d / %d") % [conn_cnt, _pairs.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 15, Color(0.45, 0.95, 0.60) if conn_cnt == _pairs.size() else Color.WHITE)
 	draw_string(f, Vector2(418, 150), ConfigManager.t("mg_pp_fill", "Заповнення: %d%% (%d/%d)") % [pct, occ, _n * _n], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.38, 0.88, 1.0))
 	draw_string(f, Vector2(418, 190), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), LEVELS.size()], HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.95, 0.80, 0.36))
 
 	draw_ui_btn(self, BTN_RESET, ConfigManager.t("mg_pp_reset_lvl", "Скинути рівень"), true, Color(0.84, 0.34, 0.28))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _solved else Color(0.82, 0.66, 0.28))
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)
 
 	if _solved:
-		draw_rect(Rect2(44, 372, 342, 24), Color(0.10, 0.44, 0.20, 0.95))
-		draw_string(f, Vector2(44, 389), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 342, 13, Color.WHITE)
+		draw_bevel_rect(self, Rect2(44, 372, 342, 24), Color(0.10, 0.44, 0.20, 0.95), Color(0.55, 0.98, 0.65), 0.20)
+		draw_shadow_string(self, f, Vector2(44, 389), ConfigManager.t("mg_victory_next", "ПЕРЕМОГА! Натисніть «Наст. ▶» або [PgDn]"), HORIZONTAL_ALIGNMENT_CENTER, 342, 13, Color.WHITE)

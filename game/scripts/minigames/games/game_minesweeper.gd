@@ -33,11 +33,11 @@ const BTN_MODES: Array[Rect2] = [
 
 
 func get_game_title() -> String:
-	return "Сапер"
+	return ConfigManager.t("g_minesweeper", "Сапер")
 
 
 func get_controls_hint() -> String:
-	return "ЛКМ / Пробіл — відкрити | ПКМ / F — прапорець | 1-6 / PgUp,PgDn — 6 рівнів | R — заново"
+	return ConfigManager.t("mg_hint_minesweeper", "ЛКМ / Пробіл — відкрити | ПКМ / F — прапорець | 1-6 / PgUp,PgDn — 6 рівнів | R — заново")
 
 
 func reset_game() -> void:
@@ -59,7 +59,7 @@ func _setup_mode(idx: int) -> void:
 		var rr: Array = []; rr.resize(_cols); rr.fill(false); _revealed.append(rr)
 		var fr: Array = []; fr.resize(_cols); fr.fill(false); _flagged.append(fr)
 		var ar: Array = []; ar.resize(_cols); ar.fill(0); _adj.append(ar)
-	status_changed.emit("%s  |  Мін: %d" % [m["name"], _mines_total])
+	status_changed.emit(ConfigManager.t("mg_ms_start", "%s  |  Мін: %d") % [m["name"], _mines_total])
 	queue_redraw()
 
 
@@ -136,7 +136,7 @@ func _reveal_cell(p: Vector2i) -> void:
 					if bool(_mines[r][c]):
 						_revealed[r][c] = true
 			AudioSfx.play_explosion()
-			status_changed.emit("Вибух! Натисніть [R]")
+			status_changed.emit(ConfigManager.t("mg_ms_boom", "Вибух! Натисніть [R]"))
 			queue_redraw()
 			return
 		add_score(10)
@@ -176,9 +176,9 @@ func _check_win() -> void:
 		game_over = true
 		add_score(300 + _mode_idx * 100)
 		AudioSfx.play_fanfare()
-		status_changed.emit("ПЕРЕМОГА! Усі міни знешкоджено!")
+		status_changed.emit(ConfigManager.t("mg_ms_win", "ПЕРЕМОГА! Усі міни знешкоджено!"))
 	else:
-		status_changed.emit("%s  |  Прапорців: %d / %d" % [MODES[_mode_idx]["name"], flags, _mines_total])
+		status_changed.emit(ConfigManager.t("mg_ms_hud", "%s  |  Прапорців: %d / %d") % [MODES[_mode_idx]["name"], flags, _mines_total])
 
 
 func _pos_to_cell(pos: Vector2) -> Vector2i:
@@ -226,15 +226,16 @@ func on_key_pressed(phys_key: int) -> void:
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.10, 0.12))
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.10, 0.13, 0.17), Color(0.05, 0.07, 0.10))
 	for i in range(BTN_MODES.size()):
 		draw_ui_btn(self, BTN_MODES[i], MODES[i]["name"], _mode_idx == i)
-	draw_string(f, Vector2(300, 34), "САПЕР • ПОШУК МІН", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.97, 0.82, 0.36))
+	draw_shadow_string(self, f, Vector2(300, 34), ConfigManager.t("mg_ms_hdr", "САПЕР • ПОШУК МІН"), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.97, 0.82, 0.36))
 
 	var lay := _board_layout()
 	var cell := float(lay["cell"])
 	var ox := float(lay["ox"])
 	var oy := float(lay["oy"])
+	draw_bevel_rect(self, Rect2(ox - 4, oy - 4, float(_cols) * cell + 8, float(_rows) * cell + 8), Color(0.12, 0.15, 0.19), Color(0.38, 0.46, 0.56), 0.22)
 
 	for r in range(_rows):
 		for c in range(_cols):
@@ -242,18 +243,16 @@ func _draw() -> void:
 			if bool(_revealed[r][c]):
 				if bool(_mines[r][c]):
 					draw_rect(rect, Color(0.75, 0.18, 0.18))
-					draw_circle(rect.get_center(), cell * 0.28, Color(0.10, 0.10, 0.12))
+					draw_gloss_orb(self, rect.get_center(), cell * 0.28, Color(0.18, 0.18, 0.22))
 					draw_circle(rect.get_center() + Vector2(-2, -2), cell * 0.10, Color(1.0, 0.65, 0.20))
 				else:
-					draw_rect(rect, Color(0.16, 0.19, 0.22))
-					draw_rect(rect, Color(0.24, 0.28, 0.32), false, 1.0)
+					draw_rect(rect, Color(0.16, 0.19, 0.23))
+					draw_rect(rect, Color(0.24, 0.28, 0.33), false, 1.0)
 					var a := int(_adj[r][c])
 					if a > 0:
-						draw_string(f, Vector2(rect.position.x, rect.position.y + cell * 0.68), str(a), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, int(cell * 0.56), NUM_COLS[a % NUM_COLS.size()])
+						draw_shadow_string(self, f, Vector2(rect.position.x, rect.position.y + cell * 0.68), str(a), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, int(cell * 0.56), NUM_COLS[a % NUM_COLS.size()])
 			else:
-				draw_rect(rect, Color(0.26, 0.32, 0.38))
-				draw_line(rect.position, rect.position + Vector2(rect.size.x, 0), Color(0.42, 0.50, 0.58), 1.8)
-				draw_line(rect.position, rect.position + Vector2(0, rect.size.y), Color(0.42, 0.50, 0.58), 1.8)
+				draw_bevel_rect(self, rect, Color(0.27, 0.33, 0.40), Color(0.18, 0.22, 0.28), 0.30)
 				if bool(_flagged[r][c]):
 					var p0 := rect.get_center()
 					draw_line(p0 + Vector2(-3, 7), p0 + Vector2(-3, -7), Color(0.90, 0.90, 0.90), 2.0)
@@ -261,6 +260,7 @@ func _draw() -> void:
 
 	var cur_r := Rect2(ox + float(_cursor.x) * cell + 1, oy + float(_cursor.y) * cell + 1, cell - 2, cell - 2)
 	draw_rect(cur_r, Color(0.98, 0.84, 0.28, 0.72), false, 2.0)
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.20)
 
 	if _won:
 		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))

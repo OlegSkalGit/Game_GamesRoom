@@ -22,7 +22,7 @@ var _win_state: int = 0 # 0=playing, 1=win, 2=lose, 3=draw
 
 
 func get_game_title() -> String:
-	return ConfigManager.t("g_reversi", "Реверсі (Отелло)")
+	return ConfigManager.t("g_reversi", "Реверсі")
 
 
 func get_controls_hint() -> String:

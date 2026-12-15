@@ -27,7 +27,7 @@ var _anim_t: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Самоцвіти"
+	return ConfigManager.t("g_match3", "Самоцвіти")
 
 
 func get_controls_hint() -> String:
@@ -47,7 +47,7 @@ func reset_game() -> void:
 		if _has_valid_move(): break
 		_init_board()
 	super.reset_game()
-	status_changed.emit("Рівень %d  |  Ціль: %d  |  Ходів: %d" % [_level, _target, _moves_left])
+	status_changed.emit(ConfigManager.t("mg_m3_status", "Рівень %d  |  Ціль: %d  |  Ходів: %d") % [_level, _target, _moves_left])
 
 
 func _init_board() -> void:
@@ -159,7 +159,7 @@ func _try_swap(a: Vector2i, b: Vector2i) -> void:
 		_target += 700 + _level * 300
 		_moves_left += 15
 		AudioSfx.play_fanfare()
-		_popups.append({"pos": Vector2(OX + 170, OY + 170), "txt": "РІВЕНЬ %d!" % _level, "t": 1.0})
+		_popups.append({"pos": Vector2(OX + 170, OY + 170), "txt": ConfigManager.t("mg_m3_lvl_pop", "РІВЕНЬ %d!") % _level, "t": 1.0})
 	elif _moves_left <= 0:
 		game_over = true
 		AudioSfx.play_hit()
@@ -175,7 +175,7 @@ func _try_swap(a: Vector2i, b: Vector2i) -> void:
 	if shuffled:
 		status_changed.emit(ConfigManager.t("mg_reshuffled"))
 	else:
-		status_changed.emit("Рівень %d  |  Ціль: %d  |  Ходів: %d" % [_level, _target, _moves_left])
+		status_changed.emit(ConfigManager.t("mg_m3_status", "Рівень %d  |  Ціль: %d  |  Ходів: %d") % [_level, _target, _moves_left])
 	queue_redraw()
 
 
@@ -284,15 +284,14 @@ func _draw_gem(center: Vector2, kind: int) -> void:
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.06, 0.07, 0.12))
+	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.09, 0.16), Color(0.03, 0.04, 0.08))
 	var bw := float(COLS) * CELL
-	draw_rect(Rect2(OX - 6, OY - 6, bw + 12, bw + 12), Color(0.14, 0.16, 0.24))
-	draw_rect(Rect2(OX - 6, OY - 6, bw + 12, bw + 12), Color(0.86, 0.68, 0.28), false, 2.5)
+	draw_bevel_rect(self, Rect2(OX - 6, OY - 6, bw + 12, bw + 12), Color(0.13, 0.15, 0.23), Color(0.86, 0.68, 0.28), 0.28)
 
 	for r in range(ROWS):
 		for c in range(COLS):
 			var cr := Rect2(OX + float(c) * CELL, OY + float(r) * CELL, CELL, CELL)
-			draw_rect(cr, Color(0.10, 0.12, 0.19) if (r + c) % 2 == 0 else Color(0.08, 0.10, 0.16))
+			draw_rect(cr, Color(0.11, 0.13, 0.20) if (r + c) % 2 == 0 else Color(0.08, 0.10, 0.16))
 			if int(_grid[r][c]) >= 0:
 				_draw_gem(cr.get_center(), int(_grid[r][c]))
 
@@ -305,15 +304,15 @@ func _draw() -> void:
 	for sp in _sparks:
 		draw_circle(sp["pos"], 2.8, sp["col"])
 	for pp in _popups:
-		draw_string(f, pp["pos"] - Vector2(45, 0), str(pp["txt"]), HORIZONTAL_ALIGNMENT_CENTER, 90, 16, Color(1.0, 0.94, 0.36))
+		draw_shadow_string(self, f, pp["pos"] - Vector2(45, 0), str(pp["txt"]), HORIZONTAL_ALIGNMENT_CENTER, 90, 16, Color(1.0, 0.94, 0.36))
 
 	# Right Info Panel
-	draw_rect(Rect2(416, 28, 204, 344), Color(0.09, 0.11, 0.16))
-	draw_rect(Rect2(416, 28, 204, 344), Color(0.75, 0.60, 0.26), false, 2.0)
-	draw_string(f, Vector2(426, 66), "САМОЦВІТИ", HORIZONTAL_ALIGNMENT_CENTER, 184, 22, Color(0.98, 0.84, 0.34))
-	draw_string(f, Vector2(426, 114), "Рівень: %d" % _level, HORIZONTAL_ALIGNMENT_CENTER, 184, 18, Color.WHITE)
-	draw_string(f, Vector2(426, 152), "Ціль: %d" % _target, HORIZONTAL_ALIGNMENT_CENTER, 184, 16, Color(0.66, 0.92, 0.72))
-	draw_string(f, Vector2(426, 194), "Ходів: %d" % _moves_left, HORIZONTAL_ALIGNMENT_CENTER, 184, 19, Color(0.98, 0.65, 0.28) if _moves_left <= 5 else Color(0.95, 0.90, 0.78))
-	draw_string(f, Vector2(432, 260), "Збирайте по 3+", HORIZONTAL_ALIGNMENT_CENTER, 172, 14, Color(0.75, 0.80, 0.85))
-	draw_string(f, Vector2(432, 282), "однакових каменів", HORIZONTAL_ALIGNMENT_CENTER, 172, 14, Color(0.75, 0.80, 0.85))
+	draw_bevel_rect(self, Rect2(416, 28, 204, 344), Color(0.10, 0.12, 0.18), Color(0.75, 0.60, 0.26), 0.24)
+	draw_shadow_string(self, f, Vector2(426, 66), ConfigManager.t("mg_m3_hdr", "САМОЦВІТИ"), HORIZONTAL_ALIGNMENT_CENTER, 184, 22, Color(0.98, 0.84, 0.34))
+	draw_shadow_string(self, f, Vector2(426, 114), ConfigManager.t("mg_m3_lvl_lbl", "Рівень: %d") % _level, HORIZONTAL_ALIGNMENT_CENTER, 184, 18, Color.WHITE)
+	draw_shadow_string(self, f, Vector2(426, 152), ConfigManager.t("mg_m3_goal_lbl", "Ціль: %d") % _target, HORIZONTAL_ALIGNMENT_CENTER, 184, 16, Color(0.66, 0.92, 0.72))
+	draw_shadow_string(self, f, Vector2(426, 194), ConfigManager.t("mg_m3_moves_lbl", "Ходів: %d") % _moves_left, HORIZONTAL_ALIGNMENT_CENTER, 184, 19, Color(0.98, 0.65, 0.28) if _moves_left <= 5 else Color(0.95, 0.90, 0.78))
+	draw_string(f, Vector2(432, 260), ConfigManager.t("mg_m3_tip1", "Збирайте по 3+"), HORIZONTAL_ALIGNMENT_CENTER, 172, 14, Color(0.75, 0.80, 0.85))
+	draw_string(f, Vector2(432, 282), ConfigManager.t("mg_m3_tip2", "однакових каменів"), HORIZONTAL_ALIGNMENT_CENTER, 172, 14, Color(0.75, 0.80, 0.85))
+	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)
 	draw_game_over_banner()

@@ -35,11 +35,11 @@ var _arr_timer: float = 0.0
 
 
 func get_game_title() -> String:
-	return "Тетріс"
+	return ConfigManager.t("g_tetris", "Блокопад")
 
 
 func get_controls_hint() -> String:
-	return "A/D — зсув | W — поворот | S — швидше | Пробіл — скинути | C — запас | PgUp/PgDn — етапи"
+	return ConfigManager.t("mg_hint_tetris", "A/D — зсув | W — поворот | S — швидше | Пробіл — скинути | C — запас | PgUp/PgDn — етапи")
 
 
 func _refill_bag() -> void:
@@ -98,7 +98,7 @@ func _spawn_piece(forced_idx: int = -1) -> void:
 	if not _fits(_cur_pos, _cur_cells):
 		game_over = true
 		AudioSfx.play_hit()
-		status_changed.emit("Заповнено!")
+		status_changed.emit(ConfigManager.t("mg_tt_full", "Заповнено!"))
 
 
 func _hold_piece() -> void:
@@ -297,7 +297,7 @@ func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
 	draw_rect(Rect2(385, 32, 160, 118), Color(0.07, 0.09, 0.14))
 	draw_rect(Rect2(385, 32, 160, 118), Color(0.75, 0.60, 0.25), false, 2.0)
-	draw_string(f, Vector2(400, 56), "Наступна:", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.90, 0.82))
+	draw_string(f, Vector2(400, 56), ConfigManager.t("mg_tt_next", "Наступна:"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.90, 0.82))
 	var n_cells: Array = SHAPES[_next_idx][0]
 	var min_cx := 9; var max_cx := 0; var min_cy := 9; var max_cy := 0
 	for nc: Vector2i in n_cells:
@@ -311,17 +311,17 @@ func _draw() -> void:
 
 	draw_rect(Rect2(385, 168, 160, 86), Color(0.07, 0.09, 0.14))
 	draw_rect(Rect2(385, 168, 160, 86), Color(0.45, 0.50, 0.60), false, 1.5)
-	draw_string(f, Vector2(400, 198), "Рівень: %d" % (1 + _lines_cleared / 6), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.98, 0.85, 0.35))
-	draw_string(f, Vector2(400, 228), "Ліній: %d" % _lines_cleared, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.82, 0.94, 0.85))
+	draw_string(f, Vector2(400, 198), ConfigManager.t("mg_tt_lvl", "Рівень: %d") % (1 + _lines_cleared / 6), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.98, 0.85, 0.35))
+	draw_string(f, Vector2(400, 228), ConfigManager.t("mg_tt_lines", "Ліній: %d") % _lines_cleared, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.82, 0.94, 0.85))
 
 	# Hold Piece Slot & Challenge Mode Indicator
 	draw_rect(Rect2(385, 266, 160, 96), Color(0.07, 0.09, 0.14))
 	draw_rect(Rect2(385, 266, 160, 96), Color(0.32, 0.58, 0.78), false, 1.5)
-	draw_string(f, Vector2(396, 286), "Запас [C]:", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.86, 0.95))
+	draw_string(f, Vector2(396, 286), ConfigManager.t("mg_tt_hold", "Запас [C]:"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.75, 0.86, 0.95))
 	if _hold_idx >= 0:
 		var h_cells: Array = SHAPES[_hold_idx][0]
 		for hc: Vector2i in h_cells:
 			_draw_bevel_block(Vector2(442.0 + float(hc.x) * 13.0, 296.0 + float(hc.y) * 13.0), 13.0, SHAPES[_hold_idx][1])
-	var ch_lbl := "Марафон" if _challenge_lv == 0 else "Етап %d/12" % _challenge_lv
+	var ch_lbl := ConfigManager.t("mg_tt_marathon", "Марафон") if _challenge_lv == 0 else (ConfigManager.t("mg_tt_stage", "Етап %d/12") % _challenge_lv)
 	draw_string(f, Vector2(392, 354), "%s (PgUp/Dn)" % ch_lbl, HORIZONTAL_ALIGNMENT_CENTER, 146, 11, Color(0.95, 0.82, 0.34))
 	draw_game_over_banner()

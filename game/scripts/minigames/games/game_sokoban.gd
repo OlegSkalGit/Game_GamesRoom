@@ -32,7 +32,11 @@ const LEVELS: Array = [
 	["#########", "#   .   #", "# #$ $# #", "# . @ . #", "# #$ $# #", "#   .   #", "#########"],
 	["########", "# .  . #", "# $  $ #", "# #  # #", "# $  $ #", "# .@ . #", "########"],
 	["########", "# $ .*.#", "#@## # #", "#$$    #", "# # ## #", "#.     #", "########"],
-	["#########", "#.$     #", "# # # # #", "#@$    $#", "# # # # #", "#.*    .#", "#########"]
+	["#########", "#.$     #", "# # # # #", "#@$    $#", "# # # # #", "#.*    .#", "#########"],
+	["########", "#. . . #", "# $#$  #", "#   $@ #", "#  $#  #", "#  .   #", "########"],
+	["#########", "#  ...  #", "#  $$$  #", "# ##@## #", "#   $   #", "#   .   #", "#########"],
+	["########", "#  ..  #", "# #$## #", "# $    #", "#  @.  #", "#  $.$ #", "#      #", "########"],
+	["#########", "# .   . #", "#  $#$  #", "#   @   #", "#  $#$  #", "# .   . #", "#########"]
 ]
 
 var _lvl: int = 0
@@ -52,11 +56,11 @@ const BTN_NEXT := Rect2(396.0, 348.0, 96.0, 34.0)
 
 
 func get_game_title() -> String:
-	return "Сокобан"
+	return ConfigManager.t("g_sokoban", "Комірник")
 
 
 func get_controls_hint() -> String:
-	return "WASD / Стрілки — штовхати ящики | Z — крок назад | N/P або PgUp/PgDn — рівень (%d рівнів) | R — спочатку" % LEVELS.size()
+	return ConfigManager.t("mg_hint_sokoban", "WASD / Стрілки — штовхати ящики | Z — крок назад | N/P або PgUp/PgDn — рівень | R — спочатку")
 
 
 func reset_game() -> void:
@@ -151,9 +155,9 @@ func _move(d: Vector2i) -> void:
 
 func _update_status() -> void:
 	if _won:
-		status_changed.emit("Рівень %d/%d пройдено за %d ходів! Натисніть Пробіл / Далі" % [_lvl + 1, LEVELS.size(), _moves])
+		status_changed.emit(ConfigManager.t("mg_sk_win_status", "Рівень %d/%d пройдено за %d ходів! Натисніть Пробіл / Далі") % [_lvl + 1, LEVELS.size(), _moves])
 	else:
-		status_changed.emit("Сокобан • Рівень %d/%d • Ходи: %d • Пройдено: %d/%d" % [_lvl + 1, LEVELS.size(), _moves, _solved_lvls.size(), LEVELS.size()])
+		status_changed.emit(ConfigManager.t("mg_sk_hud", "Комірник • Рівень %d/%d • Ходи: %d • Пройдено: %d/%d") % [_lvl + 1, LEVELS.size(), _moves, _solved_lvls.size(), LEVELS.size()])
 
 
 func on_key_pressed(phys_key: int) -> void:
@@ -193,7 +197,7 @@ func _do_undo() -> void:
 
 func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
-	draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.08, 0.10, 0.13))
+	MinigameBase.draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.09, 0.12, 0.17), Color(0.04, 0.05, 0.08))
 	var rows := _grid.size()
 	var cols := 0
 	for row: Array in _grid:
@@ -201,7 +205,7 @@ func _draw() -> void:
 	var cell := minf(38.0, minf(560.0 / maxf(cols, 1), 278.0 / maxf(rows, 1)))
 	var org := Vector2((CANVAS_SIZE.x - cols * cell) * 0.5, 36.0 + (296.0 - rows * cell) * 0.5)
 
-	draw_string(f, Vector2(20, 24), "Рівень %d / %d  |  Пройдено: %d/%d  |  Ходи: %d" % [_lvl + 1, LEVELS.size(), _solved_lvls.size(), LEVELS.size(), _moves], HORIZONTAL_ALIGNMENT_CENTER, 600, 14, Color(1.0, 0.86, 0.38))
+	MinigameBase.draw_shadow_string(self, f, Vector2(20, 24), ConfigManager.t("mg_sk_top_hud", "Рівень %d / %d  |  Пройдено: %d/%d  |  Ходи: %d") % [_lvl + 1, LEVELS.size(), _solved_lvls.size(), LEVELS.size(), _moves], HORIZONTAL_ALIGNMENT_CENTER, 600, 14, Color(1.0, 0.86, 0.38))
 
 	for y: int in range(rows):
 		var row: Array = _grid[y]
@@ -209,38 +213,34 @@ func _draw() -> void:
 			var k := Vector2i(x, y)
 			var rect := Rect2(org + Vector2(float(x), float(y)) * cell, Vector2(cell, cell))
 			if str(row[x]) == "#":
-				draw_rect(rect.grow(-1), Color(0.30, 0.34, 0.42))
-				draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(cell - 4, 5)), Color(0.52, 0.56, 0.65))
-				draw_rect(rect.grow(-2), Color(0.18, 0.21, 0.28), false, 1.5)
+				MinigameBase.draw_bevel_rect(self, rect.grow(-1), Color(0.32, 0.37, 0.46), Color(0.18, 0.21, 0.28), 0.28)
 			else:
-				var checker := Color(0.15, 0.19, 0.24) if (x + y) % 2 == 0 else Color(0.13, 0.17, 0.22)
+				var checker := Color(0.15, 0.19, 0.25) if (x + y) % 2 == 0 else Color(0.13, 0.17, 0.22)
 				draw_rect(rect, checker)
 				if _targets.has(k):
 					var c := rect.get_center()
-					draw_circle(c, cell * 0.24, Color(0.20, 0.86, 0.50, 0.26))
-					draw_circle(c, cell * 0.24, Color(0.28, 0.94, 0.58), false, 2.0)
-					draw_circle(c, cell * 0.09, Color(0.34, 0.98, 0.62))
+					draw_circle(c, cell * 0.28, Color(0.20, 0.86, 0.50, 0.22))
+					MinigameBase.draw_gloss_orb(self, c, cell * 0.15, Color(0.28, 0.94, 0.58), Vector2(1.0, 1.4))
 				if _crates.has(k):
 					var on_t := _targets.has(k)
 					var cr := rect.grow(-4.0)
-					draw_rect(Rect2(cr.position + Vector2(2, 3), cr.size), Color(0, 0, 0, 0.35))
-					draw_rect(cr, Color(0.24, 0.78, 0.42) if on_t else Color(0.70, 0.44, 0.18))
-					draw_line(cr.position, cr.end, Color(0.16, 0.52, 0.28) if on_t else Color(0.42, 0.24, 0.08), 2.0)
-					draw_line(Vector2(cr.end.x, cr.position.y), Vector2(cr.position.x, cr.end.y), Color(0.16, 0.52, 0.28) if on_t else Color(0.42, 0.24, 0.08), 2.0)
-					draw_rect(cr, Color(0.84, 1.0, 0.72) if on_t else Color(0.96, 0.78, 0.38), false, 2.0)
+					draw_rect(Rect2(cr.position + Vector2(2, 3), cr.size), Color(0, 0, 0, 0.38))
+					MinigameBase.draw_bevel_rect(self, cr, Color(0.22, 0.78, 0.42) if on_t else Color(0.72, 0.46, 0.18), Color(0.84, 1.0, 0.72) if on_t else Color(0.96, 0.78, 0.38), 0.26)
+					draw_line(cr.position + Vector2(3, 3), cr.end - Vector2(3, 3), Color(0.14, 0.46, 0.24) if on_t else Color(0.42, 0.24, 0.08), 1.8)
+					draw_line(Vector2(cr.end.x - 3, cr.position.y + 3), Vector2(cr.position.x + 3, cr.end.y - 3), Color(0.14, 0.46, 0.24) if on_t else Color(0.42, 0.24, 0.08), 1.8)
 				if k == _player:
 					var pc := rect.get_center()
-					draw_circle(pc, cell * 0.33, Color(0.20, 0.72, 0.98))
-					draw_circle(pc, cell * 0.33, Color(0.82, 0.96, 1.0), false, 1.8)
+					MinigameBase.draw_gloss_orb(self, pc, cell * 0.33, Color(0.20, 0.72, 0.98), Vector2(2.0, 2.5))
+					draw_arc(pc, cell * 0.33, 0.0, TAU, 18, Color(0.82, 0.96, 1.0), 1.6)
 					var look := Vector2(_face_dir) * (cell * 0.12)
 					draw_circle(pc + look + Vector2(-look.y, look.x) * 0.45, cell * 0.08, Color.WHITE)
 					draw_circle(pc + look - Vector2(-look.y, look.x) * 0.45, cell * 0.08, Color.WHITE)
 
+	MinigameBase.draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.24)
 	if _won:
-		draw_rect(Rect2(130, 148, 380, 48), Color(0.08, 0.38, 0.18, 0.92))
-		draw_rect(Rect2(130, 148, 380, 48), Color(0.42, 0.98, 0.56), false, 2.0)
-		draw_string(f, Vector2(140, 178), "РІВЕНЬ ПРОЙДЕНО! [Пробіл] — далі", HORIZONTAL_ALIGNMENT_CENTER, 360, 16, Color.WHITE)
+		MinigameBase.draw_bevel_rect(self, Rect2(130, 148, 380, 48), Color(0.10, 0.42, 0.20, 0.94), Color(0.42, 0.98, 0.56), 0.24)
+		MinigameBase.draw_shadow_string(self, f, Vector2(140, 178), ConfigManager.t("mg_sk_win_banner", "РІВЕНЬ ПРОЙДЕНО! [Пробіл] — далі"), HORIZONTAL_ALIGNMENT_CENTER, 360, 16, Color.WHITE)
 
-	MinigameBase.draw_ui_btn(self, BTN_PREV, "◀ Попер.", true)
-	MinigameBase.draw_ui_btn(self, BTN_UNDO, "Назад [Z]", not _undo.is_empty(), Color(0.32, 0.82, 0.96))
-	MinigameBase.draw_ui_btn(self, BTN_NEXT, "Наст. ▶", true, Color(0.32, 0.92, 0.48) if _won else Color(0.85, 0.68, 0.28))
+	MinigameBase.draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true)
+	MinigameBase.draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo.is_empty(), Color(0.32, 0.82, 0.96))
+	MinigameBase.draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.32, 0.92, 0.48) if _won else Color(0.85, 0.68, 0.28))
