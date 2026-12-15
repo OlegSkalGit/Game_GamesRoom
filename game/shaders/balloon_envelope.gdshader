@@ -70,10 +70,11 @@ void fragment() {
 	base_col = mix(base_col, reg_col, throat_ring * 0.90);
 	base_col = mix(base_col, mix(reg_col, super_col, is_super), crown * mix(0.90, 1.0, is_super));
 
-	// Quilted ripstop nylon gore shading + translucent sunlit nylon backlight
-	float gore_shade = mix(0.82, 1.04, seam) * mix(0.95, 1.03, pillow);
+	// Quilted ripstop nylon gore shading + translucent sunlit nylon backlight + fine weave micro-texture
+	float weave = sin(UV.x * 420.0) * sin(v * 260.0);
+	float gore_shade = mix(0.82, 1.04, seam) * mix(0.95, 1.03, pillow) * (1.0 + weave * 0.025);
 	ALBEDO = clamp(base_col * gore_shade, 0.0, 1.0);
-	ROUGHNESS = mix(0.74, 0.56, pillow * seam);
+	ROUGHNESS = clamp(mix(0.74, 0.56, pillow * seam) + weave * 0.04, 0.35, 0.90);
 	METALLIC = 0.04;
 	SPECULAR = 0.28;
 	BACKLIGHT = ALBEDO * (0.26 + sun_warmth * 0.34);

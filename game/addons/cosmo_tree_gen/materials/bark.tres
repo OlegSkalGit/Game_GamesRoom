@@ -1,7 +1,18 @@
 [gd_resource type="StandardMaterial3D" format=3 uid="uid://b7l8vw0qq0s25"]
 
-[ext_resource type="Texture2D" uid="uid://nf32p1bdtv1w" path="res://addons/cosmo_tree_gen/textures/bark.png" id="1_xwgn2"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/diff.jpg" id="1_diff"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/nor.jpg" id="2_nor"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/rough.jpg" id="3_rgh"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/ao.jpg" id="4_ao"]
 
 [resource]
-albedo_texture = ExtResource("1_xwgn2")
-texture_filter = 0
+albedo_texture = ExtResource("1_diff")
+roughness = 0.94
+roughness_texture = ExtResource("3_rgh")
+normal_enabled = true
+normal_scale = 0.9
+normal_texture = ExtResource("2_nor")
+ao_enabled = true
+ao_texture = ExtResource("4_ao")
+uv1_scale = Vector3(1, 2.5, 1)
+texture_filter = 4

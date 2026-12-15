@@ -251,14 +251,17 @@ func _make_alpine_granite_texture() -> ImageTexture:
 
 func _build_materials() -> void:
 	var loaded_rock := load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D
+	var loaded_nrm := load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D
 	_rock_tex = loaded_rock if loaded_rock != null else _make_alpine_granite_texture()
 
-	# Local+World Triplanar PBR Cosmic Granite & Snow-Frost Shader (sticks cleanly to moving rock surfaces!)
+	# Local+World Triplanar PBR Cosmic Granite & Snow-Frost Shader with Normal + Roughness!
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode cull_back;
 uniform sampler2D rock_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D rock_nrm_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform bool use_nrm_tex = false;
 varying vec3 v_lpos;
 varying vec3 v_lnrm;
 varying vec3 v_wpos;
@@ -274,7 +277,6 @@ void vertex() {
 }
 
 void fragment() {
-	// Project UVs in boulder-local space so textures NEVER swim when an asteroid drifts!
 	vec3 w = pow(abs(v_lnrm), vec3(4.0));
 	w /= max(w.x + w.y + w.z, 0.0001);
 	vec3 pd = v_lpos * 0.16;
@@ -283,52 +285,60 @@ void fragment() {
 	vec3 ty = texture(rock_tex, pd.xz).rgb * 0.68 + texture(rock_tex, pm.xz).rgb * 0.32;
 	vec3 tz = texture(rock_tex, pd.xy).rgb * 0.68 + texture(rock_tex, pm.xy).rgb * 0.32;
 	vec3 rock = tx * w.x + ty * w.y + tz * w.z;
+	float r_rough = 0.86;
+	if (use_nrm_tex) {
+		vec4 nx = texture(rock_nrm_tex, pd.zy);
+		vec4 ny = texture(rock_nrm_tex, pd.xz);
+		vec4 nz = texture(rock_nrm_tex, pd.xy);
+		vec2 dnx = nx.xy * 2.0 - 1.0;
+		vec2 dny = ny.xy * 2.0 - 1.0;
+		vec2 dnz = nz.xy * 2.0 - 1.0;
+		vec3 n_pert = vec3(0.0, dnx.y, dnx.x) * w.x + vec3(dny.x, 0.0, dny.y) * w.y + vec3(dnz.x, dnz.y, 0.0) * w.z;
+		vec3 n_ws = normalize(v_wnrm + n_pert * 0.65);
+		NORMAL = normalize((VIEW_MATRIX * vec4(n_ws, 0.0)).xyz);
+		r_rough = clamp(nx.a * w.x + ny.a * w.y + nz.a * w.z, 0.42, 0.94);
+	}
 	float strata = 0.88 + 0.12 * sin(v_lpos.y * 0.65 + rock.r * 5.0);
 	float alt = clamp((v_wpos.y - 3200.0) / 1000.0, 0.0, 1.0);
 	float frost = smoothstep(0.50, 0.90, alt) * smoothstep(0.45, 0.82, v_wnrm.y);
 	vec3 base_rock = rock * v_col.rgb * strata * 1.46;
 	vec3 snow_col = vec3(0.84, 0.90, 0.98);
 	ALBEDO = mix(base_rock, snow_col, frost * 0.78);
-	ROUGHNESS = mix(0.86, 0.48, frost);
+	ROUGHNESS = mix(r_rough, 0.44, frost);
 	METALLIC = 0.06;
 }
 """
 	_rock_mat = ShaderMaterial.new()
 	_rock_mat.shader = sh
 	_rock_mat.set_shader_parameter("rock_tex", _rock_tex)
+	if loaded_nrm != null:
+		_rock_mat.set_shader_parameter("rock_nrm_tex", loaded_nrm)
+		_rock_mat.set_shader_parameter("use_nrm_tex", true)
 
-	_frame_stone_mat = StandardMaterial3D.new()
-	_frame_stone_mat.albedo_texture = _rock_tex
-	_frame_stone_mat.albedo_color = Color(0.54, 0.58, 0.66)
-	_frame_stone_mat.uv1_triplanar = true
-	_frame_stone_mat.uv1_scale = Vector3(0.18, 0.18, 0.18)
-	_frame_stone_mat.roughness = 0.84
+	_frame_stone_mat = PbrMat.make("rock_cliff", Color(0.76, 0.80, 0.88), Vector3(0.18, 0.18, 0.18), 0.86, 0.0, true, 0.90)
+	_frame_bronze_mat = PbrMat.make("bronze_brushed", Color(0.95, 0.84, 0.50), Vector3.ONE, 0.25, 0.88)
 
-	_frame_bronze_mat = StandardMaterial3D.new()
-	_frame_bronze_mat.albedo_color = Color(0.84, 0.65, 0.28)
-	_frame_bronze_mat.metallic = 0.84
-	_frame_bronze_mat.roughness = 0.25
-
+	var crys_nor := load("res://assets/textures/pbr_custom/crystal_gem/nor.png") as Texture2D
+	var crys_rgh := load("res://assets/textures/pbr_custom/crystal_gem/rough.png") as Texture2D
 	_crystal_cyan_mat = StandardMaterial3D.new()
 	_crystal_cyan_mat.albedo_color = Color(0.30, 0.94, 1.0)
-	_crystal_cyan_mat.emission_enabled = true
-	_crystal_cyan_mat.emission = Color(0.22, 0.88, 1.0)
-	_crystal_cyan_mat.emission_energy_multiplier = 2.4
+	_crystal_cyan_mat.emission_enabled = true; _crystal_cyan_mat.emission = Color(0.22, 0.88, 1.0); _crystal_cyan_mat.emission_energy_multiplier = 2.4
 	_crystal_cyan_mat.roughness = 0.20
 
 	_crystal_amber_mat = StandardMaterial3D.new()
 	_crystal_amber_mat.albedo_color = Color(1.0, 0.72, 0.26)
-	_crystal_amber_mat.emission_enabled = true
-	_crystal_amber_mat.emission = Color(1.0, 0.62, 0.16)
-	_crystal_amber_mat.emission_energy_multiplier = 2.2
+	_crystal_amber_mat.emission_enabled = true; _crystal_amber_mat.emission = Color(1.0, 0.62, 0.16); _crystal_amber_mat.emission_energy_multiplier = 2.2
 	_crystal_amber_mat.roughness = 0.22
 
 	_crystal_emerald_mat = StandardMaterial3D.new()
 	_crystal_emerald_mat.albedo_color = Color(0.36, 1.0, 0.64)
-	_crystal_emerald_mat.emission_enabled = true
-	_crystal_emerald_mat.emission = Color(0.28, 0.96, 0.56)
-	_crystal_emerald_mat.emission_energy_multiplier = 2.2
+	_crystal_emerald_mat.emission_enabled = true; _crystal_emerald_mat.emission = Color(0.28, 0.96, 0.56); _crystal_emerald_mat.emission_energy_multiplier = 2.2
 	_crystal_emerald_mat.roughness = 0.22
+	for cm: StandardMaterial3D in [_crystal_cyan_mat, _crystal_amber_mat, _crystal_emerald_mat]:
+		if crys_nor:
+			cm.normal_enabled = true; cm.normal_texture = crys_nor; cm.normal_scale = 0.65
+		if crys_rgh:
+			cm.roughness_texture = crys_rgh
 
 
 func _build_lights() -> void:
@@ -1510,17 +1520,19 @@ func _build_landing_pad_and_return_ufo() -> void:
 static func _create_flying_saucer_mesh(offset: Vector3) -> Node3D:
 	var root := Node3D.new()
 	root.position = offset
-	var hull_mat := StandardMaterial3D.new()
-	hull_mat.albedo_color = Color(0.68, 0.74, 0.84)
-	hull_mat.metallic = 0.86; hull_mat.roughness = 0.22
+	var hull_mat := PbrMat.make("steel_clean", Color(0.76, 0.82, 0.92), Vector3(3.0, 2.0, 1.0), 0.24, 0.88)
 	var hull := MeshInstance3D.new()
 	var hm := SphereMesh.new(); hm.radius = 3.2; hm.height = 1.15; hm.radial_segments = 24; hm.rings = 10; hm.material = hull_mat
 	hull.mesh = hm; root.add_child(hull)
 
 	var dome_mat := StandardMaterial3D.new()
-	dome_mat.albedo_color = Color(0.24, 0.92, 1.0, 0.82)
+	dome_mat.albedo_color = Color(0.24, 0.92, 1.0, 0.78)
 	dome_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dome_mat.emission_enabled = true; dome_mat.emission = Color(0.18, 0.86, 1.0); dome_mat.emission_energy_multiplier = 2.1
+	dome_mat.roughness = 0.08; dome_mat.metallic = 0.25
+	var g_nor := load("res://assets/textures/pbr_custom/glass_pane/nor.png") as Texture2D
+	if g_nor:
+		dome_mat.normal_enabled = true; dome_mat.normal_texture = g_nor; dome_mat.normal_scale = 0.22
+	dome_mat.emission_enabled = true; dome_mat.emission = Color(0.18, 0.86, 1.0); dome_mat.emission_energy_multiplier = 2.0
 	var dome := MeshInstance3D.new()
 	var dm := SphereMesh.new(); dm.radius = 1.45; dm.height = 1.45; dm.radial_segments = 18; dm.rings = 8; dm.material = dome_mat
 	dome.mesh = dm; dome.position = Vector3(0.0, 0.52, 0.0); root.add_child(dome)

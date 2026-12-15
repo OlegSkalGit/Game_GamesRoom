@@ -218,30 +218,37 @@ func p_set_vel(v: Vector3) -> void:
 
 
 func _make_basalt_rock_material() -> StandardMaterial3D:
-	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	var noise := FastNoiseLite.new()
-	noise.seed = 91823
-	noise.frequency = 0.085
-	noise.fractal_octaves = 4
-	var strata := FastNoiseLite.new()
-	strata.seed = 44219
-	strata.frequency = 0.04
-	strata.fractal_octaves = 2
-	for y: int in range(128):
-		for x: int in range(128):
-			var n := noise.get_noise_2d(float(x), float(y))
-			var s := strata.get_noise_2d(float(x) * 0.45, float(y) * 1.9)
-			var fissure := clampf(1.0 - absf(n + s * 0.4) * 7.5, 0.0, 1.0)
-			var base := clampf(0.76 + n * 0.24 + s * 0.16 - fissure * 0.24, 0.48, 1.0)
-			img.set_pixel(x, y, Color(base * 1.06, base * 0.99, base * 0.95, 1.0))
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
+	const BASALT := "res://assets/textures/pbr_custom/lava_basalt"
+	if ResourceLoader.exists(BASALT + "/diff.png"):
+		mat.albedo_texture = load(BASALT + "/diff.png") as Texture2D
+		mat.normal_enabled = true
+		mat.normal_texture = load(BASALT + "/nor.png") as Texture2D
+		mat.normal_scale = 0.95
+		mat.roughness_texture = load(BASALT + "/rough.png") as Texture2D
+		mat.roughness = 0.92
+	else:
+		var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+		var noise := FastNoiseLite.new()
+		noise.seed = 91823
+		noise.frequency = 0.085
+		noise.fractal_octaves = 4
+		var strata := FastNoiseLite.new()
+		strata.seed = 44219
+		strata.frequency = 0.04
+		strata.fractal_octaves = 2
+		for y: int in range(128):
+			for x: int in range(128):
+				var n := noise.get_noise_2d(float(x), float(y))
+				var s := strata.get_noise_2d(float(x) * 0.45, float(y) * 1.9)
+				var fissure := clampf(1.0 - absf(n + s * 0.4) * 7.5, 0.0, 1.0)
+				var base := clampf(0.76 + n * 0.24 + s * 0.16 - fissure * 0.24, 0.48, 1.0)
+				img.set_pixel(x, y, Color(base * 1.06, base * 0.99, base * 0.95, 1.0))
+		img.generate_mipmaps()
+		mat.albedo_texture = ImageTexture.create_from_image(img)
+		mat.roughness = 0.88
 	mat.albedo_color = Color.WHITE
 	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.88
 	mat.metallic = 0.04
 	return mat
 
@@ -251,11 +258,20 @@ func _make_dungeon_masonry_material() -> StandardMaterial3D:
 	var brick_tex := load("res://assets/textures/python3d/stone_brick.png") as Texture2D
 	if brick_tex != null:
 		mat.albedo_texture = brick_tex
+		if ResourceLoader.exists("res://assets/textures/python3d/stone_brick_nor.png"):
+			mat.normal_enabled = true
+			mat.normal_texture = load("res://assets/textures/python3d/stone_brick_nor.png") as Texture2D
+			mat.normal_scale = 0.88
+		if ResourceLoader.exists("res://assets/textures/python3d/stone_brick_rough.png"):
+			mat.roughness_texture = load("res://assets/textures/python3d/stone_brick_rough.png") as Texture2D
+			mat.roughness = 0.90
+		else:
+			mat.roughness = 0.82
 	else:
 		mat.albedo_texture = _rock_mat.albedo_texture
+		mat.roughness = 0.82
 	mat.albedo_color = Color.WHITE
 	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.82
 	mat.metallic = 0.08
 	return mat
 

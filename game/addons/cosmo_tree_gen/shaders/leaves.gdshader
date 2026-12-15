@@ -39,6 +39,6 @@ void fragment() {
 	AO = COLOR.r;
 	AO_LIGHT_AFFECT = ao_light_affect;
 	BACKLIGHT = backlight;
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.2;
+	ROUGHNESS = 0.56;
+	SPECULAR = 0.34;
 }

@@ -260,6 +260,26 @@ func _ensure_mesh_normals(src: Mesh) -> Mesh:
 	return nm
 
 
+func _get_coat_pbr(is_bird: bool) -> Dictionary:
+	var key := "bird_pbr" if is_bird else "fur_pbr"
+	if _coat_tex_cache.has(key):
+		return _coat_tex_cache[key] as Dictionary
+	var folder := "coat_feather" if is_bird else "coat_horse"
+	var base := "res://assets/textures/pbr_custom/" + folder
+	if ResourceLoader.exists(base + "/diff.png"):
+		var res := {
+			"diff": load(base + "/diff.png") as Texture2D,
+			"nor": load(base + "/nor.png") as Texture2D,
+			"rough": load(base + "/rough.png") as Texture2D,
+		}
+		_coat_tex_cache[key] = res
+		return res
+	var fallback := _get_coat_texture(is_bird)
+	var out := {"diff": fallback, "nor": null, "rough": null}
+	_coat_tex_cache[key] = out
+	return out
+
+
 func _get_coat_texture(is_bird: bool) -> Texture2D:
 	var key := "bird" if is_bird else "fur"
 	if _coat_tex_cache.has(key):
@@ -304,8 +324,10 @@ func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT, is_b
 					var mat := mi.get_active_material(s)
 					if mat is StandardMaterial3D:
 						var sm := mat as StandardMaterial3D
+						var coat_pbr := _get_coat_pbr(is_bird)
 						var need_coat_tex := (sm.albedo_texture == null)
-						var need_dup := (coat_color != Color.TRANSPARENT) or need_coat_tex or (has_vcol and not sm.vertex_color_use_as_albedo) or (sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK)
+						var need_coat_nor := (sm.normal_texture == null and coat_pbr.get("nor") != null)
+						var need_dup := (coat_color != Color.TRANSPARENT) or need_coat_tex or need_coat_nor or (has_vcol and not sm.vertex_color_use_as_albedo) or (sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK)
 						if need_dup:
 							var dup := sm.duplicate() as StandardMaterial3D
 							if has_vcol:
@@ -313,13 +335,19 @@ func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT, is_b
 							if coat_color != Color.TRANSPARENT:
 								dup.albedo_color = coat_color
 							if need_coat_tex:
-								dup.albedo_texture = _get_coat_texture(is_bird)
+								dup.albedo_texture = coat_pbr["diff"] as Texture2D
 								dup.uv1_scale = Vector3(3.5, 3.5, 1.0) if is_bird else Vector3(3.0, 3.0, 1.0)
 								dup.roughness = 0.70 if is_bird else 0.66
 								dup.metallic = 0.0
 							elif coat_color != Color.TRANSPARENT:
 								dup.roughness = 0.72
 								dup.metallic = 0.0
+							if dup.normal_texture == null and coat_pbr.get("nor") != null:
+								dup.normal_enabled = true
+								dup.normal_texture = coat_pbr["nor"] as Texture2D
+								dup.normal_scale = 0.55 if not need_coat_tex else 0.72
+							if dup.roughness_texture == null and coat_pbr.get("rough") != null:
+								dup.roughness_texture = coat_pbr["rough"] as Texture2D
 							if dup.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 								dup.cull_mode = BaseMaterial3D.CULL_BACK
 							mi.set_surface_override_material(s, dup)
@@ -479,7 +507,17 @@ func _spawn_waterbirds() -> void:
 		})
 
 
-func _build_fish_node(body_col: Color, fin_col: Color) -> Dictionary:
+func _build_fish_node(body_col: Color, fin_col: Color, species_idx: int = 0) -> Dictionary:
+	const SPECIES := ["koi", "trout", "gold", "perch"]
+	var sp_name: String = SPECIES[species_idx % SPECIES.size()]
+	var glb_path := "res://assets/models/generated/fish/fish_%s.glb" % sp_name
+	if ResourceLoader.exists(glb_path):
+		var ps := load(glb_path) as PackedScene
+		if ps != null:
+			var model := ps.instantiate() as Node3D
+			var tail := model.get_node_or_null("FishTail") as Node3D
+			return {"node": model, "tail": tail}
+
 	var root := Node3D.new()
 	var bmat := StandardMaterial3D.new(); bmat.albedo_color = body_col; bmat.roughness = 0.25; bmat.metallic = 0.20
 	var fmat := StandardMaterial3D.new(); fmat.albedo_color = fin_col; fmat.roughness = 0.45
@@ -542,8 +580,8 @@ func _spawn_fish() -> void:
 				var th := float(_height_fn.call(fx, fz))
 				if th < _water_level - 0.45:
 					var pal: Array = palette[ci % palette.size()]
+					var built := _build_fish_node(pal[0] as Color, pal[1] as Color, ci)
 					ci += 1
-					var built := _build_fish_node(pal[0] as Color, pal[1] as Color)
 					var node: Node3D = built["node"]
 					var sc := rng.randf_range(0.85, 1.45)
 					node.scale = Vector3(sc, sc, sc)
@@ -687,6 +725,8 @@ func _process(delta: float) -> void:
 		var bob := sin(t * 2.6 + float(wb["phase"])) * 0.025
 		var look_dir := Vector3(nx, _water_level, nz) - node.position
 		node.position = Vector3(nx, _water_level - 0.04 + bob, nz)
+		node.rotation.x = sin(t * 3.1 + float(wb["phase"])) * 0.032
+		node.rotation.z = cos(t * 2.4 + float(wb["phase"])) * 0.042
 		if look_dir.length_squared() > 0.00001:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(look_dir.x, look_dir.z), delta * 4.0)
 

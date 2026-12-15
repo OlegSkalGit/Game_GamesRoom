@@ -61,44 +61,26 @@ func _ready() -> void:
 
 
 func _init_materials() -> void:
-	_mat_skin = StandardMaterial3D.new()
-	_mat_skin.albedo_color = Color(0.95, 0.81, 0.70)
-	_mat_skin.roughness = 0.58
-	_mat_skin.metallic = 0.02
+	_mat_skin = PbrMat.make("human_skin", Color(1.0, 0.96, 0.92), Vector3(2.0, 2.0, 1.0), 0.95, 0.02, false, 0.55)
 	_mat_skin.rim_enabled = true
 	_mat_skin.rim = 0.24
 	_mat_skin.rim_tint = 0.45
 
-	_mat_cuff = StandardMaterial3D.new()
-	_mat_cuff.albedo_color = Color(0.16, 0.36, 0.56)
-	_mat_cuff.roughness = 0.50
-	_mat_cuff.metallic = 0.14
+	_mat_cuff = PbrMat.make("denim_fabric", Color(0.24, 0.46, 0.68), Vector3(3.0, 3.0, 1.0), 0.88, 0.06, false, 0.75)
 	_mat_cuff.rim_enabled = true
 	_mat_cuff.rim = 0.16
 	_mat_cuff.rim_tint = 0.35
 
-	_mat_boot = StandardMaterial3D.new()
-	_mat_boot.albedo_color = Color(0.18, 0.42, 0.78)
-	_mat_boot.roughness = 0.44
-	_mat_boot.metallic = 0.08
+	_mat_boot = PbrMat.make("leather_fine", Color(0.28, 0.52, 0.88), Vector3(3.0, 3.0, 1.0), 0.78, 0.06, false, 0.70)
 	_mat_boot.clearcoat_enabled = true
 	_mat_boot.clearcoat = 0.35
 	_mat_boot.clearcoat_roughness = 0.36
 
-	_mat_sole = StandardMaterial3D.new()
-	_mat_sole.albedo_color = Color(0.96, 0.96, 0.94)
-	_mat_sole.roughness = 0.64
-	_mat_sole.metallic = 0.03
+	_mat_sole = PbrMat.make("shoe_sole_rubber", Color(0.98, 0.98, 0.96), Vector3(3.0, 3.0, 1.0), 0.95, 0.02, false, 0.70)
 
-	_mat_tongue = StandardMaterial3D.new()
-	_mat_tongue.albedo_color = Color(0.10, 0.16, 0.30)
-	_mat_tongue.roughness = 0.72
-	_mat_tongue.metallic = 0.04
+	_mat_tongue = PbrMat.make("fabric_velvet", Color(0.16, 0.24, 0.42), Vector3(4.0, 4.0, 1.0), 0.92, 0.04, false, 0.70)
 
-	_mat_accent = StandardMaterial3D.new()
-	_mat_accent.albedo_color = Color(0.98, 0.54, 0.14)
-	_mat_accent.roughness = 0.36
-	_mat_accent.metallic = 0.22
+	_mat_accent = PbrMat.make("fabric_velvet", Color(0.98, 0.58, 0.18), Vector3(4.0, 4.0, 1.0), 0.70, 0.16, false, 0.55)
 	_mat_accent.clearcoat_enabled = true
 	_mat_accent.clearcoat = 0.42
 

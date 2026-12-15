@@ -241,12 +241,16 @@ func _build_rain_particles() -> void:
 	pmat.gravity = Vector3(0.0, -9.8, 0.0)
 	_rain_particles.process_material = pmat
 
-	var drop_mesh := BoxMesh.new()
-	drop_mesh.size = Vector3(0.018, 0.58, 0.018)
+	var drop_mesh := CylinderMesh.new()
+	drop_mesh.top_radius = 0.004
+	drop_mesh.bottom_radius = 0.011
+	drop_mesh.height = 0.72
+	drop_mesh.radial_segments = 5
+	drop_mesh.rings = 1
 	var drop_mat := StandardMaterial3D.new()
 	drop_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	drop_mat.albedo_color = Color(0.75, 0.84, 0.95, 0.42)
+	drop_mat.albedo_color = Color(0.78, 0.88, 0.98, 0.44)
 	drop_mesh.material = drop_mat
 	_rain_particles.draw_pass_1 = drop_mesh
 
@@ -613,16 +617,19 @@ func _apply_visual_state(rate: float) -> void:
 		if is_instance_valid(rp):
 			rp.intensity = 1.0 - ug_t
 		var ocean_mat := wb.get("_ocean_mat") as ShaderMaterial
-		if is_instance_valid(ocean_mat):
+		if is_instance_valid(ocean_mat) or water_material:
 			var sun_y_now := get_sun_y()
 			var day_w_now := clampf((sun_y_now + 0.02) / 0.26, 0.0, 1.0)
 			var twi_w_now := clampf(1.0 - absf(sun_y_now - 0.05) / 0.14, 0.0, 1.0)
 			var ov_now := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
-			ocean_mat.set_shader_parameter("day_k", lerpf(0.22, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
 			var h_col := Color(0.06, 0.11, 0.22).lerp(Color(0.42, 0.74, 0.98), day_w_now)
 			h_col = h_col.lerp(Color(0.74, 0.46, 0.34), twi_w_now * 0.62)
 			h_col = h_col.lerp(Color(0.32, 0.38, 0.46), ov_now * 0.55)
-			ocean_mat.set_shader_parameter("horizon_tint", Vector3(h_col.r, h_col.g, h_col.b))
+			if is_instance_valid(ocean_mat):
+				ocean_mat.set_shader_parameter("day_k", lerpf(0.22, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
+				ocean_mat.set_shader_parameter("horizon_tint", Vector3(h_col.r, h_col.g, h_col.b))
+			if water_material:
+				water_material.set_shader_parameter("sky_tint", h_col)
 		if player_node != null and wb.has_method("set_underground_cull"):
 			var want_cull := _ext_culled
 			if player_node.global_position.y < -8.8:

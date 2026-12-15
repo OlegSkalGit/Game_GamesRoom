@@ -1191,10 +1191,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	add_child(_envelope_mm)
 
 	# 3. MultiMesh: Baskets + Burner Flames
-	var basket_mat := StandardMaterial3D.new()
-	basket_mat.albedo_color = Color(0.58, 0.40, 0.22)
-	basket_mat.roughness = 0.86
-	basket_mat.metallic = 0.05
+	var basket_mat := PbrMat.make("wicker_basket", Color(0.95, 0.90, 0.82), Vector3(3.0, 2.0, 1.0), 0.88, 0.04, true)
 	var basket_mesh := _build_basket_and_cables_mesh()
 	basket_mesh.surface_set_material(0, basket_mat)
 

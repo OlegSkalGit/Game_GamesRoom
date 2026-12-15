@@ -178,45 +178,38 @@ func _mat(col: Color, rough: float = 0.7, metal: float = 0.0, emission: Color = 
 	return m
 
 
-func _pbr_mat(folder: String, tint: Color, uv_scale: Vector3 = Vector3(3.0, 3.0, 1.0), rough_override: float = -1.0, metal: float = 0.0) -> StandardMaterial3D:
-	var key := "%s_%s_%s_%s_%s" % [folder, tint, uv_scale, rough_override, metal]
+func _pbr_mat(folder: String, tint: Color, uv_scale: Vector3 = Vector3(3.0, 3.0, 1.0), rough_override: float = -1.0, metal: float = 0.0, triplanar: bool = false, normal_scale: float = 0.85) -> StandardMaterial3D:
+	var key := "%s_%s_%s_%s_%s_%s_%s" % [folder, tint, uv_scale, rough_override, metal, triplanar, normal_scale]
 	if _mat_cache.has(key):
 		return _mat_cache[key] as StandardMaterial3D
-	var m := StandardMaterial3D.new()
-	m.albedo_color = tint
-	m.uv1_scale = uv_scale
-	m.metallic = metal
-	if rough_override >= 0.0:
-		m.roughness = rough_override
-	var d := load("res://assets/textures/pbr/%s/diff.jpg" % folder) as Texture2D
-	var n := load("res://assets/textures/pbr/%s/nor.jpg" % folder) as Texture2D
-	var r := load("res://assets/textures/pbr/%s/rough.jpg" % folder) as Texture2D
-	if d: m.albedo_texture = d
-	if n:
-		m.normal_enabled = true
-		m.normal_scale = 0.85
-		m.normal_texture = n
-	if r and rough_override < 0.0:
-		m.roughness_texture = r
+	var m := PbrMat.make(folder, tint, uv_scale, rough_override, metal, triplanar, normal_scale)
 	_mat_cache[key] = m
 	return m
 
 
-func _textile_mat(albedo_tex: Texture2D, tint: Color, uv_scale: Vector3, rough: float = 0.88) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = tint
+func _glass_pbr(folder: String, tint: Color, uv_scale: Vector3, rough: float, metal: float, clearcoat: float = 0.85, emit_c: Color = Color.BLACK, emit_e: float = 0.0) -> StandardMaterial3D:
+	var m := _pbr_mat(folder, tint, uv_scale, rough, metal, false, 0.55)
+	if tint.a < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if clearcoat > 0.0:
+		m.clearcoat_enabled = true
+		m.clearcoat = clearcoat
+		m.clearcoat_roughness = 0.08
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit_c
+		m.emission_energy_multiplier = emit_e
+	return m
+
+
+func _textile_mat(albedo_tex: Texture2D, tint: Color, uv_scale: Vector3, rough: float = 0.88, folder: String = "velvet_crimson") -> StandardMaterial3D:
+	var key := "tex_%s_%s_%s_%s_%s" % [folder, tint, uv_scale, rough, albedo_tex.get_rid() if albedo_tex else 0]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var m := PbrMat.make(folder, tint, uv_scale, rough, 0.0, false, 0.75)
 	if albedo_tex:
 		m.albedo_texture = albedo_tex
-	m.uv1_scale = uv_scale
-	m.roughness = rough
-	var n := load("res://assets/textures/pbr/denim_fabric/nor.jpg") as Texture2D
-	var r := load("res://assets/textures/pbr/denim_fabric/rough.jpg") as Texture2D
-	if n:
-		m.normal_enabled = true
-		m.normal_scale = 0.65
-		m.normal_texture = n
-	if r:
-		m.roughness_texture = r
+	_mat_cache[key] = m
 	return m
 
 
@@ -297,17 +290,16 @@ func _build_arched_partition(x_pos: float, plaster_wall: Material, walnut_mat: M
 
 
 func _build_structure() -> void:
-	var stone_mat := _pbr_mat("marble_01", Color(0.84, 0.80, 0.74), Vector3(6.0, 4.0, 1.0), 0.38)
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.76, 0.66, 0.55), Vector3(6.0, 6.0, 1.0), 0.36, 0.04)
-	var plaster_wall := _pbr_mat("painted_plaster_wall", Color(0.19, 0.30, 0.23), Vector3(5.5, 2.4, 1.0), 0.86)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.60, 0.45, 0.34), Vector3(2.8, 2.0, 1.0), 0.42, 0.04)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.36, 0.25, 0.18), Vector3(2.8, 2.0, 1.0), 0.48, 0.04)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.34, 0.86)
-	var velvet_drape := _textile_mat(null, Color(0.32, 0.045, 0.060), Vector3(2.0, 6.0, 1.0), 0.90)
-	var ceiling_mat := _pbr_mat("american_walnut_veneer", Color(0.38, 0.27, 0.19), Vector3(4.0, 4.0, 1.0), 0.58)
-	var roof_ext := _pbr_mat("marble_01", Color(0.24, 0.24, 0.25), Vector3(8.0, 4.0, 1.0), 0.68)
-	var glass_mat := _mat(Color(0.78, 0.88, 0.94, 0.18), 0.06, 0.15)
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var stone_mat := _pbr_mat("travertine", Color(0.92, 0.88, 0.82), Vector3(0.45, 0.45, 0.45), 0.90, 0.0, true, 0.90)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.84, 0.74, 0.64), Vector3(0.45, 0.45, 0.45), 0.78, 0.04, true, 0.85)
+	var plaster_wall := _pbr_mat("painted_plaster_wall", Color(0.22, 0.34, 0.26), Vector3(0.42, 0.42, 0.42), 0.98, 0.0, true, 0.80)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.68, 0.52, 0.40), Vector3(0.55, 0.55, 0.55), 0.82, 0.04, true, 0.85)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.42, 0.30, 0.22), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
+	var velvet_drape := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(2.5, 5.0, 1.0), 1.0, "velvet_crimson")
+	var ceiling_mat := _pbr_mat("american_walnut_veneer", Color(0.44, 0.32, 0.23), Vector3(0.40, 0.40, 0.40), 0.92, 0.02, true, 0.85)
+	var roof_ext := _pbr_mat("roof_slate", Color(0.82, 0.84, 0.88), Vector3(0.45, 0.45, 0.45), 0.95, 0.04, true, 1.0)
+	var glass_mat := _glass_pbr("glass_pane", Color(0.80, 0.90, 0.96, 0.22), Vector3(2.0, 2.0, 1.0), 0.85, 0.12, 0.85)
 
 	# Exterior travertine terrace slabs strictly OUTSIDE walls (zero overlaps, zero basement protrusion!)
 	_add_box_body(self, Vector3(3.2, 0.8, 18.0), Vector3(-21.6, -0.4, 0.0), stone_mat, true)
@@ -326,9 +318,9 @@ func _build_structure() -> void:
 		_add_box_body(self, Vector3(8.5, 0.24, 0.85), Vector3(0, sy, sz), stone_mat, true)
 
 	# Main Hall woven Monte-Carlo broadloom rug + entrance runner
-	var carpet_mat := _textile_mat(_make_woven_rug_texture(), Color(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0), 0.94)
+	var carpet_mat := _textile_mat(_make_woven_rug_texture(), Color(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0), 1.0, "carpet_rug")
 	carpet_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
-	var runner_mat := _textile_mat(null, Color(0.36, 0.05, 0.07), Vector3(4.0, 4.0, 1.0), 0.92)
+	var runner_mat := _textile_mat(null, Color(0.92, 0.84, 0.86), Vector3(3.0, 3.0, 1.0), 1.0, "velvet_crimson")
 	_add_box_body(self, Vector3(12.6, 0.024, 12.6), Vector3(0, 0.072, 0), carpet_mat, false)
 	_add_box_body(self, Vector3(3.0, 0.020, 2.4), Vector3(0, 0.070, 7.8), runner_mat, false)
 
@@ -430,12 +422,12 @@ func _build_structure() -> void:
 
 
 func _build_west_wing() -> void:
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.76, 0.66, 0.55), Vector3(4.0, 6.0, 1.0), 0.36, 0.04)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.55, 0.40, 0.30), Vector3(2.5, 2.0, 1.0), 0.42)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.36, 0.25, 0.18), Vector3(2.5, 2.0, 1.0), 0.48)
-	var leather_mat := _pbr_mat("fabric_leather_02", Color(0.30, 0.12, 0.10), Vector3(4.0, 2.0, 1.0), 0.52)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.34, 0.86)
-	var runner_mat := _textile_mat(null, Color(0.30, 0.05, 0.07), Vector3(3.0, 6.0, 1.0), 0.92)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.84, 0.74, 0.64), Vector3(0.45, 0.45, 0.45), 0.78, 0.04, true, 0.85)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.64, 0.48, 0.36), Vector3(1.6, 1.6, 1.0), 0.82)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.42, 0.30, 0.22), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
+	var leather_mat := _pbr_mat("leather_fine", Color(0.52, 0.26, 0.20), Vector3(2.0, 2.0, 1.0), 0.82)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
+	var runner_mat := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(3.0, 5.0, 1.0), 1.0, "velvet_crimson")
 
 	# West Wing runner & wainscoting (floor already spans X:-20..+9 flush at Y=+0.06!)
 	_add_box_body(self, Vector3(7.2, 0.022, 4.4), Vector3(-13.8, 0.072, 0), runner_mat, false)
@@ -464,7 +456,7 @@ func _build_west_wing() -> void:
 	add_child(tbl)
 	_add_box_body(tbl, Vector3(0.28, 0.72, 0.28), Vector3(0, 0.36, 0), dark_walnut, true)
 	_add_box_body(tbl, Vector3(1.15, 0.07, 1.15), Vector3(0, 0.75, 0), walnut_mat, true)
-	var board_mat := _mat(Color(0.84, 0.78, 0.65), 0.35)
+	var board_mat := _pbr_mat("chessboard_inlay", Color.WHITE, Vector3(1.0, 1.0, 1.0), 0.75, 0.02)
 	_add_box_body(tbl, Vector3(0.68, 0.025, 0.68), Vector3(0, 0.795, 0), board_mat, false)
 	for side_z in [-1.05, 1.05]:
 		_add_box_body(tbl, Vector3(0.65, 0.44, 0.58), Vector3(0, 0.22, side_z), leather_mat, true)
@@ -482,11 +474,11 @@ func _build_west_wing() -> void:
 
 
 func _build_east_wing_and_stairs() -> void:
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.76, 0.66, 0.55), Vector3(4.0, 6.0, 1.0), 0.36, 0.04)
-	var stone_mat := _pbr_mat("marble_01", Color(0.84, 0.80, 0.74), Vector3(3.0, 3.0, 1.0), 0.35)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.36, 0.25, 0.18), Vector3(2.5, 2.0, 1.0), 0.48)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.34, 0.86)
-	var runner_mat := _textile_mat(null, Color(0.32, 0.05, 0.07), Vector3(2.5, 8.0, 1.0), 0.90)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.84, 0.74, 0.64), Vector3(0.45, 0.45, 0.45), 0.78, 0.04, true, 0.85)
+	var stone_mat := _pbr_mat("travertine", Color(0.92, 0.88, 0.82), Vector3(0.50, 0.50, 0.50), 0.88, 0.0, true, 0.90)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.42, 0.30, 0.22), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
+	var runner_mat := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(2.5, 6.0, 1.0), 1.0, "velvet_crimson")
 
 	# East Wing floor tiles (top Y=+0.06 matching Main Hall flush, ZERO overlap!) surrounding stairwell X:[11.6..17.4], Z:[-2.2..+6.4]
 	_add_box_body(self, Vector3(2.6, 0.14, 17.8), Vector3(10.3, -0.01, 0.0), parquet_mat, true)
@@ -594,9 +586,9 @@ func _add_stair_ramp_collider_on(parent: Node3D, node_name: String, x_pos: float
 
 func _build_labyrinth_stair_entrance(bronze_mat: Material, _stone_floor: Material) -> void:
 	# Carved underground stone stairwell directly underneath East Wing stairs (X:12.5..16.5, Z:-2.2 -> -27.0)
-	var damp_stone := _pbr_mat("marble_01", Color(0.19, 0.19, 0.21), Vector3(3.0, 3.0, 1.0), 0.86, 0.06)
-	var step_tread := _pbr_mat("marble_01", Color(0.28, 0.28, 0.31), Vector3(2.5, 2.5, 1.0), 0.78, 0.08)
-	var iron_mat := _mat(Color(0.16, 0.14, 0.14), 0.45, 0.78)
+	var damp_stone := _pbr_mat("concrete_clean", Color(0.34, 0.35, 0.38), Vector3(0.65, 0.65, 0.65), 0.86, 0.06, true, 0.95)
+	var step_tread := _pbr_mat("concrete_clean", Color(0.48, 0.49, 0.52), Vector3(0.65, 0.65, 0.65), 0.82, 0.06, true, 0.95)
+	var iron_mat := _pbr_mat("iron_wrought", Color(0.62, 0.62, 0.64), Vector3(2.0, 2.0, 1.0), 0.95, 0.88, false, 0.90)
 	var crimson_glow := _mat(Color(0.95, 0.20, 0.14), 0.35, 0.1, Color(0.95, 0.18, 0.12), 2.2)
 	var sconce_glow := _mat(Color(1.0, 0.62, 0.28), 0.35, 0.0, Color(1.0, 0.55, 0.20), 2.4)
 
@@ -737,21 +729,22 @@ func _build_basement_vault() -> void:
 	# Expanded 4-Room Underground Complex (Y = -4.0 .. -0.35, X: -19.5 .. +19.0, Z: -8.5 .. +8.5):
 	# 1) East Card Club (X:+5.2..+19.0)  2) Central Exhibition Hall with Tripods (X:-6.8..+5.2)
 	# 3) NW Wine Cellar (X:-19.5..-6.8, Z:-8.5..0)  4) SW Secret Bank Vault (X:-19.5..-6.8, Z:0..+8.5)
-	var stone_floor := _pbr_mat("marble_01", Color(0.28, 0.26, 0.24), Vector3(10.0, 6.0, 1.0), 0.34, 0.05)
-	var gallery_floor := _pbr_mat("marble_01", Color(0.68, 0.65, 0.60), Vector3(5.0, 6.0, 1.0), 0.24, 0.08)
-	var vault_floor := _pbr_mat("marble_01", Color(0.16, 0.20, 0.22), Vector3(4.0, 4.0, 1.0), 0.26, 0.25)
-	var plaster_dark := _pbr_mat("painted_plaster_wall", Color(0.22, 0.12, 0.11), Vector3(5.0, 2.0, 1.0), 0.88)
-	var gallery_wall := _pbr_mat("painted_plaster_wall", Color(0.18, 0.23, 0.28), Vector3(5.0, 2.0, 1.0), 0.80)
-	var cellar_stone := _pbr_mat("painted_plaster_wall", Color(0.26, 0.21, 0.17), Vector3(4.0, 2.0, 1.0), 0.92)
-	var vault_steel := _mat(Color(0.38, 0.42, 0.46), 0.28, 0.88)
-	var gold_mat := _mat(Color(0.92, 0.74, 0.22), 0.22, 0.92, Color(0.85, 0.65, 0.16), 0.15)
-	var sapphire_mat := _mat(Color(0.16, 0.56, 0.98), 0.10, 0.3, Color(0.18, 0.62, 1.0), 1.4)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.34, 0.22, 0.15), Vector3(3.0, 2.0, 1.0), 0.48)
-	var oak_mat := _pbr_mat("american_walnut_veneer", Color(0.48, 0.32, 0.19), Vector3(2.0, 2.0, 1.0), 0.58)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.34, 0.86)
-	var baize_mat := _textile_mat(null, Color(0.06, 0.24, 0.13), Vector3(4.0, 4.0, 1.0), 0.90)
-	var leather_mat := _pbr_mat("fabric_leather_02", Color(0.28, 0.12, 0.10), Vector3(4.0, 2.0, 1.0), 0.52)
-	var runner_mat := _textile_mat(null, Color(0.30, 0.04, 0.06), Vector3(4.0, 4.0, 1.0), 0.92)
+	var stone_floor := _pbr_mat("marble_01", Color(0.42, 0.40, 0.38), Vector3(0.45, 0.45, 0.45), 0.68, 0.05, true, 0.85)
+	var gallery_floor := _pbr_mat("marble_01", Color(0.84, 0.81, 0.76), Vector3(0.45, 0.45, 0.45), 0.58, 0.08, true, 0.85)
+	var vault_floor := _pbr_mat("marble_01", Color(0.24, 0.28, 0.32), Vector3(0.50, 0.50, 0.50), 0.60, 0.20, true, 0.85)
+	var plaster_dark := _pbr_mat("painted_plaster_wall", Color(0.28, 0.16, 0.14), Vector3(0.42, 0.42, 0.42), 0.98, 0.0, true, 0.85)
+	var gallery_wall := _pbr_mat("painted_plaster_wall", Color(0.22, 0.28, 0.34), Vector3(0.42, 0.42, 0.42), 0.94, 0.0, true, 0.85)
+	var cellar_stone := _pbr_mat("travertine", Color(0.44, 0.38, 0.32), Vector3(0.50, 0.50, 0.50), 0.96, 0.0, true, 0.95)
+	var vault_steel := _pbr_mat("steel_brushed", Color(0.78, 0.82, 0.86), Vector3(1.6, 1.6, 1.0), 0.85, 0.92)
+	var gold_mat := _pbr_mat("gold_polished", Color(1.0, 0.92, 0.76), Vector3(2.0, 2.0, 1.0), 0.75, 0.96)
+	gold_mat.emission_enabled = true; gold_mat.emission = Color(0.85, 0.65, 0.16); gold_mat.emission_energy_multiplier = 0.12
+	var sapphire_mat := _glass_pbr("crystal_gem", Color(0.22, 0.62, 1.0), Vector3(1.5, 1.5, 1.0), 0.60, 0.25, 0.95, Color(0.18, 0.62, 1.0), 1.35)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.40, 0.27, 0.19), Vector3(0.50, 0.50, 0.50), 0.86, 0.04, true, 0.85)
+	var oak_mat := _pbr_mat("oak_wood", Color(0.78, 0.68, 0.58), Vector3(1.6, 1.6, 1.0), 0.88)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
+	var baize_mat := _textile_mat(null, Color(0.94, 0.98, 0.94), Vector3(4.0, 4.0, 1.0), 1.0, "casino_baize_felt")
+	var leather_mat := _pbr_mat("leather_fine", Color(0.50, 0.24, 0.19), Vector3(2.0, 2.0, 1.0), 0.82)
+	var runner_mat := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(4.0, 4.0, 1.0), 1.0, "velvet_crimson")
 
 	# Full Continuous Basement Floor & Non-Overlapping Ceiling (cutout strictly for East Wing stairwell + Under-Stairs Labyrinth Shaft!)
 	_add_box_body(self, Vector3(32.35, 0.4, 17.6), Vector3(-3.675, -4.2, 0.0), stone_floor, true)
@@ -1042,16 +1035,15 @@ func _build_basement_vault() -> void:
 
 func _build_mansard() -> void:
 	# Grand East Staircase ascending from Y=+0.06 to Mansard Roof Loft at Y=+6.80, plus Attic Observatory & West Balcony
-	var stone_mat := _pbr_mat("marble_01", Color(0.84, 0.80, 0.74), Vector3(4.0, 4.0, 1.0), 0.35)
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.72, 0.58, 0.44), Vector3(6.0, 6.0, 1.0), 0.38, 0.04)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.56, 0.41, 0.30), Vector3(3.0, 2.0, 1.0), 0.44)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.32, 0.21, 0.14), Vector3(3.0, 2.0, 1.0), 0.48)
-	var roof_slate := _pbr_mat("marble_01", Color(0.20, 0.21, 0.24), Vector3(6.0, 4.0, 1.0), 0.72)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.32, 0.88)
-	var leather_mat := _pbr_mat("fabric_leather_02", Color(0.32, 0.13, 0.11), Vector3(4.0, 2.0, 1.0), 0.52)
-	var runner_mat := _textile_mat(null, Color(0.32, 0.05, 0.07), Vector3(2.5, 10.0, 1.0), 0.90)
-	var glass_mat := _mat(Color(0.78, 0.88, 0.95, 0.18), 0.06, 0.15)
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var stone_mat := _pbr_mat("travertine", Color(0.92, 0.88, 0.82), Vector3(0.50, 0.50, 0.50), 0.88, 0.0, true, 0.90)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.80, 0.68, 0.56), Vector3(0.45, 0.45, 0.45), 0.80, 0.04, true, 0.85)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.64, 0.49, 0.37), Vector3(0.55, 0.55, 0.55), 0.84, 0.04, true, 0.85)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.40, 0.28, 0.20), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
+	var roof_slate := _pbr_mat("roof_slate", Color(0.82, 0.84, 0.88), Vector3(0.45, 0.45, 0.45), 0.95, 0.04, true, 1.0)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
+	var leather_mat := _pbr_mat("leather_fine", Color(0.54, 0.26, 0.21), Vector3(2.0, 2.0, 1.0), 0.82)
+	var runner_mat := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(2.5, 8.0, 1.0), 1.0, "velvet_crimson")
+	var glass_mat := _glass_pbr("glass_pane", Color(0.80, 0.90, 0.96, 0.22), Vector3(2.0, 2.0, 1.0), 0.85, 0.12, 0.85)
 	var shade_mat := _mat(Color(1.0, 0.90, 0.72), 0.35, 0.0, Color(1.0, 0.80, 0.50), 0.95)
 
 	# 1. East Wing Grand Ascent Stairs (X=18.55, rising from Z=+6.6 Y=0.06 -> Z=-5.6 Y=6.80)
@@ -1202,11 +1194,11 @@ func _build_casino_centerpiece() -> void:
 	add_child(table_root)
 	_roulette_table = table_root
 
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.54, 0.40, 0.30), Vector3(2.0, 2.0, 1.0), 0.36, 0.05)
-	var leather_mat := _pbr_mat("fabric_leather_02", Color(0.34, 0.14, 0.11), Vector3(6.0, 2.0, 1.0), 0.52)
-	var baize_mat := _textile_mat(null, Color(0.06, 0.24, 0.13), Vector3(5.0, 5.0, 1.0), 0.90)
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.30, 0.88)
-	var gold_line := _mat(Color(0.70, 0.56, 0.24), 0.35, 0.70)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.64, 0.49, 0.38), Vector3(2.0, 2.0, 1.0), 0.76, 0.05)
+	var leather_mat := _pbr_mat("leather_fine", Color(0.56, 0.27, 0.21), Vector3(4.0, 1.5, 1.0), 0.80)
+	var baize_mat := _textile_mat(null, Color(0.94, 0.98, 0.94), Vector3(4.0, 4.0, 1.0), 1.0, "casino_baize_felt")
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 0.92, 0.92, false, 0.75)
+	var gold_line := _pbr_mat("gold_polished", Color(1.0, 0.94, 0.78), Vector3(2.0, 2.0, 1.0), 0.78, 0.96)
 
 	var ped := CylinderMesh.new(); ped.top_radius = 0.52; ped.bottom_radius = 0.84; ped.height = 0.86; ped.radial_segments = 24; ped.rings = 1
 	var ped_mi := MeshInstance3D.new(); ped_mi.mesh = ped; ped_mi.material_override = walnut_mat; ped_mi.position = Vector3(0, 0.43, 0)
@@ -1342,10 +1334,10 @@ func _build_casino_centerpiece() -> void:
 
 
 func _build_casino_luxury_props() -> void:
-	var bronze_mat := _mat(Color(0.56, 0.43, 0.20), 0.32, 0.88)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.52, 0.38, 0.28), Vector3(2.0, 2.0, 1.0), 0.38, 0.05)
-	var chrome_mat := _mat(Color(0.76, 0.78, 0.82), 0.18, 0.92)
-	var cord_mat := _textile_mat(null, Color(0.36, 0.05, 0.07), Vector3(2.0, 6.0, 1.0), 0.86)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 0.95, 0.92, false, 0.75)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.62, 0.46, 0.35), Vector3(2.0, 2.0, 1.0), 0.78, 0.05)
+	var chrome_mat := _pbr_mat("steel_clean", Color(0.94, 0.96, 1.0), Vector3(2.0, 2.0, 1.0), 0.65, 0.96)
+	var cord_mat := _textile_mat(null, Color(0.92, 0.84, 0.86), Vector3(2.0, 5.0, 1.0), 1.0, "velvet_crimson")
 	var bezel_mat := _mat(Color(0.10, 0.08, 0.07), 0.35, 0.45)
 	var header_glow := _mat(Color(0.85, 0.24, 0.20), 0.25, 0.0, Color(0.85, 0.20, 0.16), 0.95)
 
@@ -1436,10 +1428,9 @@ func _build_casino_luxury_props() -> void:
 
 
 func _build_chandeliers() -> void:
-	var bronze_mat := _mat(Color(0.45, 0.34, 0.16), 0.34, 0.88)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.82, 0.74, 0.62), Vector3(2.0, 2.0, 1.0), 0.95, 0.92, false, 0.75)
 	var shade_mat := _mat(Color(0.98, 0.91, 0.76), 0.55, 0.0, Color(0.98, 0.82, 0.54), 0.78)
-	var crystal_mat := _mat(Color(0.90, 0.94, 0.98, 0.45), 0.06, 0.15)
-	crystal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var crystal_mat := _glass_pbr("crystal_gem", Color(0.92, 0.96, 1.0, 0.52), Vector3(2.0, 2.0, 1.0), 0.75, 0.15, 0.92)
 
 	for cz in [-3.0, 3.0]:
 		var ch := Node3D.new()
@@ -1488,8 +1479,9 @@ func _build_chandeliers() -> void:
 
 
 func _build_all_paintings() -> void:
-	var bronze_mat := _mat(Color(0.54, 0.41, 0.19), 0.34, 0.86)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.45, 0.32, 0.24), Vector3(1.5, 1.5, 1.0), 0.45)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.90, 0.82, 0.70), Vector3(2.0, 2.0, 1.0), 0.96, 0.92, false, 0.75)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.54, 0.40, 0.30), Vector3(1.5, 1.5, 1.0), 0.84)
+	var oak := _pbr_mat("oak_wood", Color(0.76, 0.66, 0.56), Vector3(1.0, 2.0, 1.0), 0.88)
 	var painting_shader := load("res://shaders/painting_canvas.gdshader") as Shader
 
 	for spec in PAINTING_SPECS:
@@ -1577,7 +1569,6 @@ func _build_all_paintings() -> void:
 		p_node.add_child(area)
 
 		if bool(spec.get("easel", false)):
-			var oak := _pbr_mat("american_walnut_veneer", Color(0.46, 0.30, 0.18), Vector3(1.0, 2.0, 1.0), 0.50)
 			# Solid oak A-frame Artist Tripod ("тринога") reaching down to Basement floor (-4.0, -1.72 local)
 			for side_x: float in [-0.52, 0.52]:
 				var leg := Node3D.new()
@@ -1611,7 +1602,7 @@ func _build_all_paintings() -> void:
 
 
 func _build_roof_searchlights() -> void:
-	var housing_mat := _mat(Color(0.18, 0.18, 0.20), 0.35, 0.85)
+	var housing_mat := _pbr_mat("steel_brushed", Color(0.32, 0.34, 0.38), Vector3(1.5, 1.5, 1.0), 0.85, 0.90)
 	var beam_shader := load("res://shaders/searchlight_beam.gdshader") as Shader
 
 	var roof_configs := [
@@ -2607,8 +2598,8 @@ class PaintingCanvasDrawer extends Control:
 
 
 func _build_games_map_stand() -> void:
-	var bronze_mat := _mat(Color(0.58, 0.45, 0.22), 0.30, 0.88)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.50, 0.36, 0.26), Vector3(2.0, 2.0, 1.0), 0.38, 0.05)
+	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 0.94, 0.92, false, 0.75)
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.58, 0.44, 0.33), Vector3(2.0, 2.0, 1.0), 0.82, 0.05)
 	var stand := Node3D.new()
 	stand.name = "GamesMapStand"
 	# Left side when walking out South exit (+Z): +X wing near Z=8.10 angled toward central hall

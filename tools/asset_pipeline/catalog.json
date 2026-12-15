@@ -1,0 +1,762 @@
+{
+  "downloads": [
+    {
+      "id": "travertine",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Travertine009",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/travertine"
+    },
+    {
+      "id": "concrete_clean",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Concrete034",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/concrete_clean"
+    },
+    {
+      "id": "roof_slate",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "RoofingTiles003",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/roof_slate"
+    },
+    {
+      "id": "oak_wood",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Wood049",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/oak_wood"
+    },
+    {
+      "id": "leather_fine",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Leather037",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/leather_fine"
+    },
+    {
+      "id": "carpet_velvet",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Fabric087",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/fabric_velvet"
+    },
+    {
+      "id": "iron_wrought",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Metal055A",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/iron_wrought"
+    },
+    {
+      "id": "steel_brushed",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Metal009",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/steel_brushed"
+    },
+    {
+      "id": "steel_clean",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Metal041A",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/steel_clean"
+    },
+    {
+      "id": "marble_01_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "marble_01",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/marble_01"
+    },
+    {
+      "id": "walnut_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "american_walnut_veneer",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/american_walnut_veneer"
+    },
+    {
+      "id": "parquet_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "herringbone_parquet",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/herringbone_parquet"
+    },
+    {
+      "id": "plaster_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "painted_plaster_wall",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/painted_plaster_wall"
+    },
+    {
+      "id": "wood_planks_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "wood_planks_dirt",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/wood_planks_dirt"
+    },
+    {
+      "id": "denim_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "denim_fabric",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/denim_fabric"
+    },
+    {
+      "id": "leather_02_2k",
+      "phase": 1,
+      "kind": "polyhaven_tex",
+      "slug": "fabric_leather_02",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/fabric_leather_02"
+    },
+    {
+      "id": "carpet_rug",
+      "phase": 1,
+      "kind": "ambientcg",
+      "asset_id": "Carpet016",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/carpet_rug"
+    },
+    {
+      "id": "forrest_ground_2k",
+      "phase": 2,
+      "kind": "polyhaven_tex",
+      "slug": "forrest_ground_01",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/forrest_ground_01"
+    },
+    {
+      "id": "coast_sand_2k",
+      "phase": 2,
+      "kind": "polyhaven_tex",
+      "slug": "coast_sand_01",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/coast_sand_01"
+    },
+    {
+      "id": "rock_cliff",
+      "phase": 2,
+      "kind": "ambientcg",
+      "asset_id": "Rock058",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/rock_cliff"
+    },
+    {
+      "id": "rock_mossy",
+      "phase": 2,
+      "kind": "ambientcg",
+      "asset_id": "Rock064",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/rock_mossy"
+    },
+    {
+      "id": "moss_ground",
+      "phase": 2,
+      "kind": "ambientcg",
+      "asset_id": "Ground068",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/moss_ground"
+    },
+    {
+      "id": "bark_brown",
+      "phase": 2,
+      "kind": "polyhaven_tex",
+      "slug": "bark_brown_01",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/bark_brown"
+    },
+    {
+      "id": "bark_pine",
+      "phase": 2,
+      "kind": "polyhaven_tex",
+      "slug": "chinese_cedar_bark",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/bark_pine"
+    },
+    {
+      "id": "bark_willow",
+      "phase": 2,
+      "kind": "polyhaven_tex",
+      "slug": "bark_willow",
+      "res": "2k",
+      "dest": "game/assets/textures/pbr/bark_willow"
+    },
+    {
+      "id": "ph_fern_02",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "fern_02",
+      "res": "2k"
+    },
+    {
+      "id": "ph_flower_gazania",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "flower_gazania",
+      "res": "1k"
+    },
+    {
+      "id": "ph_grass_medium_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "grass_medium_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_moss_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "moss_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_shrub_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "shrub_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_grass_medium_02",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "grass_medium_02",
+      "res": "1k"
+    },
+    {
+      "id": "ph_dandelion_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "dandelion_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_flower_empodium",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "flower_empodium",
+      "res": "1k"
+    },
+    {
+      "id": "ph_celandine_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "celandine_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_periwinkle_plant",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "periwinkle_plant",
+      "res": "1k"
+    },
+    {
+      "id": "ph_shrub_sorrel_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "shrub_sorrel_01",
+      "res": "1k"
+    },
+    {
+      "id": "ph_boulder_01",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "boulder_01",
+      "res": "2k"
+    },
+    {
+      "id": "ph_dead_tree_trunk",
+      "phase": 2,
+      "kind": "polyhaven_blend",
+      "slug": "dead_tree_trunk",
+      "res": "2k"
+    },
+    {
+      "id": "track_asphalt_base",
+      "phase": 4,
+      "kind": "ambientcg",
+      "asset_id": "Asphalt033",
+      "attr": "2K-JPG",
+      "dest": "game/assets/textures/pbr/track_asphalt_base"
+    }
+  ],
+  "terrain3d_packs": [
+    {
+      "id": "t3d_meadow",
+      "phase": 2,
+      "src": "game/assets/textures/pbr/forrest_ground_01",
+      "out_prefix": "game/assets/textures/terrain_2k/meadow",
+      "size": 2048
+    },
+    {
+      "id": "t3d_cliff",
+      "phase": 2,
+      "src": "game/assets/textures/pbr/rock_cliff",
+      "out_prefix": "game/assets/textures/terrain_2k/cliff",
+      "size": 2048
+    },
+    {
+      "id": "t3d_sand",
+      "phase": 2,
+      "src": "game/assets/textures/pbr/coast_sand_01",
+      "out_prefix": "game/assets/textures/terrain_2k/sand",
+      "size": 2048
+    },
+    {
+      "id": "t3d_moss",
+      "phase": 2,
+      "src": "game/assets/textures/pbr/moss_ground",
+      "out_prefix": "game/assets/textures/terrain_2k/moss",
+      "size": 2048
+    }
+  ],
+  "pbr_bakes": [
+    {
+      "id": "bronze_brushed",
+      "phase": 1,
+      "recipe": "metal_brushed",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/bronze_brushed",
+      "params": {"base": [0.66, 0.49, 0.22], "patina": [0.42, 0.31, 0.14], "rough_min": 0.22, "rough_max": 0.40, "metal": 0.92, "bump": 0.14}
+    },
+    {
+      "id": "gold_polished",
+      "phase": 1,
+      "recipe": "metal_brushed",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/gold_polished",
+      "params": {"base": [0.95, 0.78, 0.32], "patina": [0.80, 0.60, 0.20], "rough_min": 0.12, "rough_max": 0.24, "metal": 0.98, "bump": 0.06}
+    },
+    {
+      "id": "brass_aged",
+      "phase": 1,
+      "recipe": "metal_brushed",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/brass_aged",
+      "params": {"base": [0.82, 0.65, 0.26], "patina": [0.48, 0.39, 0.16], "rough_min": 0.24, "rough_max": 0.46, "metal": 0.90, "bump": 0.16}
+    },
+    {
+      "id": "glass_frosted_pane",
+      "phase": 1,
+      "recipe": "glass_pane",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/glass_pane",
+      "params": {"tint": [0.82, 0.91, 0.96], "rough_min": 0.03, "rough_max": 0.16, "bump": 0.06}
+    },
+    {
+      "id": "crystal_facet_pbr",
+      "phase": 1,
+      "recipe": "crystal_gem",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/crystal_gem",
+      "params": {"tint": [0.85, 0.94, 1.0], "deep": [0.45, 0.72, 0.95], "rough_min": 0.04, "rough_max": 0.14, "bump": 0.35}
+    },
+    {
+      "id": "casino_baize_felt",
+      "phase": 1,
+      "recipe": "woven_felt",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/casino_baize_felt",
+      "params": {"col_a": [0.07, 0.33, 0.16], "col_b": [0.05, 0.24, 0.11], "rough_min": 0.78, "rough_max": 0.95, "bump": 0.22}
+    },
+    {
+      "id": "velvet_crimson",
+      "phase": 1,
+      "recipe": "woven_felt",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/velvet_crimson",
+      "params": {"col_a": [0.36, 0.045, 0.065], "col_b": [0.22, 0.025, 0.04], "rough_min": 0.74, "rough_max": 0.92, "bump": 0.20}
+    },
+    {
+      "id": "chessboard_inlay",
+      "phase": 1,
+      "recipe": "chessboard",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/chessboard_inlay",
+      "params": {}
+    },
+    {
+      "id": "human_skin",
+      "phase": 1,
+      "recipe": "skin_pores",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/human_skin",
+      "params": {"base": [0.93, 0.78, 0.67], "pore": [0.84, 0.66, 0.56]}
+    },
+    {
+      "id": "shoe_sole_rubber",
+      "phase": 1,
+      "recipe": "rubber_grain",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/shoe_sole_rubber",
+      "params": {"col": [0.94, 0.94, 0.92], "rough_min": 0.58, "rough_max": 0.78}
+    },
+    {
+      "id": "bark_birch",
+      "phase": 2,
+      "recipe": "bark_birch",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/bark_birch",
+      "params": {}
+    },
+    {
+      "id": "water_ripples",
+      "phase": 2,
+      "recipe": "water_ripples",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/water_ripples",
+      "params": {}
+    },
+    {
+      "id": "wicker_basket",
+      "phase": 2,
+      "recipe": "wicker_basket",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/wicker_basket",
+      "params": {}
+    },
+    {
+      "id": "coat_horse",
+      "phase": 3,
+      "recipe": "coat_fur",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/coat_horse",
+      "params": {"col_a": [0.87, 0.85, 0.82], "col_b": [1.0, 0.99, 0.97], "rough_min": 0.56, "rough_max": 0.84, "bump": 0.24}
+    },
+    {
+      "id": "coat_feather",
+      "phase": 3,
+      "recipe": "coat_feather",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/coat_feather",
+      "params": {"col_a": [0.89, 0.89, 0.91], "col_b": [1.0, 1.0, 0.99]}
+    },
+    {
+      "id": "weathered_bone",
+      "phase": 3,
+      "recipe": "weathered_bone",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/weathered_bone",
+      "params": {"col_a": [0.52, 0.47, 0.39], "col_b": [0.86, 0.82, 0.72]}
+    },
+    {
+      "id": "monster_stalker",
+      "phase": 3,
+      "recipe": "horror_flesh",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/monster_stalker",
+      "params": {"col_a": [0.025, 0.02, 0.035], "col_b": [0.09, 0.075, 0.11], "rough_min": 0.30, "rough_max": 0.88}
+    },
+    {
+      "id": "monster_crawler",
+      "phase": 3,
+      "recipe": "horror_flesh",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/monster_crawler",
+      "params": {"col_a": [0.07, 0.015, 0.02], "col_b": [0.22, 0.055, 0.06], "rough_min": 0.22, "rough_max": 0.78}
+    },
+    {
+      "id": "rusted_iron",
+      "phase": 3,
+      "recipe": "metal_brushed",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/rusted_iron",
+      "params": {"base": [0.24, 0.16, 0.13], "patina": [0.11, 0.10, 0.11], "rough_min": 0.42, "rough_max": 0.88, "metal": 0.82, "bump": 0.32}
+    },
+    {
+      "id": "track_asphalt",
+      "phase": 4,
+      "recipe": "race_asphalt",
+      "size": 2048,
+      "dest": "game/assets/textures/pbr_custom/track_asphalt",
+      "params": {"base_dir": "game/assets/textures/pbr/track_asphalt_base"}
+    },
+    {
+      "id": "f1_carbon",
+      "phase": 4,
+      "recipe": "carbon_twill",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/f1_carbon",
+      "params": {}
+    },
+    {
+      "id": "f1_livery",
+      "phase": 4,
+      "recipe": "f1_livery",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/f1_livery",
+      "params": {}
+    },
+    {
+      "id": "f1_tire",
+      "phase": 4,
+      "recipe": "f1_tire",
+      "size": 512,
+      "dest": "game/assets/textures/pbr_custom/f1_tire",
+      "params": {}
+    },
+    {
+      "id": "labyrinth_wall",
+      "phase": 5,
+      "recipe": "catacomb_masonry",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/labyrinth_wall",
+      "params": {"mode": "wall"}
+    },
+    {
+      "id": "labyrinth_floor",
+      "phase": 5,
+      "recipe": "catacomb_masonry",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/labyrinth_floor",
+      "params": {"mode": "floor"}
+    },
+    {
+      "id": "lava_basalt",
+      "phase": 5,
+      "recipe": "lava_basalt",
+      "size": 1024,
+      "dest": "game/assets/textures/pbr_custom/lava_basalt",
+      "params": {}
+    },
+    {
+      "id": "python3d_all",
+      "phase": 5,
+      "recipe": "python3d_batch",
+      "size": 1024,
+      "dest": "game/assets/textures/python3d",
+      "params": {}
+    }
+  ],
+  "models": [
+    {
+      "id": "fern_02",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "fern_02",
+      "res": "2k",
+      "max_tex": 1024,
+      "max_tris": 1400,
+      "dest": "game/assets/models/generated/fern_02.glb"
+    },
+    {
+      "id": "flower_gazania",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "flower_gazania",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 950,
+      "keep_objects": [
+        "flower_gazania_a_LOD0",
+        "flower_gazania_b_LOD0",
+        "flower_gazania_c_LOD0",
+        "flower_gazania_d_LOD0",
+        "flower_gazania_e_LOD0",
+        "flower_gazania_f_LOD0",
+        "flower_gazania_g_LOD0"
+      ],
+      "dest": "game/assets/models/generated/flower_gazania.glb"
+    },
+    {
+      "id": "grass_medium_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "grass_medium_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1000,
+      "keep_objects": [
+        "grass_medium_01_tall_a_LOD0",
+        "grass_medium_01_tall_b_LOD0",
+        "grass_medium_01_mid_a_LOD0",
+        "grass_medium_01_large_a_LOD0",
+        "grass_medium_01_small_a_LOD0"
+      ],
+      "dest": "game/assets/models/generated/grass_medium_01.glb"
+    },
+    {
+      "id": "moss_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "moss_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 500,
+      "dest": "game/assets/models/generated/moss_01.glb"
+    },
+    {
+      "id": "shrub_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "shrub_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 5000,
+      "dest": "game/assets/models/generated/shrub_01.glb"
+    },
+    {
+      "id": "boulder_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "boulder_01",
+      "res": "2k",
+      "max_tex": 1024,
+      "max_tris": 4500,
+      "dest": "game/assets/models/generated/boulder_01.glb"
+    },
+    {
+      "id": "dead_tree_trunk",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "dead_tree_trunk",
+      "res": "2k",
+      "max_tex": 1024,
+      "max_tris": 5000,
+      "dest": "game/assets/models/generated/dead_tree_trunk.glb"
+    },
+    {
+      "id": "rock_a",
+      "phase": 2,
+      "builder": "rock_texturizer",
+      "src": "game/assets/models/RockA.glb",
+      "dest": "game/assets/models/generated/RockA.glb"
+    },
+    {
+      "id": "rock_b",
+      "phase": 2,
+      "builder": "rock_texturizer",
+      "src": "game/assets/models/RockB.glb",
+      "dest": "game/assets/models/generated/RockB.glb"
+    },
+    {
+      "id": "rock_c",
+      "phase": 2,
+      "builder": "rock_texturizer",
+      "src": "game/assets/models/RockC.glb",
+      "dest": "game/assets/models/generated/RockC.glb"
+    },
+    {
+      "id": "grass_tuft",
+      "phase": 2,
+      "builder": "grass_tuft",
+      "dest": "game/assets/models/generated/grass_tuft.glb"
+    },
+    {
+      "id": "wildflowers_pack",
+      "phase": 2,
+      "builder": "wildflowers_pack",
+      "dest": "game/assets/models/generated/flora"
+    },
+    {
+      "id": "aquatic_and_forest_flora",
+      "phase": 2,
+      "builder": "aquatic_and_forest_flora",
+      "dest": "game/assets/models/generated/flora"
+    },
+    {
+      "id": "fish_pack",
+      "phase": 3,
+      "builder": "fish_pack",
+      "dest": "game/assets/models/generated/fish"
+    },
+    {
+      "id": "labyrinth_pack",
+      "phase": 3,
+      "builder": "labyrinth_pack",
+      "dest": "game/assets/models/generated/labyrinth"
+    },
+    {
+      "id": "grass_medium_02",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "grass_medium_02",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1200,
+      "dest": "game/assets/models/generated/grass_medium_02.glb"
+    },
+    {
+      "id": "dandelion_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "dandelion_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1500,
+      "keep_objects": [
+        "dandelion_01_a_LOD1",
+        "dandelion_01_b_LOD1",
+        "dandelion_01_c_LOD0",
+        "dandelion_01_d_LOD0"
+      ],
+      "dest": "game/assets/models/generated/dandelion_01.glb"
+    },
+    {
+      "id": "flower_empodium",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "flower_empodium",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 950,
+      "dest": "game/assets/models/generated/flower_empodium.glb"
+    },
+    {
+      "id": "celandine_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "celandine_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1200,
+      "dest": "game/assets/models/generated/celandine_01.glb"
+    },
+    {
+      "id": "periwinkle_plant",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "periwinkle_plant",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1400,
+      "dest": "game/assets/models/generated/periwinkle_plant.glb"
+    },
+    {
+      "id": "shrub_sorrel_01",
+      "phase": 2,
+      "builder": "polyhaven_flora_lod",
+      "slug": "shrub_sorrel_01",
+      "res": "1k",
+      "max_tex": 512,
+      "max_tris": 1200,
+      "dest": "game/assets/models/generated/shrub_sorrel_01.glb"
+    },
+    {
+      "id": "f1_car_pack",
+      "phase": 4,
+      "builder": "f1_car_pack",
+      "dest": "game/assets/models/generated/f1_car"
+    }
+  ]
+}

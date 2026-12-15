@@ -10,6 +10,9 @@ uniform float wave_height = 0.15;
 uniform float wind_strength = 0.35;
 uniform float roughness_val : hint_range(0.01, 0.5) = 0.05;
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D foam_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool use_tex_maps = false;
 
 varying vec3 world_pos;
 
@@ -69,6 +72,11 @@ void fragment() {
 		dw += vec2(2.35 * cr0 + 1.82 * sr1, 1.41 * cr0 - 2.67 * sr1);
 	}
 	float r0 = w0 * 0.55 * w_amp;
+	if (use_tex_maps && detail_fade > 0.01) {
+		vec2 n1 = texture(normal_tex, p * 0.095 + vec2(t_frag * 0.032, t_frag * 0.021)).xy * 2.0 - 1.0;
+		vec2 n2 = texture(normal_tex, p * 0.21 - vec2(t_frag * 0.026, -t_frag * 0.037)).xy * 2.0 - 1.0;
+		dw += (n1 + n2 * 0.7) * (0.28 * detail_fade * (0.5 + wind_strength));
+	}
 	vec3 n_detail = normalize(vec3(-dw.x, 1.0, -dw.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_detail, 0.0)).xyz);
 
@@ -88,7 +96,8 @@ void fragment() {
 	float ripple_phase = sin(p.x * 1.4 - p.y * 1.2 + t_frag * 1.8) * 0.5 + 0.5;
 	float foam_band = smoothstep(0.55, 0.03, water_depth) * (0.35 + 0.65 * sin(water_depth * 14.0 - t_frag * 2.4 + ripple_phase * 2.2));
 	float crest_foam = smoothstep(w_amp * 0.58, w_amp * 0.92, r0) * 0.24 * (0.4 + wind_strength);
-	float total_foam = clamp(foam_band * 0.42 + crest_foam, 0.0, 0.55);
+	float foam_tex_v = use_tex_maps ? texture(foam_tex, p * 0.14 + vec2(t_frag * 0.015, -t_frag * 0.012)).r : 0.7;
+	float total_foam = clamp((foam_band * 0.44 + crest_foam) * (0.65 + foam_tex_v * 0.65), 0.0, 0.62);
 	base = mix(base, vec3(0.88, 0.93, 0.96), total_foam);
 
 	ALBEDO = base;

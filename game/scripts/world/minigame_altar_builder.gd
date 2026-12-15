@@ -70,21 +70,7 @@ static func _get_stone_mat(stone_col: Color) -> StandardMaterial3D:
 	var key := stone_col.to_html(false)
 	if _stone_mats.has(key):
 		return _stone_mats[key] as StandardMaterial3D
-	var m := StandardMaterial3D.new()
-	m.albedo_color = stone_col
-	m.roughness = 0.68
-	m.metallic = 0.14
-	m.uv1_scale = Vector3(1.5, 1.5, 1.0)
-	var nor := load("res://assets/textures/pbr/marble_01/nor.jpg") as Texture2D
-	if nor:
-		m.normal_enabled = true
-		m.normal_texture = nor
-		m.normal_scale = 0.75
-	var rgh := load("res://assets/textures/pbr/marble_01/rough.jpg") as Texture2D
-	if rgh:
-		m.roughness_texture = rgh
-		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-		m.roughness = 0.95
+	var m := PbrMat.make("travertine", stone_col.lightened(0.16), Vector3(1.6, 1.6, 1.0), 0.92, 0.08, false, 0.85)
 	_stone_mats[key] = m
 	return m
 

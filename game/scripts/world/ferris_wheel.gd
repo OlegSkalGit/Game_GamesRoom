@@ -40,25 +40,8 @@ func _mat(col: Color, rough: float = 0.55, metal: float = 0.15, emit_c: Color = 
 	return m
 
 
-func _pbr_mat(folder: String, col: Color, uv_scale: Vector3, rough: float = 0.85, metal: float = 0.04) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.uv1_scale = uv_scale
-	m.roughness = rough
-	m.metallic = metal
-	var d := load("res://assets/textures/pbr/%s/diff.jpg" % folder) as Texture2D
-	var n := load("res://assets/textures/pbr/%s/nor.jpg" % folder) as Texture2D
-	var r := load("res://assets/textures/pbr/%s/rough.jpg" % folder) as Texture2D
-	if d:
-		m.albedo_texture = d
-	if n:
-		m.normal_enabled = true
-		m.normal_texture = n
-		m.normal_scale = 0.85
-	if r:
-		m.roughness_texture = r
-		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	return m
+func _pbr_mat(folder: String, col: Color, uv_scale: Vector3, rough: float = 0.85, metal: float = 0.04, triplanar: bool = false) -> StandardMaterial3D:
+	return PbrMat.make(folder, col, uv_scale, rough, metal, triplanar, 0.85)
 
 
 func _add_part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, cast_sh: bool = true) -> MeshInstance3D:
@@ -102,11 +85,13 @@ func _commit_merged(parent: Node3D, st: SurfaceTool, mat: Material, node_name: S
 
 
 func _build_structure() -> void:
-	var pad_mat := _pbr_mat("marble_01", Color(0.46, 0.44, 0.41), Vector3(4.0, 4.0, 1.0), 0.96, 0.04)
-	var steel_mat := _mat(Color(0.86, 0.82, 0.72), 0.30, 0.72, Color.BLACK, 0.0, 0.25)
-	var red_steel := _mat(Color(0.72, 0.14, 0.16), 0.32, 0.48, Color.BLACK, 0.0, 0.40)
-	var gold_mat := _mat(Color(0.88, 0.70, 0.24), 0.24, 0.88)
-	var deck_wood := _pbr_mat("wood_planks_dirt", Color(0.68, 0.50, 0.34), Vector3(2.4, 2.0, 1.0), 0.92, 0.04)
+	var pad_mat := _pbr_mat("concrete_clean", Color(0.68, 0.66, 0.62), Vector3(0.45, 0.45, 0.45), 0.96, 0.04, true)
+	var steel_mat := _pbr_mat("steel_clean", Color(0.92, 0.88, 0.80), Vector3(2.0, 2.0, 1.0), 0.82, 0.86)
+	steel_mat.clearcoat_enabled = true; steel_mat.clearcoat = 0.25; steel_mat.clearcoat_roughness = 0.22
+	var red_steel := _pbr_mat("steel_brushed", Color(0.84, 0.18, 0.20), Vector3(2.0, 2.0, 1.0), 0.78, 0.56)
+	red_steel.clearcoat_enabled = true; red_steel.clearcoat = 0.45; red_steel.clearcoat_roughness = 0.18
+	var gold_mat := _pbr_mat("gold_polished", Color(1.0, 0.92, 0.74), Vector3(2.0, 2.0, 1.0), 0.78, 0.92)
+	var deck_wood := _pbr_mat("wood_planks_dirt", Color(0.82, 0.68, 0.52), Vector3(0.75, 0.75, 0.75), 0.94, 0.04, true)
 
 	# 1. Ground concrete pad & Steel A-Frame Support Towers (wide enough in +-Z so cabin & stairs clear!)
 	var base_body := StaticBody3D.new()
@@ -230,9 +215,11 @@ func _build_structure() -> void:
 	]
 	var cab_mats: Array[StandardMaterial3D] = []
 	for cc: Color in cab_cols:
-		cab_mats.append(_mat(cc, 0.36, 0.28, Color.BLACK, 0.0, 0.38))
-	var cab_floor_mat := _mat(Color(0.28, 0.22, 0.18), 0.72, 0.10)
-	var rod_mat := _mat(Color(0.84, 0.84, 0.86), 0.28, 0.78)
+		var cm := _pbr_mat("steel_brushed", cc.lightened(0.18), Vector3(2.0, 2.0, 1.0), 0.75, 0.36)
+		cm.clearcoat_enabled = true; cm.clearcoat = 0.42; cm.clearcoat_roughness = 0.18
+		cab_mats.append(cm)
+	var cab_floor_mat := _pbr_mat("wood_planks_dirt", Color(0.62, 0.50, 0.40), Vector3(1.5, 1.5, 1.0), 0.88, 0.06)
+	var rod_mat := _pbr_mat("steel_clean", Color(0.92, 0.92, 0.95), Vector3(2.0, 2.0, 1.0), 0.72, 0.88)
 	_cabin_lantern_mat = _mat(Color(1.0, 0.92, 0.64), 0.2, 0.0, Color(1.0, 0.88, 0.48), 0.0)
 
 	# Shared cabin geometry & collision shapes built once for all 12 gondolas

@@ -91,6 +91,16 @@ static func make_mat(col: Color, tex_name: String = "", rough: float = 0.52, met
 	if tex != null:
 		m.albedo_texture = tex
 		m.uv1_scale = Vector3(uv_scale.x, uv_scale.y, 1.0)
+		var base := tex_name.get_basename()
+		var n_tex := get_tex(base + "_nor.png")
+		if n_tex != null:
+			m.normal_enabled = true
+			m.normal_texture = n_tex
+			m.normal_scale = 0.85
+		var r_tex := get_tex(base + "_rough.png")
+		if r_tex != null:
+			m.roughness_texture = r_tex
+			m.roughness = maxf(rough, 0.72)
 	if alpha < 0.99:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if emit_e > 0.0:

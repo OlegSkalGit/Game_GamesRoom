@@ -419,6 +419,13 @@ func _generate_elevations() -> void:
 
 
 func _make_catacomb_materials() -> Array[StandardMaterial3D]:
+	const CUSTOM_W := "res://assets/textures/pbr_custom/labyrinth_wall"
+	const CUSTOM_F := "res://assets/textures/pbr_custom/labyrinth_floor"
+	if ResourceLoader.exists(CUSTOM_W + "/diff.png") and ResourceLoader.exists(CUSTOM_F + "/diff.png"):
+		return [
+			PbrMat.make("labyrinth_wall", Color(0.96, 0.96, 0.96), Vector3(1.5, 1.1, 1.0), 0.85, 0.05, false, 0.90),
+			PbrMat.make("labyrinth_floor", Color(0.92, 0.95, 0.98), Vector3(1.4, 1.4, 1.0), 0.72, 0.08, false, 0.75),
+		]
 	const SZ := 128
 	var wall_img := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
 	var floor_img := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
@@ -975,8 +982,7 @@ func _build_horror_props() -> void:
 					var w_pick: Array = walls_here[rng.randi() % walls_here.size()]
 					wall_notes.append({"pos": wp + (w_pick[0] as Vector3), "yaw": float(w_pick[1])})
 
-	var pil_mat := StandardMaterial3D.new()
-	pil_mat.albedo_color = Color(0.14, 0.14, 0.16); pil_mat.roughness = 0.86
+	var pil_mat := PbrMat.make("labyrinth_wall", Color(0.84, 0.86, 0.90), Vector3(1.0, 2.0, 1.0), 0.86, 0.05, true)
 	var pil_m := BoxMesh.new(); pil_m.size = Vector3(0.46, WALL_H, 0.46); pil_m.material = pil_mat
 	_add_prop_mm("LabPillarsMM", pil_m, pillar_tfs, 54.0)
 	if is_instance_valid(_maze_body) and not pillar_tfs.is_empty():
@@ -988,23 +994,28 @@ func _build_horror_props() -> void:
 			p_cs.position = p_tf.origin
 			_maze_body.add_child(p_cs)
 
-	var iron_mat := StandardMaterial3D.new()
-	iron_mat.albedo_color = Color(0.18, 0.14, 0.13); iron_mat.metallic = 0.78; iron_mat.roughness = 0.46
-	var ch_m := CylinderMesh.new(); ch_m.top_radius = 0.035; ch_m.bottom_radius = 0.055; ch_m.height = 1.15; ch_m.radial_segments = 6; ch_m.material = iron_mat
-	_add_prop_mm("LabChainsMM", ch_m, chain_tfs, 48.0)
+	var chain_m := _load_glb_mesh("res://assets/models/generated/labyrinth/iron_chain.glb")
+	if chain_m != null:
+		_add_prop_mm("LabChainsMM", chain_m, chain_tfs, 48.0)
+	else:
+		var iron_mat := PbrMat.make("rusted_iron", Color(0.90, 0.86, 0.84), Vector3.ONE, 0.52, 0.80)
+		var ch_m := CylinderMesh.new(); ch_m.top_radius = 0.035; ch_m.bottom_radius = 0.055; ch_m.height = 1.15; ch_m.radial_segments = 6; ch_m.material = iron_mat
+		_add_prop_mm("LabChainsMM", ch_m, chain_tfs, 48.0)
 
 	var pud_mat := StandardMaterial3D.new()
 	pud_mat.albedo_color = Color(0.16, 0.02, 0.03, 0.90); pud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pud_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED; pud_mat.render_priority = 1; pud_mat.roughness = 0.12; pud_mat.metallic = 0.15
 	var pud_m := CylinderMesh.new(); pud_m.top_radius = 0.75; pud_m.bottom_radius = 0.75; pud_m.height = 0.024; pud_m.radial_segments = 10; pud_m.material = pud_mat
 	_add_prop_mm("LabPuddlesMM", pud_m, puddle_tfs, 74.0)
 
-	var bone_mat := StandardMaterial3D.new()
-	bone_mat.albedo_color = Color(0.76, 0.71, 0.62); bone_mat.roughness = 0.74
-	var sk_m := SphereMesh.new(); sk_m.radius = 0.16; sk_m.height = 0.34; sk_m.radial_segments = 8; sk_m.rings = 4; sk_m.material = bone_mat
-	_add_prop_mm("LabSkullsMM", sk_m, skull_tfs, 46.0)
+	var skull_m := _load_glb_mesh("res://assets/models/generated/labyrinth/skull.glb")
+	if skull_m != null:
+		_add_prop_mm("LabSkullsMM", skull_m, skull_tfs, 46.0)
+	else:
+		var bone_mat := PbrMat.make("weathered_bone", Color(0.88, 0.84, 0.76), Vector3.ONE, 0.74, 0.0)
+		var sk_m := SphereMesh.new(); sk_m.radius = 0.16; sk_m.height = 0.34; sk_m.radial_segments = 8; sk_m.rings = 4; sk_m.material = bone_mat
+		_add_prop_mm("LabSkullsMM", sk_m, skull_tfs, 46.0)
 
-	var dec_mat := StandardMaterial3D.new()
-	dec_mat.albedo_color = Color(0.05, 0.04, 0.06); dec_mat.roughness = 0.90
+	var dec_mat := PbrMat.make("monster_stalker", Color(0.62, 0.58, 0.72), Vector3.ONE, 0.88, 0.0, true)
 	var dec_m := CapsuleMesh.new(); dec_m.radius = 0.28; dec_m.height = 2.05; dec_m.radial_segments = 7; dec_m.rings = 3; dec_m.material = dec_mat
 	_add_prop_mm("LabDecoysMM", dec_m, decoy_tfs, 50.0)
 
@@ -1415,10 +1426,12 @@ func _build_curios() -> void:
 				alcoves.append(t)
 	_shuffle_with_rng(alcoves, rng)
 
-	var chest_mat := StandardMaterial3D.new(); chest_mat.albedo_color = Color(0.22, 0.20, 0.23); chest_mat.roughness = 0.65; chest_mat.metallic = 0.25
+	var chest_mat := PbrMat.make("american_walnut_veneer", Color(0.58, 0.46, 0.38), Vector3.ONE, 0.72, 0.12, true)
+	var lid_iron_mat := PbrMat.make("rusted_iron", Color(0.95, 0.90, 0.86), Vector3.ONE, 0.56, 0.78, true)
 	var seal_mats: Array[StandardMaterial3D] = []
 	for sc: Color in [Color(0.22, 0.96, 0.62), Color(0.98, 0.78, 0.24), Color(0.92, 0.16, 0.24), Color(0.45, 0.72, 1.0), Color(0.18, 0.96, 1.0), Color(0.98, 0.36, 0.88)]:
-		var sm := StandardMaterial3D.new(); sm.albedo_color = sc; sm.emission_enabled = true; sm.emission = sc; sm.emission_energy_multiplier = 3.2
+		var sm := PbrMat.make("crystal_gem", sc, Vector3.ONE, 0.18, 0.10, false, 0.5)
+		sm.emission_enabled = true; sm.emission = sc; sm.emission_energy_multiplier = 3.2
 		seal_mats.append(sm)
 
 	var count := mini(22, alcoves.size())
@@ -1426,26 +1439,33 @@ func _build_curios() -> void:
 		var c_tile := alcoves[ci]
 		var wp := tile_to_world(c_tile.x, c_tile.y)
 		var back := Vector3.ZERO
-		if is_tile_open(c_tile.x, c_tile.y - 1): back = Vector3(0, 0, 1.9)
-		elif is_tile_open(c_tile.x, c_tile.y + 1): back = Vector3(0, 0, -1.9)
-		elif is_tile_open(c_tile.x - 1, c_tile.y): back = Vector3(1.9, 0, 0)
-		else: back = Vector3(-1.9, 0, 0)
+		var face_yaw := 0.0
+		if is_tile_open(c_tile.x, c_tile.y - 1):
+			back = Vector3(0, 0, 1.9); face_yaw = PI
+		elif is_tile_open(c_tile.x, c_tile.y + 1):
+			back = Vector3(0, 0, -1.9); face_yaw = 0.0
+		elif is_tile_open(c_tile.x - 1, c_tile.y):
+			back = Vector3(1.9, 0, 0); face_yaw = -PI * 0.5
+		else:
+			back = Vector3(-1.9, 0, 0); face_yaw = PI * 0.5
 		var pos := wp + back
 		var base := MeshInstance3D.new()
 		var bm := BoxMesh.new(); bm.size = Vector3(1.25, 0.75, 0.85)
 		base.mesh = bm; base.material_override = chest_mat; base.position = pos + Vector3(0, 0.38, 0)
+		base.rotation.y = face_yaw
 		base.visibility_range_end = 48.0
 		add_child(base)
 
 		var lid := MeshInstance3D.new()
 		var lm := BoxMesh.new(); lm.size = Vector3(1.32, 0.16, 0.92)
-		lid.mesh = lm; lid.material_override = chest_mat; lid.position = pos + Vector3(0, 0.82, 0)
+		lid.mesh = lm; lid.material_override = lid_iron_mat; lid.position = pos + Vector3(0, 0.82, 0)
+		lid.rotation.y = face_yaw
 		lid.visibility_range_end = 48.0
 		add_child(lid)
 
 		var gem := MeshInstance3D.new()
-		var gm := BoxMesh.new(); gm.size = Vector3(0.28, 0.22, 0.28)
-		gem.mesh = gm; gem.material_override = seal_mats[ci % 6]; gem.position = pos + Vector3(0, 1.02, 0)
+		var gm := PrismMesh.new(); gm.size = Vector3(0.32, 0.28, 0.32)
+		gem.mesh = gm; gem.material_override = seal_mats[ci % 6]; gem.position = pos + Vector3(0, 1.04, 0)
 		gem.visibility_range_end = 48.0
 		add_child(gem)
 
@@ -1713,6 +1733,26 @@ func activate_fun_prop(fid: String, p_player: Node3D) -> Dictionary:
 		return {"kind": "dice_jester", "chips": 30}
 
 
+func _load_glb_mesh(path: String) -> Mesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return null
+	var root := ps.instantiate()
+	var found: Mesh = null
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			found = (n as MeshInstance3D).mesh.duplicate() as Mesh
+			break
+		for c in n.get_children():
+			stack.append(c)
+	root.free()
+	return found
+
+
 func _build_monster_mesh(variant: int, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var is_crawler := (variant == 1)
@@ -1730,8 +1770,14 @@ func _build_monster_mesh(variant: int, mats: Dictionary) -> Node3D:
 	root.add_child(torso)
 
 	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new(); hm.radius = 0.30; hm.height = 0.76
-	head.mesh = hm; head.material_override = mask_mat
+	var mask_glb: Mesh = mats.get("mask_mesh") as Mesh
+	if mask_glb != null:
+		head.mesh = mask_glb
+		head.scale = Vector3(1.55, 1.55, 1.55)
+		head.rotation.y = PI
+	else:
+		var hm := SphereMesh.new(); hm.radius = 0.30; hm.height = 0.76
+		head.mesh = hm; head.material_override = mask_mat
 	head.position = Vector3(0, 2.02 * h_scale, -0.22)
 	root.add_child(head)
 
@@ -1773,18 +1819,15 @@ func _spawn_monsters() -> void:
 	chosen.append_array(near_cells.slice(0, 9))
 	chosen.append_array(far_cells.slice(0, 30 - chosen.size()))
 
-	var stalker_skin := StandardMaterial3D.new()
-	stalker_skin.albedo_color = Color(0.05, 0.04, 0.06); stalker_skin.roughness = 0.85
-	var crawler_skin := StandardMaterial3D.new()
-	crawler_skin.albedo_color = Color(0.14, 0.05, 0.06); crawler_skin.roughness = 0.85
-	var wraith_skin := StandardMaterial3D.new()
-	wraith_skin.albedo_color = Color(0.08, 0.09, 0.11); wraith_skin.roughness = 0.90
+	var stalker_skin := PbrMat.make("monster_stalker", Color(0.85, 0.82, 0.95), Vector3.ONE, 0.82, 0.0, true)
+	var crawler_skin := PbrMat.make("monster_crawler", Color(0.95, 0.86, 0.86), Vector3.ONE, 0.78, 0.0, true)
+	var wraith_skin := PbrMat.make("monster_stalker", Color(0.65, 0.72, 0.88), Vector3.ONE, 0.88, 0.0, true)
 	var eye_mat := StandardMaterial3D.new()
 	eye_mat.albedo_color = Color(1.0, 0.10, 0.12)
 	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.08, 0.10); eye_mat.emission_energy_multiplier = 8.0
-	var mask_mat := StandardMaterial3D.new()
-	mask_mat.albedo_color = Color(0.72, 0.68, 0.62); mask_mat.roughness = 0.68
-	var m_mats := {"stalker_skin": stalker_skin, "crawler_skin": crawler_skin, "wraith_skin": wraith_skin, "eye": eye_mat, "mask": mask_mat}
+	var mask_mat := PbrMat.make("weathered_bone", Color(0.92, 0.90, 0.86), Vector3.ONE, 0.65, 0.0, true)
+	var mask_glb := _load_glb_mesh("res://assets/models/generated/labyrinth/horror_mask.glb")
+	var m_mats := {"stalker_skin": stalker_skin, "crawler_skin": crawler_skin, "wraith_skin": wraith_skin, "eye": eye_mat, "mask": mask_mat, "mask_mesh": mask_glb}
 
 	for i in range(chosen.size()):
 		var cell := chosen[i]

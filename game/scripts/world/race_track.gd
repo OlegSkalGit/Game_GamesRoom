@@ -359,6 +359,13 @@ func _sample_clothoid_loop(start_pos: Vector3, fwd_dir: Vector3, radius_avg: flo
 
 
 func _build_asphalt_pbr_textures() -> Array[Texture2D]:
+	const CUSTOM_ASPHALT := "res://assets/textures/pbr_custom/track_asphalt"
+	if ResourceLoader.exists(CUSTOM_ASPHALT + "/diff.png") and ResourceLoader.exists(CUSTOM_ASPHALT + "/nor.png") and ResourceLoader.exists(CUSTOM_ASPHALT + "/rough.png"):
+		return [
+			load(CUSTOM_ASPHALT + "/diff.png") as Texture2D,
+			load(CUSTOM_ASPHALT + "/nor.png") as Texture2D,
+			load(CUSTOM_ASPHALT + "/rough.png") as Texture2D,
+		]
 	var sz := 256
 	var alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var rgh := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
@@ -426,11 +433,14 @@ func _build_track_geometry_and_collision() -> void:
 
 	var rail_mat := StandardMaterial3D.new()
 	rail_mat.vertex_color_use_as_albedo = true
-	rail_mat.metallic = 0.28
-	rail_mat.roughness = 0.44
-	var r_nor := load("res://assets/textures/pbr/marble_01/nor.jpg") as Texture2D
+	rail_mat.metallic = 0.34
+	rail_mat.roughness = 0.42
+	var r_nor := load("res://assets/textures/pbr/steel_brushed/nor.jpg") as Texture2D
+	var r_rgh := load("res://assets/textures/pbr/steel_brushed/rough.jpg") as Texture2D
 	if r_nor:
 		rail_mat.normal_enabled = true; rail_mat.normal_texture = r_nor; rail_mat.normal_scale = 0.55
+	if r_rgh:
+		rail_mat.roughness_texture = r_rgh
 
 	var col_body := StaticBody3D.new()
 	col_body.name = "RaceTrackCollider"
@@ -655,12 +665,7 @@ func _build_track_geometry_and_collision() -> void:
 
 	if pillar_tfs.size() > 0:
 		var pm := CylinderMesh.new(); pm.top_radius = 0.62; pm.bottom_radius = 0.85; pm.height = 1.0; pm.radial_segments = 12; pm.rings = 1
-		var p_mat := StandardMaterial3D.new()
-		p_mat.albedo_color = Color(0.42, 0.43, 0.46)
-		p_mat.roughness = 0.82
-		var p_nor := load("res://assets/textures/pbr/marble_01/nor.jpg") as Texture2D
-		if p_nor:
-			p_mat.normal_enabled = true; p_mat.normal_texture = p_nor; p_mat.normal_scale = 0.7
+		var p_mat := PbrMat.make("concrete_clean", Color(0.76, 0.78, 0.82), Vector3(2.0, 2.0, 1.0), 0.90, 0.0, true, 0.80)
 		_pillar_mm = _add_mm(pm, p_mat, pillar_tfs)
 		var pil_cyl := CylinderShape3D.new()
 		pil_cyl.radius = 0.78
@@ -799,10 +804,8 @@ func _build_pit_stop_station() -> void:
 	pit.position = Vector3(-16.0, 6.2, 72.0)
 	add_child(pit)
 
-	var concrete := StandardMaterial3D.new(); concrete.albedo_color = Color(0.58, 0.59, 0.62); concrete.roughness = 0.84
-	var cn := load("res://assets/textures/pbr/marble_01/nor.jpg") as Texture2D
-	if cn: concrete.normal_enabled = true; concrete.normal_texture = cn; concrete.normal_scale = 0.65
-	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.24, 0.26, 0.30); steel.metallic = 0.85; steel.roughness = 0.28
+	var concrete := PbrMat.make("concrete_clean", Color(0.84, 0.85, 0.88), Vector3(3.0, 3.0, 1.0), 0.90, 0.0, true, 0.75)
+	var steel := PbrMat.make("steel_brushed", Color(0.55, 0.58, 0.62), Vector3(2.0, 2.0, 1.0), 0.34, 0.88, true, 0.60)
 	var red_mat := StandardMaterial3D.new(); red_mat.albedo_color = Color(0.84, 0.16, 0.14); red_mat.roughness = 0.24; red_mat.metallic = 0.45; red_mat.clearcoat_enabled = true
 
 	# Pit Canopy Shelter on North Side (shifted clear of Gantry Pillar at Z=-6.4)
@@ -990,6 +993,21 @@ static func _get_f1_textures() -> Dictionary:
 	if not _f1_tex_cache.is_empty():
 		return _f1_tex_cache
 
+	const BASE := "res://assets/textures/pbr_custom"
+	if ResourceLoader.exists(BASE + "/f1_livery/diff.png") and ResourceLoader.exists(BASE + "/f1_carbon/diff.png") and ResourceLoader.exists(BASE + "/f1_tire/diff.png"):
+		_f1_tex_cache = {
+			"carbon_alb": load(BASE + "/f1_carbon/diff.png") as Texture2D,
+			"carbon_nor": load(BASE + "/f1_carbon/nor.png") as Texture2D,
+			"carbon_rgh": load(BASE + "/f1_carbon/rough.png") as Texture2D,
+			"livery_alb": load(BASE + "/f1_livery/diff.png") as Texture2D,
+			"livery_nor": load(BASE + "/f1_livery/nor.png") as Texture2D,
+			"livery_rgh": load(BASE + "/f1_livery/rough.png") as Texture2D,
+			"tire_alb": load(BASE + "/f1_tire/diff.png") as Texture2D,
+			"tire_nor": load(BASE + "/f1_tire/nor.png") as Texture2D,
+			"tire_rgh": load(BASE + "/f1_tire/rough.png") as Texture2D,
+		}
+		return _f1_tex_cache
+
 	# 1. Twill 2x2 Carbon Fiber Weave (Albedo + Normal + Roughness)
 	var csz := 64
 	var c_alb := Image.create(csz, csz, false, Image.FORMAT_RGBA8)
@@ -1153,6 +1171,10 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	var paint := StandardMaterial3D.new()
 	paint.albedo_color = body_col.lightened(0.08)
 	paint.albedo_texture = tex["livery_alb"]
+	if tex.get("livery_nor") != null:
+		paint.normal_enabled = true
+		paint.normal_texture = tex["livery_nor"]
+		paint.normal_scale = 0.45
 	paint.roughness_texture = tex["livery_rgh"]
 	paint.roughness = 0.85
 	paint.metallic = 0.72
@@ -1175,24 +1197,28 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	carbon.metallic = 0.25
 	carbon.uv1_scale = Vector3(10.0, 10.0, 1.0)
 
-	var titanium := StandardMaterial3D.new()
-	titanium.albedo_color = Color(0.62, 0.65, 0.70)
-	titanium.metallic = 0.92; titanium.roughness = 0.22
+	var titanium := PbrMat.make("steel_brushed", Color(0.84, 0.87, 0.92), Vector3(2.0, 2.0, 1.0), 0.26, 0.94)
 
 	var helmet_mat := StandardMaterial3D.new()
 	helmet_mat.albedo_color = Color(0.95, 0.95, 0.96)
 	helmet_mat.roughness = 0.12; helmet_mat.metallic = 0.35; helmet_mat.clearcoat_enabled = true
 
 	var visor_mat := StandardMaterial3D.new()
-	visor_mat.albedo_color = Color(0.06, 0.14, 0.24)
-	visor_mat.metallic = 0.88; visor_mat.roughness = 0.04; visor_mat.clearcoat_enabled = true
+	visor_mat.albedo_color = Color(0.04, 0.14, 0.28, 0.82)
+	visor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	visor_mat.metallic = 0.76; visor_mat.roughness = 0.05; visor_mat.clearcoat_enabled = true; visor_mat.clearcoat = 1.0
+	var v_nor := load("res://assets/textures/pbr_custom/glass_pane/nor.png") as Texture2D
+	if v_nor:
+		visor_mat.normal_enabled = true; visor_mat.normal_texture = v_nor; visor_mat.normal_scale = 0.20
 
 	var tire_mat := StandardMaterial3D.new()
 	tire_mat.albedo_texture = tex["tire_alb"]
 	tire_mat.normal_enabled = true
 	tire_mat.normal_texture = tex["tire_nor"]
 	tire_mat.normal_scale = 0.9
-	tire_mat.roughness = 0.88
+	if tex.get("tire_rgh") != null:
+		tire_mat.roughness_texture = tex["tire_rgh"]
+	tire_mat.roughness = 0.92
 
 	var compound_ring := StandardMaterial3D.new()
 	var ring_tint := body_col.lightened(0.35)
@@ -1202,8 +1228,7 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	compound_ring.emission_energy_multiplier = 0.55
 	compound_ring.roughness = 0.35
 
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.86, 0.88, 0.92); rim_mat.metallic = 0.95; rim_mat.roughness = 0.16
+	var rim_mat := PbrMat.make("steel_clean", Color(0.96, 0.97, 1.0), Vector3(2.0, 2.0, 1.0), 0.18, 0.96)
 
 	var caliper_mat := StandardMaterial3D.new()
 	caliper_mat.albedo_color = Color(0.92, 0.16, 0.12); caliper_mat.metallic = 0.55; caliper_mat.roughness = 0.25
@@ -1218,120 +1243,98 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	body_pivot.name = "BodyPivot"
 	root.add_child(body_pivot)
 
-	# 1. Sculpted Monocoque Needle-Nose Chassis & Tapered Coke-Bottle Engine Cover
-	var monocoque := _make_loft_hull_mesh([
-		[-2.44, 0.24, 0.22, 0.30, 0.65],
-		[-1.65, 0.46, 0.20, 0.48, 0.62],
-		[-0.62, 0.68, 0.18, 0.64, 0.58],
-		[0.36, 0.76, 0.18, 0.68, 0.56],
-		[1.36, 0.52, 0.22, 0.74, 0.45],
-		[2.16, 0.26, 0.28, 0.48, 0.52]
-	])
-	_add_f1_part(body_pivot, monocoque, paint, Vector3.ZERO)
+	var chassis_path := "res://assets/models/generated/f1_car/f1_chassis.glb"
+	var wheel_path := "res://assets/models/generated/f1_car/f1_wheel.glb"
+	var use_blender_f1 := ResourceLoader.exists(chassis_path) and ResourceLoader.exists(wheel_path)
+	var steer_wheel: Node3D = null
 
-	# 2. Twin Undercut Sculpted Aero Sidepods + Radiator Scoop Apertures + Mirrors
-	for sx: float in [-1.0, 1.0]:
-		var sidepod := _make_loft_hull_mesh([
-			[-0.25, 0.48, 0.20, 0.60, 0.75],
-			[0.35, 0.54, 0.20, 0.62, 0.70],
-			[1.05, 0.40, 0.22, 0.52, 0.60],
-			[1.65, 0.18, 0.24, 0.40, 0.50]
+	if use_blender_f1:
+		var chassis_ps := load(chassis_path) as PackedScene
+		var chassis_inst := chassis_ps.instantiate() if chassis_ps else null
+		if chassis_inst:
+			body_pivot.add_child(chassis_inst)
+			# Override team livery, carbon, titanium & visor per car without mutating cached GLB surfaces
+			var clean_paint := StandardMaterial3D.new()
+			clean_paint.albedo_color = body_col.lightened(0.06)
+			clean_paint.metallic = 0.56
+			clean_paint.roughness = 0.14
+			clean_paint.clearcoat_enabled = true
+			clean_paint.clearcoat = 0.96
+			clean_paint.clearcoat_roughness = 0.05
+			var stack_c: Array[Node] = [chassis_inst]
+			var aero_parts: Array[MeshInstance3D] = []
+			while not stack_c.is_empty():
+				var n: Node = stack_c.pop_back()
+				if n is MeshInstance3D:
+					var mi := n as MeshInstance3D
+					if mi.mesh:
+						for s: int in range(mi.mesh.get_surface_count()):
+							var sm := mi.get_active_material(s)
+							var mnm := sm.resource_name.to_lower() if sm else ""
+							if "bodypaint" in mnm:
+								mi.set_surface_override_material(s, clean_paint)
+							elif "accentpaint" in mnm:
+								mi.set_surface_override_material(s, accent_paint)
+							elif "carbon" in mnm:
+								mi.set_surface_override_material(s, carbon)
+							elif "titanium" in mnm:
+								mi.set_surface_override_material(s, titanium)
+							elif "visor" in mnm:
+								mi.set_surface_override_material(s, visor_mat)
+							elif "rainlight" in mnm:
+								mi.set_surface_override_material(s, tail_glow)
+					aero_parts.append(mi)
+				for ch in n.get_children():
+					stack_c.append(ch)
+			for mi in aero_parts:
+				var tf_loc := mi.transform
+				mi.owner = null
+				if mi.get_parent():
+					mi.get_parent().remove_child(mi)
+				body_pivot.add_child(mi)
+				mi.transform = tf_loc
+			chassis_inst.free()
+			steer_wheel = build_f1_wheel_and_hands(body_col)
+			steer_wheel.name = "SteerWheelPivot"
+			steer_wheel.position = Vector3(0.0, 0.52, -0.50)
+			steer_wheel.rotation_degrees = Vector3(22.0, 0.0, 0.0)
+			steer_wheel.scale = Vector3.ONE * 0.66
+			body_pivot.add_child(steer_wheel)
+		else:
+			use_blender_f1 = false
+
+	if not use_blender_f1:
+		# Fallback procedural assembly if generated F1 GLB is absent
+		var monocoque := _make_loft_hull_mesh([
+			[-2.44, 0.24, 0.22, 0.30, 0.65],
+			[-1.65, 0.46, 0.20, 0.48, 0.62],
+			[-0.62, 0.68, 0.18, 0.64, 0.58],
+			[0.36, 0.76, 0.18, 0.68, 0.56],
+			[1.36, 0.52, 0.22, 0.74, 0.45],
+			[2.16, 0.26, 0.28, 0.48, 0.52]
 		])
-		_add_f1_part(body_pivot, sidepod, paint, Vector3(sx * 0.52, 0.0, 0.0))
-		# Dark radiator scoop cavity
-		var rad := BoxMesh.new(); rad.size = Vector3(0.40, 0.28, 0.06)
-		_add_f1_part(body_pivot, rad, carbon, Vector3(sx * 0.54, 0.40, -0.27))
-		# Bargeboard aero vane beside cockpit
-		var barge := BoxMesh.new(); barge.size = Vector3(0.04, 0.30, 0.65)
-		_add_f1_part(body_pivot, barge, carbon, Vector3(sx * 0.68, 0.30, -0.68), Vector3(0.0, sx * 12.0, 0.0))
-		# F1 Wing Mirror pod + carbon stalk
-		var m_stalk := BoxMesh.new(); m_stalk.size = Vector3(0.24, 0.03, 0.04)
-		_add_f1_part(body_pivot, m_stalk, carbon, Vector3(sx * 0.46, 0.68, -0.45))
-		var m_pod := BoxMesh.new(); m_pod.size = Vector3(0.18, 0.08, 0.12)
-		_add_f1_part(body_pivot, m_pod, accent_paint, Vector3(sx * 0.58, 0.72, -0.45))
-
-	# 3. Carbon Venturi Undertray Floor Plank + Side Skirts + Rear 5-Strake Diffuser
-	var floor_m := BoxMesh.new(); floor_m.size = Vector3(1.88, 0.05, 3.30)
-	_add_f1_part(body_pivot, floor_m, carbon, Vector3(0.0, 0.16, 0.40))
-	for sx: float in [-0.94, 0.94]:
-		var skirt := BoxMesh.new(); skirt.size = Vector3(0.05, 0.08, 2.35)
-		_add_f1_part(body_pivot, skirt, accent_paint, Vector3(sx, 0.18, 0.62))
-	var diff_box := BoxMesh.new(); diff_box.size = Vector3(1.16, 0.18, 0.38)
-	_add_f1_part(body_pivot, diff_box, carbon, Vector3(0.0, 0.24, 2.08), Vector3(-16.0, 0.0, 0.0))
-	for fx: float in [-0.46, -0.23, 0.0, 0.23, 0.46]:
-		var fin := BoxMesh.new(); fin.size = Vector3(0.03, 0.18, 0.42)
-		_add_f1_part(body_pivot, fin, carbon, Vector3(fx, 0.23, 2.12))
-
-	# 4. Multi-Plane Sculpted Front Wing + Cascade Flaps + Curled Endplates (Z = -2.28)
-	var fw_main := BoxMesh.new(); fw_main.size = Vector3(2.14, 0.04, 0.46)
-	_add_f1_part(body_pivot, fw_main, carbon, Vector3(0.0, 0.18, -2.30))
-	var fw_flap := BoxMesh.new(); fw_flap.size = Vector3(2.04, 0.035, 0.24)
-	_add_f1_part(body_pivot, fw_flap, accent_paint, Vector3(0.0, 0.25, -2.14), Vector3(18.0, 0.0, 0.0))
-	var fw_tip := BoxMesh.new(); fw_tip.size = Vector3(0.32, 0.045, 0.14)
-	_add_f1_part(body_pivot, fw_tip, head_glow, Vector3(0.0, 0.27, -2.47))
-	for sx: float in [-1.07, 1.07]:
-		var ep := BoxMesh.new(); ep.size = Vector3(0.045, 0.28, 0.56)
-		_add_f1_part(body_pivot, ep, carbon, Vector3(sx, 0.29, -2.24))
-		var ep_trim := BoxMesh.new(); ep_trim.size = Vector3(0.055, 0.06, 0.52)
-		_add_f1_part(body_pivot, ep_trim, accent_paint, Vector3(sx, 0.39, -2.24))
-
-	# 5. Open Cockpit, Driver Helmet + Visor, Titanium HALO Hoop, Airbox, Shark Fin & T-Cam
-	var cockpit_well := BoxMesh.new(); cockpit_well.size = Vector3(0.52, 0.22, 0.82)
-	_add_f1_part(body_pivot, cockpit_well, carbon, Vector3(0.0, 0.62, -0.02))
-	var helm_s := SphereMesh.new(); helm_s.radius = 0.17; helm_s.height = 0.32
-	_add_f1_part(body_pivot, helm_s, helmet_mat, Vector3(0.0, 0.78, 0.08))
-	var visor_m := CylinderMesh.new(); visor_m.top_radius = 0.175; visor_m.bottom_radius = 0.175; visor_m.height = 0.09
-	_add_f1_part(body_pivot, visor_m, visor_mat, Vector3(0.0, 0.79, 0.05))
-	# F1 HALO protection hoop + center pillar
-	var halo_ring := TorusMesh.new(); halo_ring.inner_radius = 0.23; halo_ring.outer_radius = 0.275
-	_add_f1_part(body_pivot, halo_ring, titanium, Vector3(0.0, 0.89, 0.04), Vector3(12.0, 0.0, 0.0))
-	var halo_strut := CylinderMesh.new(); halo_strut.top_radius = 0.032; halo_strut.bottom_radius = 0.038; halo_strut.height = 0.34
-	_add_f1_part(body_pivot, halo_strut, carbon, Vector3(0.0, 0.77, -0.28), Vector3(36.0, 0.0, 0.0))
-	# Airbox Roll-Hoop Intake + Shark Fin + Top T-Cam
-	var airbox := BoxMesh.new(); airbox.size = Vector3(0.32, 0.34, 0.62)
-	_add_f1_part(body_pivot, airbox, paint, Vector3(0.0, 0.86, 0.60))
-	var air_hole := BoxMesh.new(); air_hole.size = Vector3(0.22, 0.18, 0.06)
-	_add_f1_part(body_pivot, air_hole, carbon, Vector3(0.0, 0.90, 0.29))
-	var shark_fin := BoxMesh.new(); shark_fin.size = Vector3(0.04, 0.34, 1.05)
-	_add_f1_part(body_pivot, shark_fin, accent_paint, Vector3(0.0, 0.88, 1.35), Vector3(-12.0, 0.0, 0.0))
-	var tcam_stem := CylinderMesh.new(); tcam_stem.top_radius = 0.02; tcam_stem.bottom_radius = 0.025; tcam_stem.height = 0.14
-	_add_f1_part(body_pivot, tcam_stem, carbon, Vector3(0.0, 1.09, 0.56))
-	var tcam_bar := BoxMesh.new(); tcam_bar.size = Vector3(0.36, 0.045, 0.10)
-	_add_f1_part(body_pivot, tcam_bar, carbon, Vector3(0.0, 1.16, 0.56))
-	var steer_wheel := build_f1_wheel_and_hands(body_col)
-	steer_wheel.name = "SteerWheelPivot"
-	steer_wheel.position = Vector3(0.0, 0.78, -0.22)
-	steer_wheel.rotation_degrees = Vector3(18.0, 0.0, 0.0)
-	steer_wheel.scale = Vector3.ONE * 0.74
-	body_pivot.add_child(steer_wheel)
-
-	# 6. Dual-Plane DRS Rear Wing, Slotted Endplates, Titanium Exhausts & Glowing FIA Rain Light
-	var rw_pylon := BoxMesh.new(); rw_pylon.size = Vector3(0.06, 0.58, 0.34)
-	_add_f1_part(body_pivot, rw_pylon, carbon, Vector3(0.0, 0.74, 2.16), Vector3(-14.0, 0.0, 0.0))
-	var rw_main := BoxMesh.new(); rw_main.size = Vector3(1.56, 0.05, 0.36)
-	_add_f1_part(body_pivot, rw_main, carbon, Vector3(0.0, 0.98, 2.24), Vector3(10.0, 0.0, 0.0))
-	var rw_drs := BoxMesh.new(); rw_drs.size = Vector3(1.52, 0.045, 0.22)
-	_add_f1_part(body_pivot, rw_drs, accent_paint, Vector3(0.0, 1.12, 2.34), Vector3(28.0, 0.0, 0.0))
-	for sx: float in [-0.78, 0.78]:
-		var rep := BoxMesh.new(); rep.size = Vector3(0.045, 0.62, 0.48)
-		_add_f1_part(body_pivot, rep, paint, Vector3(sx, 0.92, 2.26))
-	# Dual Exhaust Pipes + Center Bright Red F1 Rain Light
-	for ex: float in [-0.14, 0.14]:
-		var exm := CylinderMesh.new(); exm.top_radius = 0.042; exm.bottom_radius = 0.048; exm.height = 0.24
-		_add_f1_part(body_pivot, exm, titanium, Vector3(ex, 0.42, 2.20), Vector3(90.0, 0.0, 0.0))
-	var fia_led := BoxMesh.new(); fia_led.size = Vector3(0.14, 0.14, 0.08)
-	_add_f1_part(body_pivot, fia_led, tail_glow, Vector3(0.0, 0.34, 2.26))
-
-	# 7. Carbon Double-Wishbone Open-Wheel Suspension Arms & Real SpotLight3D Headlights
-	var arm_m := BoxMesh.new(); arm_m.size = Vector3(0.68, 0.028, 0.065)
-	for wp_s: Vector3 in [Vector3(-1.0, 0.36, -1.52), Vector3(1.0, 0.36, -1.52), Vector3(-1.0, 0.39, 1.46), Vector3(1.0, 0.39, 1.46)]:
-		_add_f1_part(body_pivot, arm_m, carbon, Vector3(wp_s.x * 0.58, wp_s.y + 0.06, wp_s.z - 0.08), Vector3(0.0, wp_s.x * 14.0, wp_s.x * -6.0))
-		_add_f1_part(body_pivot, arm_m, carbon, Vector3(wp_s.x * 0.58, wp_s.y - 0.08, wp_s.z + 0.08), Vector3(0.0, -wp_s.x * 14.0, 0.0))
+		_add_f1_part(body_pivot, monocoque, paint, Vector3.ZERO)
+		for sx: float in [-1.0, 1.0]:
+			var sidepod := _make_loft_hull_mesh([
+				[-0.25, 0.48, 0.20, 0.60, 0.75],
+				[0.35, 0.54, 0.20, 0.62, 0.70],
+				[1.05, 0.40, 0.22, 0.52, 0.60],
+				[1.65, 0.18, 0.24, 0.40, 0.50]
+			])
+			_add_f1_part(body_pivot, sidepod, paint, Vector3(sx * 0.52, 0.0, 0.0))
+		var helm_s := SphereMesh.new(); helm_s.radius = 0.17; helm_s.height = 0.32
+		_add_f1_part(body_pivot, helm_s, helmet_mat, Vector3(0.0, 0.78, 0.08))
+		steer_wheel = build_f1_wheel_and_hands(body_col)
+		steer_wheel.name = "SteerWheelPivot"
+		steer_wheel.position = Vector3(0.0, 0.78, -0.22)
+		steer_wheel.rotation_degrees = Vector3(18.0, 0.0, 0.0)
+		steer_wheel.scale = Vector3.ONE * 0.74
+		body_pivot.add_child(steer_wheel)
 
 	if with_headlights:
 		for lx: float in [-0.55, 0.55]:
 			var spot := SpotLight3D.new()
-			spot.position = Vector3(lx, 0.58, -2.35)
+			spot.position = Vector3(lx, 0.34, -2.35)
 			spot.light_color = Color(1.0, 0.96, 0.86)
 			spot.light_energy = 4.6
 			spot.spot_range = 64.0
@@ -1340,13 +1343,14 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 			spot.shadow_bias = 0.04
 			body_pivot.add_child(spot)
 
-	# 8. True Staggered Open-Wheel F1 Tires (Pure +X Axle Spin Pivot + Sidewall Compound Rings + 5-Spoke Rims!)
+	# 8. True Staggered Open-Wheel F1 Tires (Pure +X Axle Spin Pivot + Sculpted Concave Y-Spoke Rims!)
 	var wheel_specs := [
 		{"pos": Vector3(-1.02, 0.36, -1.54), "rad": 0.36, "w": 0.34, "side": -1.0},
 		{"pos": Vector3(1.02, 0.36, -1.54), "rad": 0.36, "w": 0.34, "side": 1.0},
 		{"pos": Vector3(-1.04, 0.39, 1.46), "rad": 0.39, "w": 0.44, "side": -1.0},
 		{"pos": Vector3(1.04, 0.39, 1.46), "rad": 0.39, "w": 0.44, "side": 1.0}
 	]
+	var wheel_ps := (load(wheel_path) as PackedScene) if use_blender_f1 else null
 	var wheel_pivots: Array[Node3D] = []
 	var wheel_spins: Array[Node3D] = []
 	for ws in wheel_specs:
@@ -1361,22 +1365,17 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 		var wid := float(ws["w"])
 		var side := float(ws["side"])
 
-		var wm := CylinderMesh.new(); wm.top_radius = rad; wm.bottom_radius = rad; wm.height = wid; wm.radial_segments = 24
-		_add_f1_part(spin_piv, wm, tire_mat, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
-
-		var rim := CylinderMesh.new(); rim.top_radius = rad * 0.60; rim.bottom_radius = rad * 0.60; rim.height = wid + 0.015; rim.radial_segments = 16
-		_add_f1_part(spin_piv, rim, carbon, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
-
-		# 5 metallic spokes + centerlock hub nut + glowing colored F1 sidewall stripe ring!
-		var spoke_m := BoxMesh.new(); spoke_m.size = Vector3(wid + 0.025, 0.038, rad * 1.06)
-		for sp_i: int in range(3):
-			_add_f1_part(spin_piv, spoke_m, rim_mat, Vector3.ZERO, Vector3(float(sp_i) * 60.0, 0.0, 0.0))
-
-		var lock_m := CylinderMesh.new(); lock_m.top_radius = 0.075; lock_m.bottom_radius = 0.09; lock_m.height = wid + 0.05
-		_add_f1_part(spin_piv, lock_m, caliper_mat, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
-
-		var stripe_ring := TorusMesh.new(); stripe_ring.inner_radius = rad * 0.68; stripe_ring.outer_radius = rad * 0.74
-		_add_f1_part(spin_piv, stripe_ring, compound_ring, Vector3(side * (wid * 0.505), 0.0, 0.0), Vector3(0.0, 0.0, 90.0))
+		if wheel_ps:
+			var w_inst := wheel_ps.instantiate()
+			w_inst.scale = Vector3(wid / 0.38, rad / 0.38, rad / 0.38)
+			if side < 0.0:
+				w_inst.rotation.y = PI
+			spin_piv.add_child(w_inst)
+		else:
+			var wm := CylinderMesh.new(); wm.top_radius = rad; wm.bottom_radius = rad; wm.height = wid; wm.radial_segments = 24
+			_add_f1_part(spin_piv, wm, tire_mat, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
+			var rim := CylinderMesh.new(); rim.top_radius = rad * 0.60; rim.bottom_radius = rad * 0.60; rim.height = wid + 0.015; rim.radial_segments = 16
+			_add_f1_part(spin_piv, rim, carbon, Vector3.ZERO, Vector3(0.0, 0.0, 90.0))
 
 		wheel_pivots.append(wpiv)
 		wheel_spins.append(spin_piv)
@@ -1391,8 +1390,14 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96)) -> Node3D:
 	var rig_script := preload("res://scripts/player/player_body_rig.gd")
 	var piv := Node3D.new()
+	var tex := _get_f1_textures()
 	var carb := StandardMaterial3D.new()
-	carb.albedo_color = Color(0.10, 0.11, 0.13); carb.roughness = 0.42; carb.metallic = 0.45
+	carb.albedo_texture = tex["carbon_alb"]
+	carb.normal_enabled = true
+	carb.normal_texture = tex["carbon_nor"]
+	carb.roughness_texture = tex["carbon_rgh"]
+	carb.roughness = 0.85; carb.metallic = 0.35
+	carb.uv1_scale = Vector3(4.0, 4.0, 1.0)
 	var rim_m := BoxMesh.new(); rim_m.size = Vector3(0.28, 0.15, 0.032)
 	_add_f1_part(piv, rim_m, carb, Vector3.ZERO)
 	var disp_mat := StandardMaterial3D.new()
@@ -1400,8 +1405,7 @@ static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96)
 	disp_mat.emission_enabled = true; disp_mat.emission = Color(0.18, 0.94, 0.56); disp_mat.emission_energy_multiplier = 2.1
 	var disp_m := BoxMesh.new(); disp_m.size = Vector3(0.11, 0.055, 0.036)
 	_add_f1_part(piv, disp_m, disp_mat, Vector3(0.0, 0.015, 0.002))
-	var glove_mat := StandardMaterial3D.new()
-	glove_mat.albedo_color = accent_col.darkened(0.25); glove_mat.roughness = 0.52
+	var glove_mat := PbrMat.make("leather_fine", accent_col.darkened(0.18), Vector3(2.0, 2.0, 1.0), 0.56, 0.0)
 	var cuff_mat := StandardMaterial3D.new()
 	cuff_mat.albedo_color = Color(0.12, 0.14, 0.18); cuff_mat.roughness = 0.65
 	for side: float in [-1.0, 1.0]:

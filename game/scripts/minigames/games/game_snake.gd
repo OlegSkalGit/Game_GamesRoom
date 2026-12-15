@@ -179,10 +179,11 @@ func _build_3d_viewport() -> void:
 	cam.look_at_from_position(Vector3(0.0, 17.5, 11.2), Vector3(0.0, 0.0, 0.4), Vector3.UP)
 
 	# Tiled Arena Floor & Chamfered Perimeter Walls
-	var floor_a := _make_mat(Color(0.11, 0.22, 0.14), 0.72)
-	var floor_b := _make_mat(Color(0.14, 0.27, 0.17), 0.72)
-	var wall_mat := _make_mat(Color(0.28, 0.24, 0.22), 0.62)
-	var gold_trim := _make_mat(Color(0.76, 0.60, 0.24), 0.30, 0.85)
+	var arenas_script := preload("res://scripts/minigames/games/python3d_arenas.gd")
+	var floor_a: StandardMaterial3D = arenas_script.make_mat(Color(0.30, 0.46, 0.34), "stone_brick.png", 0.76, 0.04, 0.0, Vector2(6.0, 4.0))
+	var floor_b: StandardMaterial3D = arenas_script.make_mat(Color(0.62, 0.76, 0.56), "ground_forest.png", 0.72, 0.02, 0.0, Vector2(1.0, 1.0))
+	var wall_mat: StandardMaterial3D = arenas_script.make_mat(Color(0.58, 0.52, 0.48), "stone_brick.png", 0.80, 0.05, 0.0, Vector2(8.0, 1.0))
+	var gold_trim: StandardMaterial3D = PbrMat.make("gold_polished", Color(0.96, 0.84, 0.38), Vector3.ONE, 0.24, 0.90)
 
 	var base := MeshInstance3D.new()
 	var bm := BoxMesh.new(); bm.size = Vector3(ARENA_HALF_X * 2.0 + 0.6, 0.4, ARENA_HALF_Z * 2.0 + 0.6)
@@ -210,11 +211,11 @@ func _build_3d_viewport() -> void:
 	_apple_mat = _make_mat(Color(0.95, 0.16, 0.16), 0.25, 0.0, Color(0.9, 0.12, 0.10), 0.55)
 	_gold_mat = _make_mat(Color(1.0, 0.84, 0.20), 0.18, 0.6, Color(1.0, 0.78, 0.18), 0.85)
 	_poison_mat = _make_mat(Color(0.66, 0.14, 0.92), 0.30, 0.0, Color(0.62, 0.12, 0.95), 0.95)
-	_p_head_mat = _make_mat(Color(0.32, 0.96, 0.44), 0.28)
-	_p_body_mat = _make_mat(Color(0.18, 0.74, 0.30), 0.38)
+	_p_head_mat = arenas_script.make_mat(Color(0.90, 1.0, 0.92), "snake_scales.png", 0.28, 0.14)
+	_p_body_mat = arenas_script.make_mat(Color(0.76, 0.96, 0.80), "snake_scales.png", 0.36, 0.12)
 	_rival_mats = [
-		_make_mat(Color(0.96, 0.36, 0.22), 0.32),
-		_make_mat(Color(0.24, 0.68, 0.98), 0.32)
+		arenas_script.make_mat(Color(1.0, 0.88, 0.82), "enemy_scales.png", 0.32, 0.16),
+		arenas_script.make_mat(Color(0.45, 0.82, 1.0), "enemy_scales.png", 0.32, 0.16)
 	]
 
 	_hud = Control.new()

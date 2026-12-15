@@ -661,18 +661,24 @@ func _to_bptc_t3d_tex(img: Image) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _ensure_t3d_image_tex(tex: Texture2D, mem_key: String = "") -> ImageTexture:
+func _ensure_t3d_image_tex(tex: Texture2D, mem_key: String = "", target_sz: int = 1024) -> ImageTexture:
 	if tex == null:
 		return null
-	if mem_key != "" and _t3d_tex_mem.has(mem_key):
-		return _t3d_tex_mem[mem_key] as ImageTexture
+	var full_key := "%s_%d" % [mem_key, target_sz] if mem_key != "" else ""
+	if full_key != "" and _t3d_tex_mem.has(full_key):
+		return _t3d_tex_mem[full_key] as ImageTexture
 	var img := tex.get_image()
+	if img.get_width() == target_sz and img.get_height() == target_sz and img.get_format() == Image.FORMAT_BPTC_RGBA and img.has_mipmaps():
+		var cached_out := ImageTexture.create_from_image(img)
+		if full_key != "":
+			_t3d_tex_mem[full_key] = cached_out
+		return cached_out
 	img.decompress()
-	if img.get_width() != 1024 or img.get_height() != 1024:
-		img.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+	if img.get_width() != target_sz or img.get_height() != target_sz:
+		img.resize(target_sz, target_sz, Image.INTERPOLATE_BILINEAR)
 	var out := _to_bptc_t3d_tex(img)
-	if mem_key != "":
-		_t3d_tex_mem[mem_key] = out
+	if full_key != "":
+		_t3d_tex_mem[full_key] = out
 	return out
 
 
@@ -753,64 +759,97 @@ func _build_terrain3d(player: Node3D) -> void:
 	terrain.material = mat
 
 	var assets := Terrain3DAssets.new()
-	var floor_pair := _pack_polyhaven_terrain_pair("forrest_ground_01")
+	var has_2k_t3d := ResourceLoader.exists("res://assets/textures/terrain_2k/meadow_alb_ht.png") and ResourceLoader.exists("res://assets/textures/terrain_2k/cliff_alb_ht.png")
+	var t3d_sz := 2048 if has_2k_t3d else 1024
+	var floor_pair: Array[Texture2D] = []
+	var sand_pair: Array[Texture2D] = []
 
-	# Slot 0: Rich Forest Meadow (PolyHaven forrest_ground_01 or Terrain3D ground037)
+	# Slot 0: Rich Forest Meadow (pre-packed 2K forrest_ground_01 or 1K fallback)
 	var ta_grass := Terrain3DTextureAsset.new()
 	ta_grass.name = "MeadowGrass"
 	ta_grass.id = 0
-	if floor_pair.size() == 2:
-		ta_grass.albedo_texture = floor_pair[0]
-		ta_grass.normal_texture = floor_pair[1]
-		ta_grass.albedo_color = Color(0.60, 0.72, 0.46)
+	if has_2k_t3d:
+		ta_grass.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/meadow_alb_ht.png") as Texture2D, "meadow_alb_ht", t3d_sz)
+		ta_grass.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/meadow_nrm_rgh.png") as Texture2D, "meadow_nrm_rgh", t3d_sz)
+		ta_grass.albedo_color = Color(0.64, 0.76, 0.50)
+		floor_pair = [ta_grass.albedo_texture, ta_grass.normal_texture]
 	else:
-		ta_grass.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png")
-		ta_grass.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png")
-		ta_grass.albedo_color = Color(0.55, 0.68, 0.42)
+		floor_pair = _pack_polyhaven_terrain_pair("forrest_ground_01")
+		if floor_pair.size() == 2:
+			ta_grass.albedo_texture = floor_pair[0]
+			ta_grass.normal_texture = floor_pair[1]
+			ta_grass.albedo_color = Color(0.60, 0.72, 0.46)
+		else:
+			ta_grass.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png", t3d_sz)
+			ta_grass.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png", t3d_sz)
+			ta_grass.albedo_color = Color(0.55, 0.68, 0.42)
 	ta_grass.uv_scale = 0.16
-	ta_grass.normal_depth = 1.15
+	ta_grass.normal_depth = 1.20
 	ta_grass.ao_strength = 0.65
 	ta_grass.detiling_rotation = 0.28
 	ta_grass.detiling_shift = 0.28
 	assets.set_texture_asset(0, ta_grass)
 
-	# Slot 1: Granite Cliff Rock (used only on steep slopes)
+	# Slot 1: Granite Cliff Rock (2K Rock058 or 1K fallback)
 	var ta_rock := Terrain3DTextureAsset.new()
 	ta_rock.name = "CliffRock"
 	ta_rock.id = 1
-	ta_rock.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D, "rock023_alb_ht.png")
-	ta_rock.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D, "rock023_nrm_rgh.png")
-	ta_rock.albedo_color = Color(0.50, 0.48, 0.45)
+	if has_2k_t3d:
+		ta_rock.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/cliff_alb_ht.png") as Texture2D, "cliff_alb_ht", t3d_sz)
+		ta_rock.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/cliff_nrm_rgh.png") as Texture2D, "cliff_nrm_rgh", t3d_sz)
+		ta_rock.albedo_color = Color(0.76, 0.74, 0.70)
+	else:
+		ta_rock.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D, "rock023_alb_ht.png", t3d_sz)
+		ta_rock.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D, "rock023_nrm_rgh.png", t3d_sz)
+		ta_rock.albedo_color = Color(0.50, 0.48, 0.45)
 	ta_rock.uv_scale = 0.10
-	ta_rock.normal_depth = 1.25
+	ta_rock.normal_depth = 1.30
 	ta_rock.ao_strength = 0.70
 	ta_rock.detiling_rotation = 0.22
 	ta_rock.detiling_shift = 0.22
 	assets.set_texture_asset(1, ta_rock)
 
-	# Slot 2: PolyHaven CC0 Coast Sand for Lake Shores
-	var sand_pair := _pack_polyhaven_terrain_pair("coast_sand_01")
-	if sand_pair.size() == 2:
+	# Slot 2: Coast Sand for Lake Shores (2K or 1K fallback)
+	if has_2k_t3d and ResourceLoader.exists("res://assets/textures/terrain_2k/sand_alb_ht.png"):
 		var ta_sand := Terrain3DTextureAsset.new()
 		ta_sand.name = "LakeSand"
 		ta_sand.id = 2
-		ta_sand.albedo_texture = sand_pair[0]
-		ta_sand.normal_texture = sand_pair[1]
-		ta_sand.albedo_color = Color(0.86, 0.80, 0.68)
+		ta_sand.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/sand_alb_ht.png") as Texture2D, "sand_alb_ht", t3d_sz)
+		ta_sand.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/sand_nrm_rgh.png") as Texture2D, "sand_nrm_rgh", t3d_sz)
+		ta_sand.albedo_color = Color(0.90, 0.84, 0.72)
 		ta_sand.uv_scale = 0.16
-		ta_sand.normal_depth = 1.0
+		ta_sand.normal_depth = 1.05
 		ta_sand.ao_strength = 0.55
 		assets.set_texture_asset(2, ta_sand)
+		sand_pair = [ta_sand.albedo_texture, ta_sand.normal_texture]
+	else:
+		sand_pair = _pack_polyhaven_terrain_pair("coast_sand_01")
+		if sand_pair.size() == 2:
+			var ta_sand := Terrain3DTextureAsset.new()
+			ta_sand.name = "LakeSand"
+			ta_sand.id = 2
+			ta_sand.albedo_texture = sand_pair[0]
+			ta_sand.normal_texture = sand_pair[1]
+			ta_sand.albedo_color = Color(0.86, 0.80, 0.68)
+			ta_sand.uv_scale = 0.16
+			ta_sand.normal_depth = 1.0
+			ta_sand.ao_strength = 0.55
+			assets.set_texture_asset(2, ta_sand)
 
-	# Slot 3: Mossy Pine Floor Accent
+	# Slot 3: Mossy Pine Floor Accent (2K Ground068 or 1K fallback)
 	var ta_moss := Terrain3DTextureAsset.new()
 	ta_moss.name = "MossyFloor"
 	ta_moss.id = 3
-	ta_moss.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png")
-	ta_moss.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png")
-	ta_moss.albedo_color = Color(0.52, 0.68, 0.38)
+	if has_2k_t3d and ResourceLoader.exists("res://assets/textures/terrain_2k/moss_alb_ht.png"):
+		ta_moss.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/moss_alb_ht.png") as Texture2D, "moss_alb_ht", t3d_sz)
+		ta_moss.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/moss_nrm_rgh.png") as Texture2D, "moss_nrm_rgh", t3d_sz)
+		ta_moss.albedo_color = Color(0.76, 0.88, 0.66)
+	else:
+		ta_moss.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png", t3d_sz)
+		ta_moss.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png", t3d_sz)
+		ta_moss.albedo_color = Color(0.52, 0.68, 0.38)
 	ta_moss.uv_scale = 0.14
-	ta_moss.normal_depth = 1.15
+	ta_moss.normal_depth = 1.20
 	ta_moss.ao_strength = 0.65
 	assets.set_texture_asset(3, ta_moss)
 
@@ -1341,6 +1380,14 @@ func _enforce_solid_cull_back(mesh: Mesh) -> void:
 				sm.cull_mode = BaseMaterial3D.CULL_BACK
 
 
+func _load_generated_flora(gen_path: String, node_name: String, fallback_path: String, max_tris: int, cell_sz: float) -> ArrayMesh:
+	if ResourceLoader.exists(gen_path):
+		var m := _extract_named_mesh(gen_path, node_name) if node_name != "" else _extract_merged_mesh(gen_path)
+		if m and m.get_surface_count() > 0:
+			return m
+	return _extract_decimated_flora_mesh(fallback_path, node_name, max_tris, cell_sz) if node_name != "" else _extract_merged_mesh(fallback_path)
+
+
 func _extract_decimated_flora_mesh(scene_path: String, node_name: String, max_face_verts: int, cell_size: float) -> ArrayMesh:
 	var m := _extract_named_mesh(scene_path, node_name)
 	if m and m.get_faces().size() > max_face_verts:
@@ -1354,6 +1401,12 @@ func _build_lakes_and_rocks() -> void:
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = load("res://shaders/water_lake.gdshader")
 	_water_mat.set_shader_parameter("sky_tint", Color(0.45, 0.72, 0.96, 1.0))
+	var w_nor := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
+	var w_foam := load("res://assets/textures/pbr_custom/water_ripples/diff.png") as Texture2D
+	if w_nor and w_foam:
+		_water_mat.set_shader_parameter("normal_tex", w_nor)
+		_water_mat.set_shader_parameter("foam_tex", w_foam)
+		_water_mat.set_shader_parameter("use_tex_maps", true)
 
 	var water_root := Node3D.new()
 	water_root.name = "LakesWater"
@@ -1417,14 +1470,19 @@ func _build_lakes_and_rocks() -> void:
 		w_mi.visibility_range_end = 250.0
 		water_root.add_child(w_mi)
 
-	# Decimated Photogrammetry Boulders & Low-poly Terrain3D Rocks along lakes & hillsides
+	# Pre-decimated Blender Photogrammetry Boulders & Textured PBR Rocks along lakes & hillsides
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8801
-	var boulder_raw := _extract_merged_mesh("res://assets/models/boulder_01/boulder_01.gltf")
-	var boulder_mesh := _decimate_mesh_grid(boulder_raw, 0.14) if boulder_raw else null
-	var rock_a_mesh := _extract_merged_mesh("res://assets/models/RockA.glb")
-	var rock_b_mesh := _extract_merged_mesh("res://assets/models/RockB.glb")
-	var rock_c_mesh := _extract_merged_mesh("res://assets/models/RockC.glb")
+	var boulder_mesh := _extract_merged_mesh("res://assets/models/generated/boulder_01.glb")
+	if boulder_mesh == null:
+		var boulder_raw := _extract_merged_mesh("res://assets/models/boulder_01/boulder_01.gltf")
+		boulder_mesh = _decimate_mesh_grid(boulder_raw, 0.14) if boulder_raw else null
+	var rock_a_mesh := _extract_merged_mesh("res://assets/models/generated/RockA.glb")
+	if rock_a_mesh == null: rock_a_mesh = _extract_merged_mesh("res://assets/models/RockA.glb")
+	var rock_b_mesh := _extract_merged_mesh("res://assets/models/generated/RockB.glb")
+	if rock_b_mesh == null: rock_b_mesh = _extract_merged_mesh("res://assets/models/RockB.glb")
+	var rock_c_mesh := _extract_merged_mesh("res://assets/models/generated/RockC.glb")
+	if rock_c_mesh == null: rock_c_mesh = _extract_merged_mesh("res://assets/models/RockC.glb")
 	_enforce_solid_cull_back(boulder_mesh)
 	_enforce_solid_cull_back(rock_a_mesh)
 	_enforce_solid_cull_back(rock_b_mesh)
@@ -1433,6 +1491,7 @@ func _build_lakes_and_rocks() -> void:
 	var b_tfs: Array[Transform3D] = []
 	var ra_tfs: Array[Transform3D] = []
 	var rb_tfs: Array[Transform3D] = []
+	var rc_tfs: Array[Transform3D] = []
 
 	for i in range(340):
 		var wx := rng.randf_range(-145.0, 145.0)
@@ -1450,7 +1509,7 @@ func _build_lakes_and_rocks() -> void:
 				rb_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.4, rng.randf() * TAU, rng.randf() * 0.4)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.25, wz)))
 			elif r_pick == 2 and rock_c_mesh:
 				var sc := rng.randf_range(0.22, 0.50)
-				rb_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.4, rng.randf() * TAU, rng.randf() * 0.4)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.22, wz)))
+				rc_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.4, rng.randf() * TAU, rng.randf() * 0.4)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.22, wz)))
 			elif boulder_mesh:
 				var sc := rng.randf_range(0.85, 2.2)
 				b_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.2, rng.randf() * TAU, rng.randf() * 0.2)).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.12, wz)))
@@ -1461,10 +1520,14 @@ func _build_lakes_and_rocks() -> void:
 		_rock_mms.append_array(_populate_chunked_mm("RockA", rock_a_mesh, null, ra_tfs, true, 100.0, 135.0, 6, true))
 	if rock_b_mesh and rb_tfs.size() > 0:
 		_rock_mms.append_array(_populate_chunked_mm("RockB", rock_b_mesh, null, rb_tfs, true, 100.0, 135.0, 6, true))
+	if rock_c_mesh and rc_tfs.size() > 0:
+		_rock_mms.append_array(_populate_chunked_mm("RockC", rock_c_mesh, null, rc_tfs, true, 100.0, 135.0, 6, true))
 
-	# Fallen mossy dead tree trunks (decimated ~50x faster!)
-	var trunk_raw := _extract_merged_mesh("res://assets/models/dead_tree_trunk/dead_tree_trunk.gltf")
-	var trunk_mesh := _decimate_mesh_grid(trunk_raw, 0.16) if trunk_raw else null
+	# Fallen mossy dead tree trunks (pre-decimated in Blender)
+	var trunk_mesh := _extract_merged_mesh("res://assets/models/generated/dead_tree_trunk.glb")
+	if trunk_mesh == null:
+		var trunk_raw := _extract_merged_mesh("res://assets/models/dead_tree_trunk/dead_tree_trunk.gltf")
+		trunk_mesh = _decimate_mesh_grid(trunk_raw, 0.16) if trunk_raw else null
 	_enforce_solid_cull_back(trunk_mesh)
 	var log_tfs: Array[Transform3D] = []
 	if trunk_mesh:
@@ -1652,10 +1715,7 @@ func _build_birch_or_autumn_preset(is_birch: bool) -> CosmoTreePreset:
 		fp_b.leaf_count = 10
 		fp_b.leaf_size = 1.80
 	if is_birch:
-		var bark_m := StandardMaterial3D.new()
-		bark_m.albedo_color = Color(0.58, 0.56, 0.52)
-		bark_m.roughness = 0.90
-		preset.trunk_material = bark_m
+		preset.trunk_material = PbrMat.make("bark_birch", Color(0.96, 0.96, 0.94), Vector3(1.0, 3.0, 1.0), 0.88, 0.0, false, 0.9)
 	var lmat := (load("res://addons/cosmo_tree_gen/materials/leaves_03.tres") as ShaderMaterial).duplicate() as ShaderMaterial
 	lmat.set_shader_parameter("albedo", Color(0.46, 0.64, 0.24) if is_birch else Color(0.76, 0.42, 0.14))
 	preset.foliage_material = lmat
@@ -1739,10 +1799,7 @@ func _build_tall_pine_preset() -> CosmoTreePreset:
 	lvl.angle = 72.0
 	lvl.length = 0.36
 	lvl.up_force = 0.18
-	var bark_m := StandardMaterial3D.new()
-	bark_m.albedo_color = Color(0.44, 0.26, 0.17)
-	bark_m.roughness = 0.92
-	preset.trunk_material = bark_m
+	preset.trunk_material = PbrMat.make("bark_pine", Color(0.96, 0.88, 0.84), Vector3(1.0, 3.5, 1.0), 0.94, 0.0, false, 0.95)
 	var fp_p := preset.foliage_params as CosmoFoliageParams
 	fp_p.leaf_count = 12
 	fp_p.leaf_size = 2.15
@@ -1808,6 +1865,7 @@ func _build_willow_preset() -> CosmoTreePreset:
 	lvl.length = 0.58
 	lvl.gnarl = 0.24
 	lvl.up_force = -0.68
+	preset.trunk_material = PbrMat.make("bark_willow", Color.WHITE, Vector3(1.0, 2.5, 1.0), 0.94, 0.0, false, 0.90)
 	var fp_w := preset.foliage_params as CosmoFoliageParams
 	fp_w.leaf_count = 14
 	fp_w.leaf_size = 2.10
@@ -1934,7 +1992,7 @@ func _build_cobblestone_and_trails() -> void:
 	road_col.add_child(road_cs)
 	rmi.add_child(road_col)
 
-	var step_mat := StandardMaterial3D.new(); step_mat.albedo_color = Color(0.46, 0.44, 0.40); step_mat.roughness = 0.92
+	var step_mat := PbrMat.make("rock_cliff", Color(0.82, 0.80, 0.76), Vector3(1.0, 1.0, 1.0), 0.90, 0.0, true)
 	var step_mesh := CylinderMesh.new(); step_mesh.top_radius = 0.65; step_mesh.bottom_radius = 0.72; step_mesh.height = 0.06; step_mesh.radial_segments = 7
 	if stone_tfs.size() > 0:
 		_populate_mm(MultiMeshInstance3D.new(), step_mesh, step_mat, stone_tfs, false)
@@ -1942,9 +2000,7 @@ func _build_cobblestone_and_trails() -> void:
 
 func _build_outdoor_gadgets() -> void:
 	# 1. Mirror Lake Wooden Dock Pier + Interactive Brass Duck Horn at (-39.0, 1.92, -16.0)
-	var wood_mat := StandardMaterial3D.new(); wood_mat.albedo_color = Color(0.42, 0.28, 0.16); wood_mat.roughness = 0.85
-	var wd := load("res://assets/textures/pbr/wood_planks_dirt/diff.jpg") as Texture2D
-	if wd: wood_mat.albedo_texture = wd
+	var wood_mat := PbrMat.make("wood_planks_dirt", Color(0.76, 0.64, 0.50), Vector3(2.2, 2.2, 1.0), 0.86, 0.0, true)
 	var pier := StaticBody3D.new(); pier.name = "MirrorLakePier"; pier.position = Vector3(-42.0, WATER_LEVEL + 0.35, -18.0); pier.rotation.y = 0.45
 	add_child(pier)
 	var pmesh := BoxMesh.new(); pmesh.size = Vector3(2.8, 0.22, 7.6)
@@ -1955,7 +2011,7 @@ func _build_outdoor_gadgets() -> void:
 			var post := MeshInstance3D.new(); var pm := CylinderMesh.new(); pm.top_radius = 0.12; pm.bottom_radius = 0.14; pm.height = 1.6; pm.radial_segments = 10; pm.rings = 1
 			post.mesh = pm; post.material_override = wood_mat; post.position = Vector3(px, -0.35, pz); pier.add_child(post)
 
-	var brass := StandardMaterial3D.new(); brass.albedo_color = Color(0.88, 0.70, 0.22); brass.metallic = 0.85; brass.roughness = 0.25
+	var brass := PbrMat.make("brass_aged", Color(1.0, 0.94, 0.76), Vector3.ONE, 0.28, 0.92)
 	var horn := MeshInstance3D.new(); var hm := CylinderMesh.new(); hm.top_radius = 0.22; hm.bottom_radius = 0.05; hm.height = 0.55; hm.radial_segments = 12; hm.rings = 1
 	horn.mesh = hm; horn.material_override = brass; horn.position = Vector3(1.15, 0.68, -2.8); horn.rotation_degrees = Vector3(72.0, 0.0, 0.0)
 	pier.add_child(horn)
@@ -1972,7 +2028,14 @@ func _build_outdoor_gadgets() -> void:
 	var smi := MeshInstance3D.new(); smi.mesh = stem_m; smi.material_override = StandardMaterial3D.new()
 	(smi.material_override as StandardMaterial3D).albedo_color = Color(0.92, 0.88, 0.78); smi.position = Vector3(0, 0.45, 0); shroom.add_child(smi)
 	var cap_m := SphereMesh.new(); cap_m.radius = 1.45; cap_m.height = 0.95; cap_m.radial_segments = 20; cap_m.rings = 10
-	var cap_mat := StandardMaterial3D.new(); cap_mat.albedo_color = Color(0.92, 0.22, 0.28); cap_mat.emission_enabled = true; cap_mat.emission = Color(0.75, 0.14, 0.24); cap_mat.emission_energy_multiplier = 0.65
+	var cap_mat := StandardMaterial3D.new(); cap_mat.albedo_color = Color(0.98, 0.84, 0.84); cap_mat.roughness = 0.45
+	var mcap_tex := load("res://assets/textures/pbr_custom/flora_aquatic/mushroom_diff.png") as Texture2D
+	if mcap_tex:
+		cap_mat.albedo_texture = mcap_tex
+		cap_mat.emission_texture = mcap_tex
+	else:
+		cap_mat.albedo_color = Color(0.92, 0.22, 0.28)
+	cap_mat.emission_enabled = true; cap_mat.emission = Color(0.75, 0.14, 0.24); cap_mat.emission_energy_multiplier = 0.55
 	var cmi := MeshInstance3D.new(); cmi.mesh = cap_m; cmi.material_override = cap_mat; cmi.position = Vector3(0, 0.95, 0); shroom.add_child(cmi)
 	var sh_body := StaticBody3D.new(); sh_body.collision_layer = 2; sh_body.collision_mask = 0; sh_body.position = Vector3(0, 1.0, 0)
 	var scs := CollisionShape3D.new(); var scyl := CylinderShape3D.new(); scyl.radius = 1.5; scyl.height = 1.6; scs.shape = scyl; sh_body.add_child(scs)
@@ -1984,8 +2047,7 @@ func _build_outdoor_gadgets() -> void:
 	var altar := Node3D.new(); altar.position = Vector3(40.0, wy, 22.0)
 	add_child(altar)
 	var stone_m := BoxMesh.new(); stone_m.size = Vector3(1.4, 1.35, 1.4)
-	var am := MeshInstance3D.new(); am.mesh = stone_m; am.material_override = StandardMaterial3D.new()
-	(am.material_override as StandardMaterial3D).albedo_color = Color(0.45, 0.47, 0.50); am.position = Vector3(0, 0.68, 0); altar.add_child(am)
+	var am := MeshInstance3D.new(); am.mesh = stone_m; am.material_override = PbrMat.make("travertine", Color(0.84, 0.86, 0.92), Vector3.ONE, 0.72, 0.0, true); am.position = Vector3(0, 0.68, 0); altar.add_child(am)
 	var orb_mat := StandardMaterial3D.new(); orb_mat.albedo_color = Color(0.32, 0.88, 1.0); orb_mat.emission_enabled = true; orb_mat.emission = Color(0.32, 0.88, 1.0); orb_mat.emission_energy_multiplier = 2.2
 	_weather_orb = MeshInstance3D.new(); var om := SphereMesh.new(); om.radius = 0.42; om.height = 0.84; om.radial_segments = 18; om.rings = 9
 	_weather_orb.mesh = om; _weather_orb.material_override = orb_mat; _weather_orb.position = Vector3(0, 1.85, 0); altar.add_child(_weather_orb)
@@ -2051,11 +2113,9 @@ func _build_cosmo_forest() -> void:
 	var tree_collider_pts: Array[Vector3] = []
 	var ph_tfs: Array[Transform3D] = []
 	var shrub_mesh: ArrayMesh = _build_mesh_reg(func():
-		var sr := _extract_merged_mesh("res://assets/models/shrub_01/shrub_01.gltf")
-		if sr == null:
-			return null
-		var sm := _decimate_mesh_grid(sr, 0.055)
-		_wrap_mesh_interactive(sm, Color(0.92, 1.0, 0.88), 2.4, 0.72, 0.14, 0.42, "bush")
+		var sm := _load_generated_flora("res://assets/models/generated/shrub_01.glb", "", "res://assets/models/shrub_01/shrub_01.gltf", 2200, 0.055)
+		if sm:
+			_wrap_mesh_interactive(sm, Color(0.92, 1.0, 0.88), 2.4, 0.72, 0.14, 0.42, "bush")
 		return sm
 	, true)
 
@@ -2187,18 +2247,31 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	var sgt_script := load("res://addons/simplegrasstextured/grass.gd") as GDScript
 	var grass_cells: Dictionary = {}
 	if sgt_script:
-		var sgt_mesh := load("res://addons/simplegrasstextured/default_mesh.tres") as Mesh
+		var sgt_mesh: Mesh = _extract_merged_mesh("res://assets/models/generated/grass_tuft.glb")
+		if sgt_mesh == null:
+			sgt_mesh = load("res://addons/simplegrasstextured/default_mesh.tres") as Mesh
 		var grass_mat := ShaderMaterial.new()
 		grass_mat.shader = load("res://shaders/interactive_plant.gdshader") as Shader
 		grass_mat.set_shader_parameter("use_albedo_tex", true)
-		grass_mat.set_shader_parameter("albedo_tex", load("res://addons/simplegrasstextured/textures/grassbushcc008.png") as Texture2D)
-		grass_mat.set_shader_parameter("albedo_tint", Color(0.46, 0.76, 0.30))
-		grass_mat.set_shader_parameter("alpha_cutoff", 0.44)
+		var tuft_diff := load("res://assets/textures/pbr_custom/grass_tuft/diff.png") as Texture2D
+		var tuft_nor := load("res://assets/textures/pbr_custom/grass_tuft/nor.png") as Texture2D
+		var using_3d_tuft := (sgt_mesh != load("res://addons/simplegrasstextured/default_mesh.tres"))
+		if tuft_diff:
+			grass_mat.set_shader_parameter("albedo_tex", tuft_diff)
+			grass_mat.set_shader_parameter("albedo_tint", Color(0.84, 0.92, 0.78))
+		else:
+			grass_mat.set_shader_parameter("albedo_tex", load("res://addons/simplegrasstextured/textures/grassbushcc008.png") as Texture2D)
+			grass_mat.set_shader_parameter("albedo_tint", Color(0.46, 0.76, 0.30))
+		if tuft_nor:
+			grass_mat.set_shader_parameter("use_normal_tex", true)
+			grass_mat.set_shader_parameter("normal_tex", tuft_nor)
+		grass_mat.set_shader_parameter("alpha_cutoff", 0.0 if using_3d_tuft else 0.44)
 		grass_mat.set_shader_parameter("mesh_height", 1.0)
+		grass_mat.set_shader_parameter("roughness_val", 0.74)
 		grass_mat.set_shader_parameter("bend_radius", 1.9)
 		grass_mat.set_shader_parameter("bend_strength", 0.65)
 		grass_mat.set_shader_parameter("wind_strength", 0.16)
-		grass_mat.set_shader_parameter("sss_strength", 0.50)
+		grass_mat.set_shader_parameter("sss_strength", 0.48)
 		grass_mat.set_meta("fol_group", "grass")
 		_foliage_mats.append(grass_mat)
 
@@ -2215,9 +2288,9 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.45 or h > 48.0: continue
 			if absf(sample_height(wx + 1.0, wz) - h) > 1.65 or absf(sample_height(wx, wz + 1.0) - h) > 1.65:
 				continue
-			var sc := rng.randf_range(0.80, 1.68)
+			var sc := rng.randf_range(0.64, 1.16)
 			var rot := rng.randf() * TAU
-			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(1.22 * sc, 0.94 * sc, 1.22 * sc))
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(1.12 * sc, 0.42 * sc, 1.12 * sc))
 			var sgx := clampi(int((wx + 224.0) / 18.667), 0, 23)
 			var sgz := clampi(int((wz + 224.0) / 18.667), 0, 23)
 			var gk := Vector2i(sgx, sgz)
@@ -2267,7 +2340,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		var f_tint: Color = fern_tints[fern_idx % fern_tints.size()]
 		fern_idx += 1
 		var fmesh := _build_mesh_reg(func():
-			var fm := _extract_decimated_flora_mesh("res://assets/models/fern_02/fern_02.gltf", f_name, 1350, 0.035)
+			var fm := _load_generated_flora("res://assets/models/generated/fern_02.glb", f_name, "res://assets/models/fern_02/fern_02.gltf", 1350, 0.035)
 			if fm: _wrap_mesh_interactive(fm, f_tint, 2.1, 0.68, 0.14, 0.45)
 			return fm
 		, true)
@@ -2284,10 +2357,10 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			fern_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
 		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 18, true))
 
-	# 3. Diverse Meadow Flora (valley + outskirt meadows)
-	for fl_name: String in ["flower_gazania_a_LOD0", "flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0"]:
+	# 3. Diverse Meadow Flora (Poly Haven Photogrammetry Scans + Upgraded Botanical Wildflowers)
+	for fl_name: String in ["flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0", "flower_gazania_g_LOD0"]:
 		var flm := _build_mesh_reg(func():
-			var m := _extract_decimated_flora_mesh("res://assets/models/flower_gazania/flower_gazania.gltf", fl_name, 1200, 0.020)
+			var m := _load_generated_flora("res://assets/models/generated/flower_gazania.glb", fl_name, "res://assets/models/flower_gazania/flower_gazania.gltf", 1200, 0.020)
 			if m: _wrap_mesh_interactive(m, Color(0.98, 0.94, 0.88), 1.95, 0.68, 0.16, 0.0)
 			return m
 		, true)
@@ -2303,23 +2376,64 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				if _is_near_road_or_track(wx, wz, 2.5): continue
 				var h := sample_height(wx, wz)
 				if h < WATER_LEVEL + 0.50 or h > 46.0: continue
-				var sc := rng.randf_range(0.65, 1.18)
+				var sc := rng.randf_range(0.62, 1.05)
 				fl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if fl_tfs.size() > 0:
 			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 18, true))
 
+	var ph_flower_specs := [
+		["dandelion_01", ["dandelion_01_a_LOD1", "dandelion_01_b_LOD1", "dandelion_01_c_LOD0", "dandelion_01_d_LOD0"], 75, 5, Vector2(1.00, 1.60)],
+		["flower_empodium", ["flower_empodium_a_LOD0", "flower_empodium_b_LOD0", "flower_empodium_c_LOD0"], 70, 5, Vector2(0.78, 1.25)],
+		["celandine_01", ["celandine_01_a_LOD0", "celandine_01_b_LOD0", "celandine_01_c_LOD0", "celandine_01_d_LOD0"], 68, 5, Vector2(0.85, 1.35)],
+		["periwinkle_plant", ["periwinkle_plant_01_LOD0", "periwinkle_plant_02_LOD0", "periwinkle_plant_03_LOD0"], 58, 4, Vector2(0.55, 0.92)],
+		["shrub_sorrel_01", ["shrub_sorrel_01_b", "shrub_sorrel_01_d", "shrub_sorrel_01_e"], 65, 5, Vector2(1.20, 1.85)],
+	]
+	for phs: Array in ph_flower_specs:
+		var glb_path := "res://assets/models/generated/%s.glb" % str(phs[0])
+		if not ResourceLoader.exists(glb_path):
+			continue
+		for node_nm: String in (phs[1] as Array):
+			var phm := _build_mesh_reg(func():
+				var m := _extract_named_mesh(glb_path, node_nm)
+				if m: _wrap_mesh_interactive(m, Color(0.96, 0.98, 0.92), 1.9, 0.65, 0.16, 0.0, "flora")
+				return m
+			, true)
+			if phm == null:
+				continue
+			var p_tfs: Array[Transform3D] = []
+			for _c in range(int(phs[2])):
+				var cx := rng.randf_range(-216.0, 216.0)
+				var cz := rng.randf_range(-216.0, 216.0)
+				for _k in range(int(phs[3])):
+					var wx := cx + rng.randf_range(-3.6, 3.6)
+					var wz := cz + rng.randf_range(-3.6, 3.6)
+					if _is_near_road_or_track(wx, wz, 2.5): continue
+					var h := sample_height(wx, wz)
+					if h < WATER_LEVEL + 0.48 or h > 46.0: continue
+					var sr_ph: Vector2 = phs[4]
+					var sc := rng.randf_range(sr_ph.x, sr_ph.y)
+					p_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
+			if p_tfs.size() > 0:
+				_flower_mms.append_array(_populate_chunked_mm("PHFlower_" + node_nm, phm, null, p_tfs, false, 58.0, 220.0, 18, true))
+
 	var wild_specs := [
-		["BlueLupine", 0, Color(0.32, 0.40, 0.95), 135, 6, Vector2(0.85, 1.45)],
-		["WhiteChamomile", 1, Color(0.97, 0.96, 0.90), 140, 7, Vector2(0.80, 1.38)],
-		["CrimsonPoppy", 2, Color(0.88, 0.20, 0.30), 115, 5, Vector2(0.82, 1.35)],
-		["WildLavender", 0, Color(0.58, 0.32, 0.86), 120, 6, Vector2(0.75, 1.28)],
-		["MeadowButtercup", 1, Color(0.98, 0.82, 0.18), 125, 6, Vector2(0.75, 1.24)],
-		["PinkFireweed", 0, Color(0.92, 0.34, 0.62), 108, 5, Vector2(0.95, 1.55)],
-		["BlueForgetMeNot", 1, Color(0.38, 0.68, 0.98), 115, 7, Vector2(0.68, 1.12)]
+		["BlueLupine", 0, Color(0.44, 0.56, 1.00), 135, 6, Vector2(0.62, 1.02)],
+		["WhiteChamomile", 1, Color(0.99, 0.98, 0.94), 140, 7, Vector2(0.65, 1.05)],
+		["CrimsonPoppy", 2, Color(0.96, 0.24, 0.28), 115, 5, Vector2(0.65, 1.02)],
+		["WildLavender", 0, Color(0.72, 0.48, 0.98), 120, 6, Vector2(0.60, 0.98)],
+		["MeadowButtercup", 1, Color(1.00, 0.86, 0.18), 125, 6, Vector2(0.62, 1.00)],
+		["PinkFireweed", 0, Color(0.98, 0.48, 0.76), 108, 5, Vector2(0.68, 1.08)],
+		["BlueForgetMeNot", 1, Color(0.48, 0.80, 1.00), 115, 7, Vector2(0.62, 0.98)]
 	]
 	for ws_def: Array in wild_specs:
 		var w_name := str(ws_def[0])
 		var wm := _build_mesh_reg(func():
+			var glb_p := "res://assets/models/generated/flora/%s.glb" % w_name
+			if ResourceLoader.exists(glb_p):
+				var gm := _extract_merged_mesh(glb_p)
+				if gm and gm.get_surface_count() > 0:
+					_wrap_mesh_interactive(gm, Color.WHITE, 2.0, 0.68, 0.16, 0.0, "flora")
+					return gm
 			return _make_wildflower_mesh(ws_def[2] as Color, int(ws_def[1]))
 		, true)
 		var wtfs: Array[Transform3D] = []
@@ -2338,11 +2452,11 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		if wtfs.size() > 0:
 			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 18, true))
 
-	# 4. 7 Varied Grass Clump Species + PolyHaven Moss Clusters out to edges
-	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_large_a_LOD0", "grass_medium_01_small_a_LOD0"]:
+	# 4. Varied Poly Haven Meadow Grass Clumps + Moss Clusters
+	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_small_a_LOD0"]:
 		var clm := _build_mesh_reg(func():
-			var m := _extract_decimated_flora_mesh("res://assets/models/grass_medium_01/grass_medium_01.gltf", cl_name, 1350, 0.032)
-			if m: _wrap_mesh_interactive(m, Color(0.90, 1.02, 0.84), 2.0, 0.65, 0.16, 0.36)
+			var m := _load_generated_flora("res://assets/models/generated/grass_medium_01.glb", cl_name, "res://assets/models/grass_medium_01/grass_medium_01.gltf", 1350, 0.032)
+			if m: _wrap_mesh_interactive(m, Color(0.88, 0.96, 0.82), 2.0, 0.65, 0.16, 0.36)
 			return m
 		, true)
 		if clm == null: continue
@@ -2353,13 +2467,38 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if _is_near_road_or_track(wx, wz, 2.4): continue
 			var h := sample_height(wx, wz)
 			if h < WATER_LEVEL + 0.42 or h > 47.0: continue
-			var sc := rng.randf_range(1.6, 3.2)
+			var sc := rng.randf_range(1.25, 2.15)
 			cl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
 		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 18, true))
+
+	if ResourceLoader.exists("res://assets/models/generated/grass_medium_02.glb"):
+		for g2_name: String in ["grass_medium_02_b", "grass_medium_02_c", "grass_medium_02_d", "grass_medium_02_e"]:
+			var g2m := _build_mesh_reg(func():
+				var m := _extract_named_mesh("res://assets/models/generated/grass_medium_02.glb", g2_name)
+				if m: _wrap_mesh_interactive(m, Color(0.88, 0.96, 0.80), 2.0, 0.65, 0.16, 0.0, "grass")
+				return m
+			, true)
+			if g2m == null: continue
+			var g2_tfs: Array[Transform3D] = []
+			for _i in range(2400):
+				var wx := rng.randf_range(-220.0, 220.0)
+				var wz := rng.randf_range(-220.0, 220.0)
+				if _is_near_road_or_track(wx, wz, 2.4): continue
+				var h := sample_height(wx, wz)
+				if h < WATER_LEVEL + 0.42 or h > 47.0: continue
+				var sc := rng.randf_range(1.15, 2.10)
+				g2_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
+			_grass_clump_mms.append_array(_populate_chunked_mm("GrassMeadow02_" + g2_name, g2m, null, g2_tfs, false, 62.0, 222.0, 18, true))
 
 	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 1400], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 1500]]:
 		var eg_name := str(extra_g[0])
 		var eg_mesh := _build_mesh_reg(func():
+			var glb_p := "res://assets/models/generated/flora/%s.glb" % eg_name
+			if ResourceLoader.exists(glb_p):
+				var gm := _extract_merged_mesh(glb_p)
+				if gm and gm.get_surface_count() > 0:
+					_wrap_mesh_interactive(gm, Color.WHITE, 2.0, 0.72, 0.22, 0.0, "flora")
+					return gm
 			return _make_grass_variety_mesh(extra_g[1] as Color, float(extra_g[2]), int(extra_g[3]))
 		, true)
 		var eg_tfs: Array[Transform3D] = []
@@ -2375,9 +2514,8 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 18, true))
 
 	var moss_mesh := _build_mesh_reg(func():
-		var mr := _extract_merged_mesh("res://assets/models/moss_01/moss_01.gltf")
-		if mr == null: return null
-		var mm := _decimate_mesh_grid(mr, 0.03) if mr.get_faces().size() > 2400 else mr
+		var mm := _load_generated_flora("res://assets/models/generated/moss_01.glb", "", "res://assets/models/moss_01/moss_01.gltf", 2400, 0.03)
+		if mm == null: return null
 		_wrap_mesh_interactive(mm, Color(0.84, 0.98, 0.78), 1.6, 0.25, 0.04, 0.0)
 		return mm
 	, true)
@@ -2400,8 +2538,15 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 18, true))
 
 	# 5. Floating Lake Water Lilies & Organic Marsh Reed Clusters
-	var lily_pad := CylinderMesh.new(); lily_pad.top_radius = 0.42; lily_pad.bottom_radius = 0.42; lily_pad.height = 0.03; lily_pad.radial_segments = 9
-	var lily_mat := StandardMaterial3D.new(); lily_mat.albedo_color = Color(0.14, 0.44, 0.16); lily_mat.roughness = 0.55
+	var lily_mesh: Mesh = _extract_merged_mesh("res://assets/models/generated/flora/water_lily.glb")
+	var lily_mat: Material = null
+	var lily_y := WATER_LEVEL + 0.008
+	if lily_mesh == null:
+		var lily_pad := CylinderMesh.new(); lily_pad.top_radius = 0.42; lily_pad.bottom_radius = 0.42; lily_pad.height = 0.03; lily_pad.radial_segments = 9
+		lily_mesh = lily_pad
+		var lm := StandardMaterial3D.new(); lm.albedo_color = Color(0.14, 0.44, 0.16); lm.roughness = 0.55
+		lily_mat = lm
+		lily_y = WATER_LEVEL + 0.03
 	var lily_tfs: Array[Transform3D] = []
 	for lake_c: Vector2 in [Vector2(-68.0, -28.0), Vector2(72.0, 34.0), Vector2(25.5, 54.0)]:
 		for _k in range(28):
@@ -2411,22 +2556,33 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var lz := lake_c.y + sin(ang) * rad
 			if sample_height(lx, lz) < WATER_LEVEL - 0.25:
 				var sc := rng.randf_range(0.65, 1.45)
-				lily_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, 1.0, sc)), Vector3(lx, WATER_LEVEL + 0.03, lz)))
+				lily_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(lx, lily_y, lz)))
 	if lily_tfs.size() > 0:
-		_flower_mms.append_array(_populate_chunked_mm("WaterLily", lily_pad, lily_mat, lily_tfs, false, 65.0, 120.0, 3, true))
+		_flower_mms.append_array(_populate_chunked_mm("WaterLily", lily_mesh, lily_mat, lily_tfs, false, 65.0, 120.0, 3, true))
 
 	# 5b. Swaying Underwater Lake Algae / Kelp Tufts
-	var algae_blade := CylinderMesh.new()
-	algae_blade.top_radius = 0.010; algae_blade.bottom_radius = 0.055; algae_blade.height = 1.0; algae_blade.radial_segments = 4
-	var algae_mat := ShaderMaterial.new()
-	algae_mat.shader = load("res://shaders/foliage_wind.gdshader")
-	algae_mat.set_shader_parameter("color_base", Color(0.06, 0.26, 0.12))
-	algae_mat.set_shader_parameter("color_tip", Color(0.24, 0.66, 0.30))
-	algae_mat.set_shader_parameter("wind_speed", 1.25)
-	algae_mat.set_shader_parameter("wind_strength", 0.15)
-	algae_mat.set_shader_parameter("is_grass_blade", true)
-	algae_mat.set_meta("fol_group", "flora")
-	_foliage_mats.append(algae_mat)
+	var algae_gen := _extract_merged_mesh("res://assets/models/generated/flora/underwater_algae.glb")
+	var algae_mesh: Mesh = null
+	var algae_mat: Material = null
+	var algae_pivot_k := 0.0
+	if algae_gen and algae_gen.get_surface_count() > 0:
+		_wrap_mesh_interactive(algae_gen, Color(0.75, 0.96, 0.80), 1.6, 0.45, 0.20, 0.0, "flora")
+		algae_mesh = algae_gen
+	else:
+		var algae_blade := CylinderMesh.new()
+		algae_blade.top_radius = 0.010; algae_blade.bottom_radius = 0.055; algae_blade.height = 1.0; algae_blade.radial_segments = 4
+		algae_mesh = algae_blade
+		var am := ShaderMaterial.new()
+		am.shader = load("res://shaders/foliage_wind.gdshader")
+		am.set_shader_parameter("color_base", Color(0.06, 0.26, 0.12))
+		am.set_shader_parameter("color_tip", Color(0.24, 0.66, 0.30))
+		am.set_shader_parameter("wind_speed", 1.25)
+		am.set_shader_parameter("wind_strength", 0.15)
+		am.set_shader_parameter("is_grass_blade", true)
+		am.set_meta("fol_group", "flora")
+		_foliage_mats.append(am)
+		algae_mat = am
+		algae_pivot_k = 0.45
 
 	var algae_tfs: Array[Transform3D] = []
 	var algae_zones := [
@@ -2453,13 +2609,20 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 					if bh < WATER_LEVEL - 0.30:
 						var sy := minf(rng.randf_range(0.45, 1.35), max_h)
 						var sx := rng.randf_range(0.8, 1.4)
-						algae_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))).scaled(Vector3(sx, sy, sx)), Vector3(bx, bh + sy * 0.45, bz)))
+						algae_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))).scaled(Vector3(sx, sy, sx)), Vector3(bx, bh + (sy * algae_pivot_k if algae_pivot_k > 0.0 else -0.02), bz)))
 	if algae_tfs.size() > 0:
-		_flower_mms.append_array(_populate_chunked_mm("UnderwaterAlgae", algae_blade, algae_mat, algae_tfs, false, 70.0, 120.0, 3, true))
+		_flower_mms.append_array(_populate_chunked_mm("UnderwaterAlgae", algae_mesh, algae_mat, algae_tfs, false, 70.0, 120.0, 3, true))
 
 	# Forest Red-Cap Mushrooms
-	var sh_cap := SphereMesh.new(); sh_cap.radius = 0.18; sh_cap.height = 0.16; sh_cap.radial_segments = 8; sh_cap.rings = 5
-	var sh_mat := StandardMaterial3D.new(); sh_mat.albedo_color = Color(0.82, 0.16, 0.14); sh_mat.roughness = 0.55
+	var sh_mesh: Mesh = _extract_merged_mesh("res://assets/models/generated/flora/forest_mushroom.glb")
+	var sh_mat: Material = null
+	var sh_pivot_k := -0.02
+	if sh_mesh == null:
+		var sh_cap := SphereMesh.new(); sh_cap.radius = 0.18; sh_cap.height = 0.16; sh_cap.radial_segments = 8; sh_cap.rings = 5
+		sh_mesh = sh_cap
+		var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.82, 0.16, 0.14); sm.roughness = 0.55
+		sh_mat = sm
+		sh_pivot_k = 0.08
 	var sh_tfs: Array[Transform3D] = []
 	for _m in range(140):
 		var wx := rng.randf_range(-90.0, 90.0)
@@ -2468,24 +2631,32 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		var h := sample_height(wx, wz)
 		if h > WATER_LEVEL + 1.1:
 			var sc := rng.randf_range(0.6, 1.5)
-			sh_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(sc, sc, sc)), Vector3(wx, h + 0.08 * sc, wz)))
+			sh_tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h + (sh_pivot_k * sc if sh_pivot_k > 0.0 else sh_pivot_k), wz)))
 	if sh_tfs.size() > 0:
-		_flower_mms.append_array(_populate_chunked_mm("ForestMushroom", sh_cap, sh_mat, sh_tfs, false, 45.0, 95.0, 3, true))
+		_flower_mms.append_array(_populate_chunked_mm("ForestMushroom", sh_mesh, sh_mat, sh_tfs, false, 45.0, 95.0, 3, true))
 
 	# 6. Clustered Organic Lakeside Reeds
-	var reed_mesh := CylinderMesh.new()
-	reed_mesh.top_radius = 0.014
-	reed_mesh.bottom_radius = 0.042
-	reed_mesh.height = 1.65
-	reed_mesh.radial_segments = 5
-	var reed_mat := ShaderMaterial.new()
-	reed_mat.shader = load("res://shaders/foliage_wind.gdshader")
-	reed_mat.set_shader_parameter("color_base", Color(0.16, 0.28, 0.09))
-	reed_mat.set_shader_parameter("color_tip", Color(0.45, 0.38, 0.16))
-	reed_mat.set_shader_parameter("is_grass_blade", false)
-	reed_mat.set_shader_parameter("is_cattail_reed", true)
-	reed_mat.set_meta("fol_group", "reed")
-	_foliage_mats.append(reed_mat)
+	var reed_gen := _extract_merged_mesh("res://assets/models/generated/flora/cattail_reed.glb")
+	var reed_mesh: Mesh = null
+	var reed_mat: Material = null
+	var reed_pivot_k := 0.0
+	if reed_gen and reed_gen.get_surface_count() > 0:
+		_wrap_mesh_interactive(reed_gen, Color.WHITE, 2.2, 0.65, 0.20, 0.0, "reed")
+		reed_mesh = reed_gen
+	else:
+		var rm := CylinderMesh.new()
+		rm.top_radius = 0.014; rm.bottom_radius = 0.042; rm.height = 1.65; rm.radial_segments = 5
+		reed_mesh = rm
+		var rmat := ShaderMaterial.new()
+		rmat.shader = load("res://shaders/foliage_wind.gdshader")
+		rmat.set_shader_parameter("color_base", Color(0.16, 0.28, 0.09))
+		rmat.set_shader_parameter("color_tip", Color(0.45, 0.38, 0.16))
+		rmat.set_shader_parameter("is_grass_blade", false)
+		rmat.set_shader_parameter("is_cattail_reed", true)
+		rmat.set_meta("fol_group", "reed")
+		_foliage_mats.append(rmat)
+		reed_mat = rmat
+		reed_pivot_k = 0.60
 
 	var reed_tfs: Array[Transform3D] = []
 	for _c in range(95):
@@ -2502,7 +2673,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var h := sample_height(wx, wz)
 			if h >= WATER_LEVEL - 0.45 and h <= WATER_LEVEL + 0.65:
 				var sc := rng.randf_range(0.55, 1.38)
-				reed_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.14, 0.14), rng.randf() * TAU, rng.randf_range(-0.14, 0.14))).scaled(Vector3(sc, sc, sc)), Vector3(wx, h + 0.60 * sc, wz)))
+				reed_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.14, 0.14), rng.randf() * TAU, rng.randf_range(-0.14, 0.14))).scaled(Vector3(sc, sc, sc)), Vector3(wx, h + (reed_pivot_k * sc if reed_pivot_k > 0.0 else -0.04), wz)))
 	_reed_mm = _populate_mm(MultiMeshInstance3D.new(), reed_mesh, reed_mat, reed_tfs, false, true)
 	_reed_mm.visibility_range_end = 95.0
 
@@ -2562,6 +2733,7 @@ func _wrap_mesh_interactive(mesh: ArrayMesh, tint: Color, bend_radius: float, be
 		if src_mat is StandardMaterial3D:
 			var sm := src_mat as StandardMaterial3D
 			final_tint = sm.albedo_color * tint
+			sh_mat.set_shader_parameter("roughness_val", sm.roughness)
 			if sm.albedo_texture:
 				sh_mat.set_shader_parameter("use_albedo_tex", true)
 				sh_mat.set_shader_parameter("albedo_tex", sm.albedo_texture)

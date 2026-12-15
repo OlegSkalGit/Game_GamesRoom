@@ -80,6 +80,10 @@ for %%F in (
     "shaders\painting_canvas.gdshader"
     "shaders\searchlight_beam.gdshader"
     "assets\textures\python3d\ground_quantum.png"
+    "assets\textures\terrain_2k\meadow_alb_ht.png"
+    "assets\textures\pbr_custom\track_asphalt\diff.png"
+    "assets\models\generated\grass_tuft.glb"
+    "assets\models\generated\f1_car\f1_chassis.glb"
 ) do (
     if not exist "%GAME_DIR%\%%~F" set "NEED_REPO=1"
 )
@@ -135,6 +139,8 @@ rem ============================================================
 rem 4. Download missing PBR textures, nature GLTFs & animal GLBs
 rem ============================================================
 call :FETCH_ALL_ASSETS
+if errorlevel 1 goto :FAIL_END
+call :RUN_ASSET_PIPELINE
 if errorlevel 1 goto :FAIL_END
 
 rem ============================================================
@@ -302,6 +308,10 @@ for %%F in (
     "models\RockC.glb"
     "textures\pbr\forrest_ground_01\diff.jpg"
     "textures\pbr\denim_fabric\rough.jpg"
+    "textures\pbr\bark_pine\diff.jpg"
+    "textures\pbr\travertine\diff.jpg"
+    "textures\pbr\rock_cliff\diff.jpg"
+    "textures\pbr\track_asphalt_base\diff.jpg"
     "models\fern_02\fern_02.gltf"
     "models\dead_tree_trunk\textures\dead_tree_trunk_arm_1k.jpg"
     "models\shrub_01\shrub_01.gltf"
@@ -324,9 +334,31 @@ for %%F in (RockA.glb RockB.glb RockC.glb) do (
 )
 
 for %%T in (forrest_ground_01 coast_sand_01 marble_01 wood_planks_dirt herringbone_parquet american_walnut_veneer painted_plaster_wall fabric_leather_02 denim_fabric) do (
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_diff_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\diff.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_nor_gl_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\nor.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_rough_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\rough.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_diff_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\diff.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_nor_gl_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\nor.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_rough_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\rough.jpg" || exit /b 1
+)
+call :FETCH_PH_ALIAS bark_brown bark_brown_01 2k || exit /b 1
+call :FETCH_PH_ALIAS bark_pine chinese_cedar_bark 2k || exit /b 1
+call :FETCH_PH_ALIAS bark_willow bark_willow 2k || exit /b 1
+
+for %%A in (
+    "Travertine009 travertine"
+    "Concrete034 concrete_clean"
+    "RoofingTiles003 roof_slate"
+    "Wood049 oak_wood"
+    "Leather037 leather_fine"
+    "Fabric087 fabric_velvet"
+    "Metal055A iron_wrought"
+    "Metal009 steel_brushed"
+    "Metal041A steel_clean"
+    "Carpet016 carpet_rug"
+    "Rock058 rock_cliff"
+    "Rock064 rock_mossy"
+    "Ground068 moss_ground"
+    "Asphalt033 track_asphalt_base"
+) do (
+    call :FETCH_ACG %%~A || exit /b 1
 )
 
 for %%M in (fern_02 flower_gazania grass_medium_01 boulder_01 dead_tree_trunk) do (
@@ -353,6 +385,41 @@ call :FETCH "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/mode
 call :FETCH "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Horse.glb" "%ASSETS_DIR%\models\animals\Horse.glb" || exit /b 1
 call :FETCH "https://raw.githubusercontent.com/Vuena/free-low-poly-animals-cc0/main/GLB/animal_owl.glb" "%ASSETS_DIR%\models\animals\animal_owl.glb" || exit /b 1
 call :FETCH "https://raw.githubusercontent.com/Vuena/free-low-poly-animals-cc0/main/GLB/animal_fox.glb" "%ASSETS_DIR%\models\animals\animal_fox.glb" || exit /b 1
+exit /b 0
+
+:FETCH_PH_ALIAS
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_diff_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\diff.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_nor_gl_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\nor.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_rough_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\rough.jpg" || exit /b 1
+exit /b 0
+
+:FETCH_ACG
+if exist "%ASSETS_DIR%\textures\pbr\%~2\diff.jpg" if exist "%ASSETS_DIR%\textures\pbr\%~2\nor.jpg" if exist "%ASSETS_DIR%\textures\pbr\%~2\rough.jpg" exit /b 0
+echo   -^> %~1_2K-JPG.zip (%~2)
+if not exist "%TMP_DIR%" mkdir "%TMP_DIR%"
+if exist "%TMP_DIR%\acg_%~1" rmdir /s /q "%TMP_DIR%\acg_%~1"
+mkdir "%TMP_DIR%\acg_%~1"
+curl.exe -fsSL --retry 3 -A "GameSetup/1.0" "https://ambientcg.com/get?file=%~1_2K-JPG.zip" -o "%TMP_DIR%\acg_%~1.zip"
+if errorlevel 1 (
+    if exist "%TMP_DIR%\acg_%~1.zip" del /f /q "%TMP_DIR%\acg_%~1.zip"
+    if exist "%TMP_DIR%\acg_%~1" rmdir /s /q "%TMP_DIR%\acg_%~1"
+    echo [ERROR] Failed downloading ambientCG %~1
+    exit /b 1
+)
+call :UNZIP "%TMP_DIR%\acg_%~1.zip" "%TMP_DIR%\acg_%~1"
+if errorlevel 1 exit /b 1
+if not exist "%ASSETS_DIR%\textures\pbr\%~2" mkdir "%ASSETS_DIR%\textures\pbr\%~2"
+for %%F in ("%TMP_DIR%\acg_%~1\*_Color.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\diff.jpg" >nul
+for %%F in ("%TMP_DIR%\acg_%~1\*_NormalGL.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\nor.jpg" >nul
+for %%F in ("%TMP_DIR%\acg_%~1\*_Roughness.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\rough.jpg" >nul
+for %%F in ("%TMP_DIR%\acg_%~1\*_Metalness.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\metal.jpg" >nul
+for %%F in ("%TMP_DIR%\acg_%~1\*_AmbientOcclusion.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\ao.jpg" >nul
+for %%F in ("%TMP_DIR%\acg_%~1\*_Displacement.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\disp.jpg" >nul
+rmdir /s /q "%TMP_DIR%\acg_%~1" 2>nul
+del /f /q "%TMP_DIR%\acg_%~1.zip" 2>nul
+if not exist "%ASSETS_DIR%\textures\pbr\%~2\diff.jpg" exit /b 1
+if not exist "%ASSETS_DIR%\textures\pbr\%~2\nor.jpg" exit /b 1
+set "NEED_IMPORT=1"
 exit /b 0
 
 :FETCH
@@ -502,6 +569,38 @@ set "CFG_JS=%TEMP%\gamesroom_cfg_%RANDOM%.js"
 >> "%CFG_JS%" echo }
 exit /b 0
 
+:RUN_ASSET_PIPELINE
+set "NEED_PIPELINE=0"
+for %%P in (
+    "textures\terrain_2k\meadow_alb_ht.png"
+    "textures\pbr_custom\track_asphalt\diff.png"
+    "textures\pbr_custom\labyrinth_wall\diff.png"
+    "textures\python3d\ground_forest_nor.png"
+    "models\generated\grass_tuft.glb"
+    "models\generated\f1_car\f1_chassis.glb"
+    "models\generated\fish\fish_koi.glb"
+    "models\generated\labyrinth\skull.glb"
+) do (
+    if not exist "%ASSETS_DIR%\%%~P" set "NEED_PIPELINE=1"
+)
+if "%NEED_PIPELINE%"=="0" exit /b 0
+where python >nul 2>&1
+if errorlevel 1 exit /b 0
+set "HAS_BLENDER=0"
+where blender >nul 2>&1 && set "HAS_BLENDER=1"
+for /d %%B in ("C:\Program Files\Blender Foundation\Blender*") do (
+    if exist "%%~B\blender.exe" set "HAS_BLENDER=1"
+)
+if "%HAS_BLENDER%"=="0" if not defined BLENDER_EXE (
+    echo [Pipeline] Pre-built generated assets missing on disk, but Blender is not required to play; using fallbacks.
+    exit /b 0
+)
+echo [Pipeline] Generating missing 2K terrain, PBR textures, and Blender 3D models...
+python "%~dp0tools\asset_pipeline\build_all_assets.py" --skip-godot
+if errorlevel 1 exit /b 1
+set "NEED_IMPORT=1"
+exit /b 0
+
 :ENFORCE_ASSET_IMPORTS
 if not exist "%ASSETS_DIR%" exit /b 0
 set "IMP_JS=%TEMP%\gamesroom_imp_%RANDOM%.js"
@@ -521,7 +620,7 @@ set "IMP_JS=%TEMP%\gamesroom_imp_%RANDOM%.js"
 >> "%IMP_JS%" echo     if (/\.(png^|jpg^|jpeg^|webp^|tga)\.import$/i.test(nm)) {
 >> "%IMP_JS%" echo       var txt = readU(p);
 >> "%IMP_JS%" echo       var out = txt.replace(/compress\/mode=\d+/g, "compress/mode=2").replace(/mipmaps\/generate=\w+/g, "mipmaps/generate=true");
->> "%IMP_JS%" echo       if (/^^(nor\.jpg^|.*_nor_gl_1k\.jpg)\.import$/i.test(nm)) if (!(/coast_sand_01^|forrest_ground_01/i.test(p))) out = out.replace(/compress\/normal_map=\d+/g, "compress/normal_map=1");
+>> "%IMP_JS%" echo       if (/^^(nor\.(jpg^|png)^|.*_(nor^|normal)\.(jpg^|png)^|.*_nor_gl_\d+k\.(jpg^|png))\.import$/i.test(nm)) if (!(/coast_sand_01^|forrest_ground_01/i.test(p))) out = out.replace(/compress\/normal_map=\d+/g, "compress/normal_map=1");
 >> "%IMP_JS%" echo       if (/^^animal_(fox^|owl)_animal_(fox^|owl)_albedo\.png\.import$/i.test(nm)) out = out.replace(/process\/size_limit=\d+/g, "process/size_limit=1024");
 >> "%IMP_JS%" echo       if (out != txt) { writeU(p, out); changed++; }
 >> "%IMP_JS%" echo     }
