@@ -109,13 +109,12 @@ def fetch_polyhaven_tex(entry: dict[str, Any], force: bool = False) -> dict[str,
     fmt = entry.get("fmt", "jpg")
     out_dir = ROOT / entry["dest"]
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Poly Haven texture map names vary slightly; fetch diff, nor_gl, rough, arm/ao if present
+    # Poly Haven texture map names vary slightly; fetch diff, nor_gl, rough, ao (and disp only when needed by Terrain3D packing)
     slot_candidates = {
         "diff": ("diff", "diffuse"),
         "nor": ("nor_gl",),
         "rough": ("rough",),
         "ao": ("ao",),
-        "arm": ("arm",),
         "disp": ("displacement",),
     }
     upgrade_needed = _needs_resolution_upgrade(out_dir / f"diff.{fmt}", res) or _needs_resolution_upgrade(out_dir / f"nor.{fmt}", res)

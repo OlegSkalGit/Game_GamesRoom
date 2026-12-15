@@ -308,7 +308,9 @@ for %%F in (
     "models\RockA.glb"
     "models\RockC.glb"
     "textures\pbr\forrest_ground_01\diff.jpg"
+    "textures\pbr\forrest_ground_01\ao.jpg"
     "textures\pbr\denim_fabric\rough.jpg"
+    "textures\pbr\bark_brown\ao.jpg"
     "textures\pbr\bark_pine\diff.jpg"
     "textures\pbr\travertine\diff.jpg"
     "textures\pbr\rock_cliff\diff.jpg"
@@ -338,6 +340,7 @@ for %%T in (forrest_ground_01 coast_sand_01 marble_01 wood_planks_dirt herringbo
     call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_diff_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\diff.jpg" || exit /b 1
     call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_nor_gl_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\nor.jpg" || exit /b 1
     call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_rough_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\rough.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_ao_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\ao.jpg" || exit /b 1
 )
 call :FETCH_PH_ALIAS bark_brown bark_brown_01 2k || exit /b 1
 call :FETCH_PH_ALIAS bark_pine chinese_cedar_bark 2k || exit /b 1
@@ -392,6 +395,7 @@ exit /b 0
 call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_diff_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\diff.jpg" || exit /b 1
 call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_nor_gl_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\nor.jpg" || exit /b 1
 call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_rough_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\rough.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/%~3/%~2/%~2_ao_%~3.jpg" "%ASSETS_DIR%\textures\pbr\%~1\ao.jpg" || exit /b 1
 exit /b 0
 
 :FETCH_ACG
@@ -415,7 +419,6 @@ for %%F in ("%TMP_DIR%\acg_%~1\*_NormalGL.*") do copy /y "%%~fF" "%ASSETS_DIR%\t
 for %%F in ("%TMP_DIR%\acg_%~1\*_Roughness.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\rough.jpg" >nul
 for %%F in ("%TMP_DIR%\acg_%~1\*_Metalness.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\metal.jpg" >nul
 for %%F in ("%TMP_DIR%\acg_%~1\*_AmbientOcclusion.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\ao.jpg" >nul
-for %%F in ("%TMP_DIR%\acg_%~1\*_Displacement.*") do copy /y "%%~fF" "%ASSETS_DIR%\textures\pbr\%~2\disp.jpg" >nul
 rmdir /s /q "%TMP_DIR%\acg_%~1" 2>nul
 del /f /q "%TMP_DIR%\acg_%~1.zip" 2>nul
 if not exist "%ASSETS_DIR%\textures\pbr\%~2\diff.jpg" exit /b 1

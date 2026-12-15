@@ -321,6 +321,11 @@ func _ensure_saves_dir() -> void:
 	var sdir := get_saves_dir()
 	if not DirAccess.dir_exists_absolute(sdir):
 		DirAccess.make_dir_recursive_absolute(sdir)
+	var gdign := sdir.path_join(".gdignore")
+	if not FileAccess.file_exists(gdign):
+		var f := FileAccess.open(gdign, FileAccess.WRITE)
+		if f != null:
+			f.close()
 
 
 func _legacy_save_path() -> String:
