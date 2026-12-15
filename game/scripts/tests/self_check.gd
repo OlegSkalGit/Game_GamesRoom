@@ -531,17 +531,27 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check((max_rad - min_rad) >= 120.0 and (max_y - min_y) >= 50.0 and max_y >= 60.0, "Expected double spirals + steep hills (y: %.1f..%.1f)" % [min_y, max_y]): return
 	if not _check(max_bank >= 20.0, "Expected banked turns proportional to curvature"): return
 	var rt_n: int = rt.frames.size()
+	if not _check(rt._pillar_positions.size() >= 40 and rt._cap_mm != null and rt._cap_mm.multimesh.instance_count > 0, "Expected RaceTrack support pillars and caps"): return
 	for p_info in rt._pillar_positions:
 		var pxz: Vector2 = p_info["xz"]
 		var top_y := float(p_info["top_y"])
 		var bot_y := float(p_info["bot_y"])
 		var own_idx := int(p_info["idx"])
 		var is_out := bool(p_info["outrigger"])
+		var f_own: Dictionary = rt.frames[own_idx]
+		var own_s := float(f_own["s"])
+		var pa_own: Vector3 = f_own["pos"]
+		var ua_own: Vector3 = f_own["up"]
+		for a_i in range(8):
+			var ang := float(a_i) * TAU / 8.0
+			var rim_pt := Vector3(pxz.x + cos(ang) * 0.62, top_y, pxz.y + sin(ang) * 0.62)
+			var norm_h := (rim_pt - pa_own).dot(ua_own)
+			if not _check(norm_h >= -1.25 and norm_h <= -0.10, "Pillar at idx=%d out=%s detached or pokes deck (norm_h=%.2f)" % [own_idx, str(is_out), norm_h]): return
 		for j: int in range(rt_n):
-			var d_idx := mini(abs(j - own_idx), rt_n - abs(j - own_idx))
-			if not is_out and d_idx <= 4:
-				continue
 			var rf: Dictionary = rt.frames[j]
+			var arc_d := minf(absf(float(rf["s"]) - own_s), maxf(rt.total_length - absf(float(rf["s"]) - own_s), 0.0))
+			if not is_out and arc_d < 15.0:
+				continue
 			var rfp: Vector3 = rf["pos"]
 			var d_xz := Vector2(pxz.x - rfp.x, pxz.y - rfp.z).length()
 			if d_xz < float(rf["width"]) * 0.5 + 1.2:

@@ -23,6 +23,7 @@ var terrain_height_fn: Callable = Callable()
 var _road_mesh_inst: MeshInstance3D
 var _rail_mesh_inst: MeshInstance3D
 var _pillar_mm: MultiMeshInstance3D
+var _cap_mm: MultiMeshInstance3D
 var _pillar_positions: Array[Dictionary] = []
 var _gantry_light: OmniLight3D
 var _tl_bulbs: Dictionary = {"red": [], "amber": [], "green": []}
@@ -439,6 +440,8 @@ func _build_track_geometry_and_collision() -> void:
 
 	_pillar_positions.clear()
 	var pillar_tfs: Array[Transform3D] = []
+	var cap_tfs: Array[Transform3D] = []
+	var cap_col_boxes: Array[Dictionary] = []
 	var lamp_positions: Array[Vector3] = []
 
 	var st := SurfaceTool.new()
@@ -544,31 +547,73 @@ func _build_track_geometry_and_collision() -> void:
 
 		if not bool(a["is_loop"]) and i % 6 == 0:
 			var ground_c := _query_terrain_height(pa.x, pa.z)
-			var slope_pad := absf((a["fwd"] as Vector3).y) * 1.15
-			var center_top := pa.y - 0.56 - slope_pad
-			if center_top > ground_c + 1.0:
-				var r_xz := Vector3(ra_u.x, 0.0, ra_u.z)
-				if r_xz.length_squared() < 0.01:
-					r_xz = Vector3.RIGHT
-				else:
-					r_xz = r_xz.normalized()
-				var c_xz := Vector2(pa.x, pa.z)
-				if _can_place_pillar(c_xz, center_top, ground_c, i, false):
-					var p_h := maxf(center_top - ground_c + 2.6, 2.2)
-					pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(c_xz.x, center_top - p_h * 0.5, c_xz.y)))
-					_pillar_positions.append({"xz": c_xz, "top_y": center_top, "bot_y": ground_c, "idx": i, "outrigger": false})
-				else:
-					var outriggers: Array[Vector2] = [
-						Vector2(pa.x + r_xz.x * 7.8, pa.z + r_xz.z * 7.8),
-						Vector2(pa.x - r_xz.x * 7.8, pa.z - r_xz.z * 7.8)
-					]
-					for cand: Vector2 in outriggers:
-						var gh := _query_terrain_height(cand.x, cand.y)
-						var top_y := pa.y - 0.56 - slope_pad
-						if top_y > gh + 1.0 and _can_place_pillar(cand, top_y, gh, i, true):
-							var p_h := maxf(top_y - gh + 2.6, 2.2)
-							pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(cand.x, top_y - p_h * 0.5, cand.y)))
-							_pillar_positions.append({"xz": cand, "top_y": top_y, "bot_y": gh, "idx": i, "outrigger": true})
+			if pa.y <= ground_c + 1.8:
+				continue
+			var fwd_a := (a["fwd"] as Vector3).normalized()
+			var cap_basis := Basis(ra_u, ua, -fwd_a).orthonormalized()
+			var tilt_sin := Vector2(ua.x, ua.z).length()
+			var uy := maxf(ua.y, 0.35)
+			var hw := float(a["width"]) * 0.5
+			var placed_under := false
+			for lat: float in [0.0, -2.5, 2.5, -3.5, 3.5]:
+				if absf(lat) > hw - 1.15:
+					continue
+				var p_deck := pa + ra_u * lat
+				var col_xz := Vector2(p_deck.x, p_deck.z)
+				var gh := _query_terrain_height(col_xz.x, col_xz.y)
+				var top_y := p_deck.y - (0.20 + 0.62 * tilt_sin) / uy
+				if top_y <= gh + 0.9:
+					continue
+				if _can_place_pillar(col_xz, top_y, gh, i, false):
+					var p_h := maxf(top_y - gh + 2.6, 2.2)
+					pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(col_xz.x, top_y - p_h * 0.5, col_xz.y)))
+					var cap_pos := p_deck - ua * 0.68
+					var cap_sz := Vector3(2.1, 1.04, 1.8)
+					cap_tfs.append(Transform3D(cap_basis.scaled(cap_sz), cap_pos))
+					cap_col_boxes.append({"tf": Transform3D(cap_basis, cap_pos), "sz": cap_sz})
+					_pillar_positions.append({"xz": col_xz, "top_y": top_y, "bot_y": gh, "idx": i, "outrigger": false, "lat": lat})
+					placed_under = true
+					break
+			if not placed_under:
+				var horiz_r := maxf(Vector2(ra_u.x, ra_u.z).length(), 0.45)
+				var out_lat := (hw + 1.8) / horiz_r
+				var p_L := pa - ra_u * out_lat
+				var p_R := pa + ra_u * out_lat
+				var c_L := Vector2(p_L.x, p_L.z)
+				var c_R := Vector2(p_R.x, p_R.z)
+				var gh_L := _query_terrain_height(c_L.x, c_L.y)
+				var gh_R := _query_terrain_height(c_R.x, c_R.y)
+				var top_L := p_L.y - (0.26 + 0.62 * tilt_sin) / uy
+				var top_R := p_R.y - (0.26 + 0.62 * tilt_sin) / uy
+				var ok_L := top_L > gh_L + 1.0 and _can_place_pillar(c_L, top_L, gh_L, i, true)
+				var ok_R := top_R > gh_R + 1.0 and _can_place_pillar(c_R, top_R, gh_R, i, true)
+				if ok_L and ok_R and _can_place_beam(pa, ra_u, ua, -out_lat, out_lat, i):
+					for leg_i in range(2):
+						var l_xz := c_L if leg_i == 0 else c_R
+						var l_top := top_L if leg_i == 0 else top_R
+						var l_gh := gh_L if leg_i == 0 else gh_R
+						var p_h := maxf(l_top - l_gh + 2.6, 2.2)
+						pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(l_xz.x, l_top - p_h * 0.5, l_xz.y)))
+						_pillar_positions.append({"xz": l_xz, "top_y": l_top, "bot_y": l_gh, "idx": i, "outrigger": true, "lat": -out_lat if leg_i == 0 else out_lat})
+					var beam_pos := pa - ua * 0.72
+					var beam_sz := Vector3((out_lat + 0.9) * 2.0, 1.04, 1.75)
+					cap_tfs.append(Transform3D(cap_basis.scaled(beam_sz), beam_pos))
+					cap_col_boxes.append({"tf": Transform3D(cap_basis, beam_pos), "sz": beam_sz})
+				elif ok_L != ok_R:
+					var side := -1.0 if ok_L else 1.0
+					var l_xz := c_L if ok_L else c_R
+					var l_top := top_L if ok_L else top_R
+					var l_gh := gh_L if ok_L else gh_R
+					var b_lat_end := side * (out_lat + 0.9)
+					var b_lat_in := -side * 2.4
+					if _can_place_beam(pa, ra_u, ua, minf(b_lat_end, b_lat_in), maxf(b_lat_end, b_lat_in), i):
+						var p_h := maxf(l_top - l_gh + 2.6, 2.2)
+						pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(l_xz.x, l_top - p_h * 0.5, l_xz.y)))
+						_pillar_positions.append({"xz": l_xz, "top_y": l_top, "bot_y": l_gh, "idx": i, "outrigger": true, "lat": side * out_lat})
+						var beam_pos := pa + ra_u * ((b_lat_end + b_lat_in) * 0.5) - ua * 0.72
+						var beam_sz := Vector3(absf(b_lat_end - b_lat_in), 1.04, 1.75)
+						cap_tfs.append(Transform3D(cap_basis.scaled(beam_sz), beam_pos))
+						cap_col_boxes.append({"tf": Transform3D(cap_basis, beam_pos), "sz": beam_sz})
 
 		if bool(a["is_loop"]) and i % 28 == 14:
 			lamp_positions.append(pa + ua * 4.0)
@@ -625,6 +670,16 @@ func _build_track_geometry_and_collision() -> void:
 			p_cs.shape = pil_cyl
 			p_cs.transform = p_tf
 			col_body.add_child(p_cs)
+		if cap_tfs.size() > 0:
+			var cm := BoxMesh.new(); cm.size = Vector3.ONE
+			_cap_mm = _add_mm(cm, p_mat, cap_tfs)
+			for cb: Dictionary in cap_col_boxes:
+				var c_cs := CollisionShape3D.new()
+				var c_box := BoxShape3D.new()
+				c_box.size = cb["sz"] as Vector3
+				c_cs.shape = c_box
+				c_cs.transform = cb["tf"] as Transform3D
+				col_body.add_child(c_cs)
 
 	_build_loop_neon_rings(lamp_positions)
 
@@ -639,9 +694,11 @@ func _can_place_pillar(col_xz: Vector2, top_y: float, ground_h: float, own_idx: 
 	if col_xz.y >= 10.0 and col_xz.y <= 70.0 and absf(col_xz.x) < 26.0:
 		return false
 	var n := frames.size()
+	var own_s := float(frames[own_idx]["s"])
 	for j: int in range(n):
-		var d_idx := mini(abs(j - own_idx), n - abs(j - own_idx))
-		if not is_outrigger and d_idx <= 4:
+		var sj := float(frames[j]["s"])
+		var arc_d := minf(absf(sj - own_s), maxf(total_length - absf(sj - own_s), 0.0))
+		if not is_outrigger and arc_d < 15.0:
 			continue
 		var qf: Dictionary = frames[j]
 		var qp: Vector3 = qf["pos"]
@@ -649,6 +706,26 @@ func _can_place_pillar(col_xz: Vector2, top_y: float, ground_h: float, own_idx: 
 		if Vector2(qp.x - col_xz.x, qp.z - col_xz.y).length() < q_clear:
 			if qp.y <= top_y + 1.8 and qp.y >= ground_h - 1.5:
 				return false
+	return true
+
+
+func _can_place_beam(pa: Vector3, ra_u: Vector3, ua: Vector3, lat_a: float, lat_b: float, own_idx: int) -> bool:
+	var n := frames.size()
+	var own_s := float(frames[own_idx]["s"])
+	for k in range(5):
+		var pt := pa + ra_u * lerpf(lat_a, lat_b, float(k) / 4.0) - ua * 0.72
+		var p_xz := Vector2(pt.x, pt.z)
+		for j: int in range(n):
+			var sj := float(frames[j]["s"])
+			var arc_d := minf(absf(sj - own_s), maxf(total_length - absf(sj - own_s), 0.0))
+			if arc_d < 15.0:
+				continue
+			var qf: Dictionary = frames[j]
+			var qp: Vector3 = qf["pos"]
+			var q_clear := float(qf["width"]) * 0.5 + 2.0
+			if Vector2(qp.x - p_xz.x, qp.z - p_xz.y).length() < q_clear:
+				if qp.y <= pt.y + 1.8 and qp.y >= pt.y - 1.4:
+					return false
 	return true
 
 
@@ -1456,6 +1533,8 @@ func _apply_shadow_settings() -> void:
 		_rail_mesh_inst.cast_shadow = mode
 	if is_instance_valid(_pillar_mm):
 		_pillar_mm.cast_shadow = mode
+	if is_instance_valid(_cap_mm):
+		_cap_mm.cast_shadow = mode
 	if is_instance_valid(_gantry_light):
 		_gantry_light.shadow_enabled = shadow_tier >= 3
 	for r in rivals:
