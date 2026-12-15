@@ -152,6 +152,8 @@ if "%NEED_IMPORT%"=="1" if exist "%GAME_DIR%\project.godot" (
     )
     if errorlevel 1 goto :FAIL_END
 )
+call :ENFORCE_ASSET_IMPORTS
+if errorlevel 1 goto :FAIL_END
 
 if exist "%TMP_DIR%" rmdir /s /q "%TMP_DIR%"
 
@@ -498,6 +500,51 @@ set "CFG_JS=%TEMP%\gamesroom_cfg_%RANDOM%.js"
 >> "%CFG_JS%" echo   }
 >> "%CFG_JS%" echo   writeU(p, out.join("\n"));
 >> "%CFG_JS%" echo }
+exit /b 0
+
+:ENFORCE_ASSET_IMPORTS
+if not exist "%ASSETS_DIR%" exit /b 0
+set "IMP_JS=%TEMP%\gamesroom_imp_%RANDOM%.js"
+>  "%IMP_JS%" echo var fso = new ActiveXObject("Scripting.FileSystemObject"), root = WScript.Arguments(0), changed = 0;
+>> "%IMP_JS%" echo function readU(f) { var s = new ActiveXObject("ADODB.Stream"); s.Type = 2; s.Charset = "utf-8"; s.Open(); s.LoadFromFile(f); var t = s.ReadText(); s.Close(); return t; }
+>> "%IMP_JS%" echo function writeU(f, t) {
+>> "%IMP_JS%" echo   var st = new ActiveXObject("ADODB.Stream"), out = new ActiveXObject("ADODB.Stream");
+>> "%IMP_JS%" echo   st.Type = 2; st.Charset = "utf-8"; st.Open(); st.WriteText(t); st.Position = 0; st.Type = 1;
+>> "%IMP_JS%" echo   out.Type = 1; out.Open();
+>> "%IMP_JS%" echo   if (t.length != 0) { st.Position = 3; st.CopyTo(out); }
+>> "%IMP_JS%" echo   out.SaveToFile(f, 2); out.Close(); st.Close();
+>> "%IMP_JS%" echo }
+>> "%IMP_JS%" echo function walk(dir) {
+>> "%IMP_JS%" echo   var fc = new Enumerator(dir.Files);
+>> "%IMP_JS%" echo   for (; !fc.atEnd(); fc.moveNext()) {
+>> "%IMP_JS%" echo     var f = fc.item(), nm = f.Name, p = f.Path;
+>> "%IMP_JS%" echo     if (/\.(png^|jpg^|jpeg^|webp^|tga)\.import$/i.test(nm)) {
+>> "%IMP_JS%" echo       var txt = readU(p);
+>> "%IMP_JS%" echo       var out = txt.replace(/compress\/mode=\d+/g, "compress/mode=2").replace(/mipmaps\/generate=\w+/g, "mipmaps/generate=true");
+>> "%IMP_JS%" echo       if (/^^(nor\.jpg^|.*_nor_gl_1k\.jpg)\.import$/i.test(nm)) if (!(/coast_sand_01^|forrest_ground_01/i.test(p))) out = out.replace(/compress\/normal_map=\d+/g, "compress/normal_map=1");
+>> "%IMP_JS%" echo       if (/^^animal_(fox^|owl)_animal_(fox^|owl)_albedo\.png\.import$/i.test(nm)) out = out.replace(/process\/size_limit=\d+/g, "process/size_limit=1024");
+>> "%IMP_JS%" echo       if (out != txt) { writeU(p, out); changed++; }
+>> "%IMP_JS%" echo     }
+>> "%IMP_JS%" echo   }
+>> "%IMP_JS%" echo   var sc = new Enumerator(dir.SubFolders);
+>> "%IMP_JS%" echo   for (; !sc.atEnd(); sc.moveNext()) walk(sc.item());
+>> "%IMP_JS%" echo }
+>> "%IMP_JS%" echo walk(fso.GetFolder(root));
+>> "%IMP_JS%" echo WScript.Echo(changed);
+set "IMP_CHANGED=0"
+for /f "usebackq delims=" %%C in (`cscript //nologo //E:JScript "%IMP_JS%" "%ASSETS_DIR%"`) do set "IMP_CHANGED=%%C"
+set "IMP_RC=%ERRORLEVEL%"
+if exist "%IMP_JS%" del /f /q "%IMP_JS%" 2>nul
+if not "%IMP_RC%"=="0" exit /b 1
+if not "%IMP_CHANGED%"=="0" if exist "%GAME_DIR%\project.godot" (
+    echo [Import] Applying VRAM texture compression to %IMP_CHANGED% asset imports...
+    if exist "%GODOT_CONSOLE%" (
+        "%GODOT_CONSOLE%" --headless --path "%GAME_DIR%" --import --quit
+    ) else (
+        "%GODOT_EXE%" --headless --path "%GAME_DIR%" --import --quit
+    )
+    if errorlevel 1 exit /b 1
+)
 exit /b 0
 
 :NO_CURL
