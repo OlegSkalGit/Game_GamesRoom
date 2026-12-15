@@ -3392,8 +3392,34 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 		if not _check(ba2._lang_code == blc and ba2._p2_words.size() == 1, "Balda AI failed to play/log word in %s (words=%d)" % [blc, ba2._p2_words.size()]): return
 	for fbc: String in ba_fb_langs:
 		if not _check(ba2.resolve_balda_lang(fbc) == "en", "Balda non-alphabetic lang %s must fall back to en" % fbc): return
+	# Saved Balda state in an old language must reset instead of mixing old words/board into the new locale
 	ConfigManager.set_language("uk", false)
+	ba2.set_two_player(false)
+	ba2.reset_game()
+	ba2._ai_turn()
+	if not _check(ba2._p2_words.size() == 1, "Balda UK state setup failed before cross-lang reopen check"): return
 	host.close_game()
+	ConfigManager.set_language("en", false)
+	if not _check(host.open_game("balda"), "Balda cross-lang reopen failed"): return
+	var ba3 = host.get_active_game()
+	if not _check(ba3._lang_code == "en" and ba3._p2_words.size() == 0, "Balda must reset old UK words/board when reopened in EN"): return
+	for ch_ba3: String in ba3._board:
+		if not _check(ch_ba3 == "" or ba3._keys.contains(ch_ba3), "Balda reopened board in EN contains stale non-EN char: " + ch_ba3): return
+	ba3._ai_turn()
+	if not _check(ba3._p2_words.size() == 1, "Balda EN turn setup failed before same-lang restore check"): return
+	host.close_game()
+	if not _check(host.open_game("balda"), "Balda same-lang reopen failed"): return
+	var ba4 = host.get_active_game()
+	if not _check(ba4._lang_code == "en" and ba4._p2_words.size() == 1, "Balda must preserve words when reopened in same EN locale"): return
+	host.close_game()
+	var corrupted := {"_state_ver": MinigameBase.STATE_VERSION, "_lang_code": "en", "_board": ["", "", "", "", "", "", "", "", "", "", "М", "І", "С", "Т", "О", "", "", "В", "І", "Л", "", "", "", "", ""], "_p2_words": [{"w": "СТОЛ", "pts": 80}]}
+	ConfigManager.save_minigame_state("balda", corrupted)
+	if not _check(host.open_game("balda"), "Balda stale mixed save reopen failed"): return
+	var ba5 = host.get_active_game()
+	if not _check(ba5._p2_words.size() == 0 and ba5._keys.contains(ba5._board[10]), "Balda must self-heal mixed Cyrillic+EN save on reopen"): return
+	host.close_game()
+	ConfigManager.clear_minigame_state("balda")
+	ConfigManager.set_language("uk", false)
 
 	# 14. MinigameHost Modern UI, Opponent Selector ("З комп'ютером / З ігроком"), Staunton Chess & 31-lang i18n check
 	ConfigManager.set_language("uk", false)

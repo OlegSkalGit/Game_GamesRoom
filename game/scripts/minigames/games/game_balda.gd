@@ -438,11 +438,41 @@ func _sync_dict_for_locale() -> void:
 	_lang_code = resolve_balda_lang(ConfigManager.get_current_language())
 	var spec: Dictionary = BALDA_LANGS[_lang_code]
 	_keys = str(spec["keys"])
-	_seeds = spec["seeds"]
-	_dict = spec["words"]
+	_seeds = (spec["seeds"] as Array).duplicate()
+	_dict = (spec["words"] as Array).duplicate()
+
+
+func export_state() -> Dictionary:
+	var out := super.export_state()
+	out.erase("_keys")
+	out.erase("_seeds")
+	out.erase("_dict")
+	return out
+
+
+func _state_matches_locale(target_lang: String) -> bool:
+	if _lang_code != target_lang:
+		return false
+	var spec: Dictionary = BALDA_LANGS[target_lang]
+	var allowed_keys := str(spec["keys"])
+	var words: Array = spec["words"]
+	for ch: String in _board:
+		if ch != "" and not allowed_keys.contains(ch):
+			return false
+	for item in _p1_words:
+		if not words.has(str((item as Dictionary).get("w", ""))):
+			return false
+	for item in _p2_words:
+		if not words.has(str((item as Dictionary).get("w", ""))):
+			return false
+	return true
 
 
 func _on_state_restored() -> void:
+	var target_lang := resolve_balda_lang(ConfigManager.get_current_language())
+	if not _state_matches_locale(target_lang):
+		reset_game()
+		return
 	_sync_dict_for_locale()
 	if _kb_idx >= _keys.length():
 		_kb_idx = 0
