@@ -25,7 +25,6 @@ var _cap_black: Array[int] = []
 var _halfmove_clock: int = 0
 var _banner: String = ""
 var _undo_stack: Array = []
-const BTN_MODE := Rect2(446, 258, 160, 32)
 const BTN_UNDO := Rect2(446, 304, 160, 32)
 
 
@@ -466,8 +465,6 @@ func on_key_pressed(phys_key: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
 	if BTN_UNDO.has_point(pos):
 		_do_undo(); return
 	var gc := floori((pos.x - OX) / CELL)
@@ -678,7 +675,6 @@ func _draw() -> void:
 	for bi in range(mini(_cap_white.size(), 10)):
 		draw_circle(Vector2(452.0 + float(bi) * 14.0, 171.0), 4.2, Color(0.90, 0.78, 0.56))
 		draw_arc(Vector2(452.0 + float(bi) * 14.0, 171.0), 4.2, 0, TAU, 10, Color(0.40, 0.26, 0.14), 1.0)
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
 	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.26)
 

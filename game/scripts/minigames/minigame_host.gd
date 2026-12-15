@@ -58,6 +58,7 @@ var _hint_lbl: Label
 var _ctrl_badge_lbl: Label
 var _ctrl_chips_box: HFlowContainer
 var _btn_opponent: Button
+var _btn_difficulty: Button
 var _btn_help: Button
 var _btn_restart: Button
 var _btn_exit: Button
@@ -130,6 +131,17 @@ func _sync_opponent_button() -> void:
 	else:
 		_btn_opponent.text = "🤖 " + ConfigManager.t("mh_opp_cpu", "З комп'ютером")
 		_style_button(_btn_opponent, Color(0.14, 0.22, 0.36), Color(0.46, 0.70, 0.96), Color(0.92, 0.96, 1.0))
+
+
+func _sync_difficulty_button() -> void:
+	if _btn_difficulty == null:
+		return
+	var can_diff := _active_game != null and _active_game.supports_difficulty()
+	_btn_difficulty.visible = can_diff
+	if not can_diff:
+		return
+	_btn_difficulty.text = "🏆 " + _active_game.get_difficulty_label()
+	_style_button(_btn_difficulty, Color(0.14, 0.28, 0.20), Color(0.96, 0.80, 0.28), Color(0.99, 0.94, 0.78))
 
 
 func _make_key_chip(key_part: String, desc_part: String, accent: Color = Color(0.46, 0.82, 0.98)) -> PanelContainer:
@@ -207,12 +219,17 @@ func _apply_active_game_texts(update_score: bool) -> void:
 	else:
 		_hint_lbl.text = base_hint
 	_sync_opponent_button()
+	_sync_difficulty_button()
 	_rebuild_ctrl_chips()
 	_refresh_help_content()
 
 
 func _on_two_player_changed(_enabled: bool) -> void:
 	_apply_active_game_texts(false)
+
+
+func _on_difficulty_changed() -> void:
+	_sync_difficulty_button()
 
 
 func _build_ui() -> void:
@@ -293,6 +310,12 @@ func _build_ui() -> void:
 	_btn_opponent.add_theme_font_size_override("font_size", 15)
 	_btn_opponent.pressed.connect(press_opponent_toggle)
 	top_bar.add_child(_btn_opponent)
+
+	_btn_difficulty = Button.new()
+	_btn_difficulty.visible = false
+	_btn_difficulty.add_theme_font_size_override("font_size", 15)
+	_btn_difficulty.pressed.connect(press_difficulty_cycle)
+	top_bar.add_child(_btn_difficulty)
 
 	_btn_help = Button.new()
 	_btn_help.text = ConfigManager.t("mh_help_btn", "❓ Довідка [F1]")
@@ -524,6 +547,20 @@ func get_opponent_button_text() -> String:
 	return _btn_opponent.text if _btn_opponent else ""
 
 
+func press_difficulty_cycle() -> void:
+	if _active_game == null or not _active_game.supports_difficulty():
+		return
+	_active_game.cycle_difficulty()
+
+
+func is_difficulty_button_visible() -> bool:
+	return _btn_difficulty != null and _btn_difficulty.visible
+
+
+func get_difficulty_button_text() -> String:
+	return _btn_difficulty.text if _btn_difficulty else ""
+
+
 func get_controls_bar_text() -> String:
 	return _hint_lbl.text if _hint_lbl else ""
 
@@ -574,6 +611,7 @@ func open_game(game_id: String) -> bool:
 			_score_lbl.text = ConfigManager.t("mh_score_status") % [_active_game.score, t]
 	)
 	_active_game.two_player_changed.connect(_on_two_player_changed)
+	_active_game.difficulty_changed.connect(_on_difficulty_changed)
 	_active_game.reset_game()
 	var saved_state := ConfigManager.load_minigame_state(game_id)
 	var restored_status := false
@@ -635,12 +673,16 @@ func close_game() -> void:
 	if _active_game:
 		if _active_game.two_player_changed.is_connected(_on_two_player_changed):
 			_active_game.two_player_changed.disconnect(_on_two_player_changed)
+		if _active_game.difficulty_changed.is_connected(_on_difficulty_changed):
+			_active_game.difficulty_changed.disconnect(_on_difficulty_changed)
 		_save_active_game()
 		_active_game.queue_free()
 		_active_game = null
 	_active_game_id = ""
 	if _btn_opponent:
 		_btn_opponent.visible = false
+	if _btn_difficulty:
+		_btn_difficulty.visible = false
 	visible = false
 
 

@@ -5,7 +5,6 @@ const ROWS := 12
 const CELL := 32.0
 const OX := 64.0
 const OY := 8.0
-const BTN_MODE := Rect2(2.0, 10.0, 60.0, 26.0)
 const P1_SPAWN := Vector2(OX + 5 * CELL + 16, OY + 10 * CELL + 16)
 const P2_SPAWN := Vector2(OX + 10 * CELL + 16, OY + 10 * CELL + 16)
 
@@ -66,13 +65,6 @@ func reset_game() -> void:
 	_bullets.clear(); _booms.clear(); _drops.clear()
 	_spawn_enemies()
 	super.reset_game()
-
-
-func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
 
 
 func _build_map() -> void:
@@ -387,7 +379,6 @@ func _draw() -> void:
 	for bm in _booms:
 		var t := float(bm["t"])
 		draw_circle(bm["pos"], (0.35 - t) * 55.0 + 4.0, Color(1.0, 0.55, 0.14, t * 2.5))
-	draw_ui_btn(self, BTN_MODE, "2P" if _two_player else "1P", _two_player, Color(0.28, 0.86, 0.56) if _two_player else Color(0.45, 0.74, 0.98))
 	draw_string(f, Vector2(4, 56), "P1 ♥%d" % maxi(0, _lives), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.95, 0.82, 0.34))
 	draw_string(f, Vector2(4, 72), "★%d" % (_star_lvl + 1), HORIZONTAL_ALIGNMENT_LEFT, 56, 11, Color(0.95, 0.82, 0.34))
 	draw_string(f, Vector2(580, 26), "W%d" % _wave, HORIZONTAL_ALIGNMENT_CENTER, 56, 13, Color(0.85, 0.90, 0.95))

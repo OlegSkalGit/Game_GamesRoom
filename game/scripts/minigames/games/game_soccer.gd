@@ -3,7 +3,6 @@ extends MinigameBase
 const PITCH := Rect2(44, 34, 552, 332)
 const GOAL_TOP := 128.0
 const GOAL_BOT := 272.0
-const BTN_MODE := Rect2(263.0, 5.0, 114.0, 24.0)
 
 const TOTAL_CUPS := 8
 var _two_player: bool = false
@@ -45,13 +44,6 @@ func _reset_kickoff() -> void:
 	_gk_pos = Vector2(582, 200)
 	_ball_pos = Vector2(320, 200)
 	_ball_vel = Vector2.ZERO
-
-
-func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
 
 
 func _kick_ball_from(kicker_pos: Vector2, attack_sign: float) -> void:
@@ -234,7 +226,6 @@ func _draw() -> void:
 	var sc_txt := (ConfigManager.t("mg_soc_score_2p", "ГР.1  %d : %d  ГР.2") % [_p_goals, _ai_goals]) if _two_player else ("%d : %d" % [_p_goals, _ai_goals])
 	draw_string(f, Vector2(54, 23), sc_txt, HORIZONTAL_ALIGNMENT_LEFT, 195, 14, Color(0.95, 0.98, 0.92))
 	draw_string(f, Vector2(400, 23), ConfigManager.t("mg_soc_sec", "%dс") % ceili(_match_t), HORIZONTAL_ALIGNMENT_RIGHT, 185, 14, Color(1.0, 0.88, 0.42))
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	if _two_player:
 		var res_str := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_goals > _ai_goals else (ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)") if _ai_goals > _p_goals else ConfigManager.t("mg_draw_score_short", "НІЧИЯ (%d:%d)"))) % [_p_goals, _ai_goals]
 		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % res_str)

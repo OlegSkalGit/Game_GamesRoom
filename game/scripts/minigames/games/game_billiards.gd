@@ -13,9 +13,8 @@ const POCKETS := [
 	Vector2(578.0, 340.0)
 ]
 
-const BTN_PREV := Rect2(14.0, 12.0, 80.0, 26.0)
-const BTN_MODE := Rect2(316.0, 12.0, 108.0, 26.0)
-const BTN_NEXT := Rect2(546.0, 12.0, 80.0, 26.0)
+const BTN_PREV := Rect2(14.0, 5.0, 80.0, 24.0)
+const BTN_NEXT := Rect2(546.0, 5.0, 80.0, 24.0)
 
 var _two_player: bool = false
 var _kb_power: float = 560.0
@@ -80,6 +79,12 @@ func get_game_title() -> String:
 
 func get_controls_hint() -> String:
 	return ConfigManager.t("mg_bl_hint", "Миша — приціл | Затиснути ЛКМ або Пробіл — удар | Куля в руці: клік по столу | PgUp/PgDn — рівень")
+
+
+func set_two_player(enabled: bool) -> void:
+	if enabled and not _two_player and _lvl < 11:
+		_lvl = 11
+	super.set_two_player(enabled)
 
 
 func reset_game() -> void:
@@ -323,13 +328,6 @@ func on_mouse_move(pos: Vector2) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		if _two_player and _lvl < 11:
-			_lvl = 11
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1); AudioSfx.play_ui_click(); return
 	if BTN_NEXT.has_point(pos):
@@ -527,9 +525,15 @@ func _draw() -> void:
 				draw_line(cp - u * back_off, cp - u * (back_off + 125.0), Color(0.84, 0.66, 0.36) if _player_turn else Color(0.76, 0.44, 0.36), 5.0)
 				draw_line(cp - u * back_off, cp - u * (back_off + 14.0), Color(0.22, 0.66, 0.92) if _player_turn else Color(0.96, 0.36, 0.34), 5.0)
 
-	# Top HUD bar
-	draw_string(f, Vector2(100, 30), ConfigManager.t("mg_bl_lvl_hdr", "Рівень %d/%d: %s") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(LEVELS[_lvl - 1]["name"]))], HORIZONTAL_ALIGNMENT_LEFT, 212, 13, Color(1.0, 0.86, 0.38))
-	draw_mode_btn(self, BTN_MODE, _two_player)
+	# Top HUD bar (kept strictly above the walnut rail at y=36)
+	var fit_fsz := func(txt: String, max_w: float) -> int:
+		var sz := 13
+		if f != null:
+			while sz > 9 and f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > max_w:
+				sz -= 1
+		return sz
+	var lvl_txt := ConfigManager.t("mg_bl_lvl_hdr", "Рівень %d/%d: %s") % [_lvl, TOTAL_LEVELS, ConfigManager.t("mg_bl_lvl_%d" % _lvl, str(LEVELS[_lvl - 1]["name"]))]
+	draw_string(f, Vector2(102, 22), lvl_txt, HORIZONTAL_ALIGNMENT_LEFT, 312, fit_fsz.call(lvl_txt, 312.0), Color(1.0, 0.86, 0.38))
 	var active_grp := _player_group if (_player_turn or not _two_player or _player_group == 0) else (3 - _player_group)
 	var grp_str := ConfigManager.t("mg_bl_grp_any", "Усі") if active_grp == 0 else (ConfigManager.t("mg_bl_grp_solids", "Цілі") if active_grp == 1 else ConfigManager.t("mg_bl_grp_stripes", "Смугасті"))
 	var right_info := ""
@@ -537,7 +541,7 @@ func _draw() -> void:
 		right_info = "%s: %s" % [ConfigManager.t("mg_p1_label", "Гр.1") if _player_turn else ConfigManager.t("mg_p2_label", "Гр.2"), grp_str]
 	else:
 		right_info = (ConfigManager.t("mg_bl_shots", "Удари: %d") % _shots_left) if _lvl <= 10 else (ConfigManager.t("mg_bl_group", "Група: %s") % grp_str)
-	draw_string(f, Vector2(428, 30), right_info, HORIZONTAL_ALIGNMENT_RIGHT, 112, 13, Color(0.36, 0.92, 1.0) if _player_turn else Color(1.0, 0.56, 0.36))
+	draw_string(f, Vector2(420, 22), right_info, HORIZONTAL_ALIGNMENT_RIGHT, 118, fit_fsz.call(right_info, 118.0), Color(0.36, 0.92, 1.0) if _player_turn else Color(1.0, 0.56, 0.36))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _won_stage else Color(0.82, 0.66, 0.28))
 

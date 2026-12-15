@@ -3,7 +3,6 @@ extends MinigameBase
 const TOTAL_LEVELS := 12
 const BOARD_ORIGIN := Vector2(46.0, 28.0)
 const BOARD_PX := 344.0
-const BTN_MODE := Rect2(420.0, 236.0, 192.0, 30.0)
 const BTN_PREV := Rect2(420.0, 314.0, 92.0, 30.0)
 const BTN_NEXT := Rect2(520.0, 314.0, 92.0, 30.0)
 const BTN_UNDO := Rect2(420.0, 274.0, 192.0, 30.0)
@@ -279,11 +278,6 @@ func _pop_undo() -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1)
 		AudioSfx.play_ui_click()
@@ -380,7 +374,6 @@ func _draw() -> void:
 	var mid_txt := ((ConfigManager.t("mg_rv_turn_p1", "Хід Гр.1 (Чорні)") if _player_turn else ConfigManager.t("mg_rv_turn_p2", "Хід Гр.2 (Білі)")) if _two_player else (ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS]))
 	draw_string(f, Vector2(416, 224), mid_txt, HORIZONTAL_ALIGNMENT_CENTER, 198, 13, Color(0.45, 0.96, 0.56))
 
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _win_state == 0, Color(0.32, 0.68, 0.92))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _win_state == 1 else Color(0.82, 0.66, 0.28))

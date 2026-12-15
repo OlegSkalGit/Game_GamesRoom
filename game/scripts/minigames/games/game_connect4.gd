@@ -22,7 +22,6 @@ const TOTAL_LEVELS := 15 # 1-12: Verified Tactics Puzzles, 13-15: AI Duels (Easy
 
 const BOARD_POS := Vector2(44.0, 56.0)
 const CELL := 48.0
-const BTN_2P := Rect2(416.0, 234.0, 192.0, 30.0)
 const BTN_PREV := Rect2(416.0, 314.0, 92.0, 30.0)
 const BTN_NEXT := Rect2(516.0, 314.0, 92.0, 30.0)
 const BTN_UNDO := Rect2(416.0, 276.0, 92.0, 30.0)
@@ -49,6 +48,12 @@ func get_game_title() -> String:
 
 func get_controls_hint() -> String:
 	return ConfigManager.t("mg_c4_hint", "Клік / A,D + Пробіл — кинути фішку | Z — крок назад | H — підказка | PgUp/PgDn — рівень | R — заново")
+
+
+func set_two_player(enabled: bool) -> void:
+	if enabled and not _two_player and _lvl <= PUZZLES.size():
+		_lvl = PUZZLES.size() + 1
+	super.set_two_player(enabled)
 
 
 func reset_game() -> void:
@@ -340,13 +345,6 @@ func on_mouse_move(pos: Vector2) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_2P.has_point(pos):
-		_two_player = not _two_player
-		if _two_player and _lvl <= PUZZLES.size():
-			_lvl = PUZZLES.size() + 1
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
 	if BTN_PREV.has_point(pos):
 		_load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1)
 		AudioSfx.play_ui_click()
@@ -476,7 +474,6 @@ func _draw() -> void:
 
 	draw_string(f, Vector2(414, 214), ConfigManager.t("mg_solved", "Пройдено: %d/%d") % [_solved_lvls.size(), TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_CENTER, 198, 14, Color(0.45, 0.95, 0.60))
 
-	draw_mode_btn(self, BTN_2P, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and _winner == 0, Color(0.32, 0.68, 0.92))
 	draw_ui_btn(self, BTN_HINT, ConfigManager.t("mg_hint_h", "Підказка [H]"), _winner == 0 and _player_turn, Color(0.28, 0.86, 0.48))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))

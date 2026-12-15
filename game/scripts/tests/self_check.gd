@@ -3087,11 +3087,16 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	var _click_pt := func(g, pt: Vector2):
 		g.on_mouse_click(pt)
 
-	# 1. Volleyball 2P
+	# 1. Volleyball 2P + Top-Bar Difficulty Toggle
+	ConfigManager.set_language("uk", false)
 	if not _check(host.open_game("volleyball"), "2P test open volleyball"): return
 	var vb2 = host.get_active_game()
-	_click_pt.call(vb2, vb2.BTN_MODE.get_center())
-	if not _check(vb2._two_player, "Volleyball BTN_MODE failed to toggle 2P"): return
+	if not _check(not ("BTN_MODE" in vb2) and not ("BTN_DIFF" in vb2), "Volleyball must not have duplicate in-field BTN_MODE or BTN_DIFF"): return
+	if not _check(host.is_difficulty_button_visible() and "Профі" in host.get_difficulty_button_text(), "Volleyball top-bar difficulty button default mismatch: " + host.get_difficulty_button_text()): return
+	host.press_difficulty_cycle()
+	if not _check(vb2._diff_idx == 2 and "Чемпіон" in host.get_difficulty_button_text(), "Volleyball top-bar difficulty cycle failed"): return
+	host.press_opponent_toggle()
+	if not _check(vb2._two_player and not host.is_difficulty_button_visible(), "Volleyball opponent toggle failed or difficulty button remained visible in 2P"): return
 	var vb1_x: float = vb2._p_pos.x; var vb2_x: float = vb2._ai_pos.x
 	vb2.handle_input_event(func_make_key(KEY_D, true))
 	vb2.step_game(0.10)
@@ -3116,8 +3121,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 2. Pong 2P
 	if not _check(host.open_game("pong"), "2P test open pong"): return
 	var pg2 = host.get_active_game()
-	_click_pt.call(pg2, pg2.BTN_MODE.get_center())
-	if not _check(pg2._two_player, "Pong BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in pg2), "Pong must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(pg2._two_player, "Pong opponent toggle failed"): return
 	var py1: float = pg2._p_y; var py2: float = pg2._ai_y
 	pg2.on_mouse_move(Vector2(100, 50))
 	if not _check(is_equal_approx(pg2._p_y, py1), "Pong 2P must ignore mouse paddle hijack"): return
@@ -3132,8 +3138,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 3. Air Hockey 2P
 	if not _check(host.open_game("airhockey"), "2P test open airhockey"): return
 	var ah2 = host.get_active_game()
-	_click_pt.call(ah2, ah2.BTN_MODE.get_center())
-	if not _check(ah2._two_player, "AirHockey BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in ah2), "AirHockey must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(ah2._two_player, "AirHockey opponent toggle failed"): return
 	var ap1: Vector2 = ah2._p_pos; var ap2: Vector2 = ah2._ai_pos
 	ah2.handle_input_event(func_make_key(KEY_W, true))
 	ah2.handle_input_event(func_make_key(KEY_DOWN, true))
@@ -3146,8 +3153,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 4. Soccer 2P
 	if not _check(host.open_game("soccer"), "2P test open soccer"): return
 	var sc2 = host.get_active_game()
-	_click_pt.call(sc2, sc2.BTN_MODE.get_center())
-	if not _check(sc2._two_player, "Soccer BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in sc2), "Soccer must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(sc2._two_player, "Soccer opponent toggle failed"): return
 	var sp1: Vector2 = sc2._p_pos; var sp2: Vector2 = sc2._ai_pos
 	sc2.handle_input_event(func_make_key(KEY_D, true))
 	sc2.handle_input_event(func_make_key(KEY_LEFT, true))
@@ -3164,8 +3172,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 5. Tanks 2P
 	if not _check(host.open_game("tanks"), "2P test open tanks"): return
 	var tk2 = host.get_active_game()
-	_click_pt.call(tk2, tk2.BTN_MODE.get_center())
-	if not _check(tk2._two_player, "Tanks BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in tk2), "Tanks must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(tk2._two_player, "Tanks opponent toggle failed"): return
 	var tp1: Vector2 = tk2._p_pos; var tp2: Vector2 = tk2._p2_pos
 	tk2.handle_input_event(func_make_key(KEY_A, true))
 	tk2.handle_input_event(func_make_key(KEY_RIGHT, true))
@@ -3187,8 +3196,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 6. Chess 2P
 	if not _check(host.open_game("chess"), "2P test open chess"): return
 	var ch2 = host.get_active_game()
-	_click_pt.call(ch2, ch2.BTN_MODE.get_center())
-	if not _check(ch2._two_player and ch2._turn == 1, "Chess BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in ch2), "Chess must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(ch2._two_player and ch2._turn == 1, "Chess opponent toggle failed"): return
 	ch2.handle_input_event(func_make_key(KEY_SPACE, true)) # select e2 (4,6)
 	ch2.handle_input_event(func_make_key(KEY_W, true))
 	ch2.handle_input_event(func_make_key(KEY_W, true))
@@ -3205,8 +3215,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 7. Checkers 2P
 	if not _check(host.open_game("checkers"), "2P test open checkers"): return
 	var ck2 = host.get_active_game()
-	_click_pt.call(ck2, ck2.BTN_MODE.get_center())
-	if not _check(ck2._two_player and ck2._turn == 1, "Checkers BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in ck2), "Checkers must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(ck2._two_player and ck2._turn == 1, "Checkers opponent toggle failed"): return
 	ck2._cursor = Vector2i(2, 5)
 	ck2.handle_input_event(func_make_key(KEY_SPACE, true))
 	ck2._cursor = Vector2i(3, 4)
@@ -3224,8 +3235,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 8. Corners 2P
 	if not _check(host.open_game("corners"), "2P test open corners"): return
 	var co2 = host.get_active_game()
-	_click_pt.call(co2, co2.BTN_MODE.get_center())
-	if not _check(co2._two_player and co2._turn == 1, "Corners BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in co2), "Corners must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(co2._two_player and co2._turn == 1, "Corners opponent toggle failed"): return
 	co2._cursor = Vector2i(2, 5)
 	co2.handle_input_event(func_make_key(KEY_SPACE, true))
 	co2.handle_input_event(func_make_key(KEY_W, true))
@@ -3242,8 +3254,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 9. Tic-Tac-Toe 2P
 	if not _check(host.open_game("tictactoe"), "2P test open tictactoe"): return
 	var tt2 = host.get_active_game()
-	_click_pt.call(tt2, tt2.BTN_2P.get_center())
-	if not _check(tt2._two_player and tt2._turn == 1, "TicTacToe BTN_2P failed"): return
+	if not _check(not ("BTN_2P" in tt2), "TicTacToe must not have duplicate BTN_2P"): return
+	host.press_opponent_toggle()
+	if not _check(tt2._two_player and tt2._turn == 1, "TicTacToe opponent toggle failed"): return
 	tt2.handle_input_event(func_make_key(KEY_SPACE, true)) # center (1,1) = X
 	if not _check(tt2._grid[4] == 1 and tt2._turn == 2, "TicTacToe 2P P1 move failed"): return
 	tt2.handle_input_event(func_make_key(KEY_LEFT, true))
@@ -3255,8 +3268,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 10. Connect4 2P
 	if not _check(host.open_game("connect4"), "2P test open connect4"): return
 	var c4_2 = host.get_active_game()
-	_click_pt.call(c4_2, c4_2.BTN_2P.get_center())
-	if not _check(c4_2._two_player and c4_2._lvl > c4_2.PUZZLES.size(), "Connect4 BTN_2P failed"): return
+	if not _check(not ("BTN_2P" in c4_2), "Connect4 must not have duplicate BTN_2P"): return
+	host.press_opponent_toggle()
+	if not _check(c4_2._two_player and c4_2._lvl > c4_2.PUZZLES.size(), "Connect4 opponent toggle failed"): return
 	c4_2.handle_input_event(func_make_key(KEY_SPACE, true))
 	for _c4s in range(25): c4_2.step_game(0.05)
 	c4_2.step_game(0.5)
@@ -3273,8 +3287,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 11. Reversi 2P
 	if not _check(host.open_game("reversi"), "2P test open reversi"): return
 	var rv2 = host.get_active_game()
-	_click_pt.call(rv2, rv2.BTN_MODE.get_center())
-	if not _check(rv2._two_player and rv2._player_turn, "Reversi BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in rv2), "Reversi must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(rv2._two_player and rv2._player_turn, "Reversi opponent toggle failed"): return
 	var rv_m1: Array = rv2._legal_moves(rv2._grid, 1)
 	rv2._cur = rv_m1[0]
 	rv2.handle_input_event(func_make_key(KEY_SPACE, true))
@@ -3286,11 +3301,13 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	if not _check(rv2._player_turn, "Reversi 2P P2 Ctrl move failed"): return
 	host.close_game()
 
-	# 12. Billiards 8-Ball 2P
+	# 12. Billiards 8-Ball 2P & Top HUD clearance
 	if not _check(host.open_game("billiards"), "2P test open billiards"): return
 	var bl2 = host.get_active_game()
-	_click_pt.call(bl2, bl2.BTN_MODE.get_center())
-	if not _check(bl2._two_player and bl2._lvl >= 11, "Billiards BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in bl2), "Billiards must not have duplicate BTN_MODE"): return
+	if not _check(bl2.BTN_PREV.end.y <= bl2.TABLE_RECT.position.y - 20.0 and bl2.BTN_NEXT.end.y <= bl2.TABLE_RECT.position.y - 20.0, "Billiards Prev/Next buttons must stay strictly above table frame"): return
+	host.press_opponent_toggle()
+	if not _check(bl2._two_player and bl2._lvl >= 11, "Billiards opponent toggle failed"): return
 	bl2._aim_pos = bl2._balls[bl2._cue_idx()]["p"] + Vector2(-120, 0) # slow away shot -> miss -> hand turn to P2
 	bl2._kb_power = 95.0
 	bl2.handle_input_event(func_make_key(KEY_SPACE, true))
@@ -3304,8 +3321,9 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 13. Balda 2P
 	if not _check(host.open_game("balda"), "2P test open balda"): return
 	var ba2 = host.get_active_game()
-	_click_pt.call(ba2, ba2.BTN_MODE.get_center())
-	if not _check(ba2._two_player and ba2._turn == 1, "Balda BTN_MODE failed"): return
+	if not _check(not ("BTN_MODE" in ba2), "Balda must not have duplicate BTN_MODE"): return
+	host.press_opponent_toggle()
+	if not _check(ba2._two_player and ba2._turn == 1, "Balda opponent toggle failed"): return
 	_click_pt.call(ba2, ba2.BTN_PASS.get_center())
 	if not _check(ba2._turn == 2 and not ba2.game_over, "Balda 2P pass must switch to P2"): return
 	ba2._cursor = Vector2i(0, 1)
@@ -3320,9 +3338,20 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	# 14. MinigameHost Modern UI, Opponent Selector ("З комп'ютером / З ігроком"), Staunton Chess & 31-lang i18n check
 	ConfigManager.set_language("uk", false)
 	if not _check(host.open_game("tetris"), "Modern UI test open tetris"): return
-	if not _check(not host.is_opponent_toggle_visible(), "1P game tetris must hide opponent toggle"): return
+	if not _check(not host.is_opponent_toggle_visible() and not host.is_difficulty_button_visible(), "1P game tetris must hide opponent and difficulty toggles"): return
 	if not _check(not host.get_controls_bar_text().is_empty(), "Controls bar text must not be empty"): return
 	host.close_game()
+
+	ConfigManager.clear_minigame_state("volleyball")
+	if not _check(host.open_game("volleyball"), "Modern UI test open volleyball"): return
+	var vb_ui = host.get_active_game()
+	if not _check(host.is_difficulty_button_visible() and "Профі" in host.get_difficulty_button_text(), "Volleyball header difficulty button mismatch"): return
+	ConfigManager.set_language("en", false)
+	if not _check("Pro" in host.get_difficulty_button_text(), "EN difficulty button live language update failed"): return
+	vb_ui.handle_input_event(func_make_key(KEY_3, true))
+	if not _check("Champion" in host.get_difficulty_button_text(), "Volleyball key 3 must update top-bar difficulty button"): return
+	host.close_game()
+	ConfigManager.set_language("uk", false)
 
 	ConfigManager.clear_minigame_state("chess")
 	if not _check(host.open_game("chess"), "Modern UI test open chess"): return

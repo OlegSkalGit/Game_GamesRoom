@@ -4,7 +4,6 @@ const TOTAL_STAGES := 8
 const PADDLE_H := 82.0
 const PADDLE_W := 14.0
 const BALL_R := 8.5
-const BTN_MODE := Rect2(496.0, 14.0, 118.0, 24.0)
 
 var _two_player: bool = false
 var _stage: int = 1
@@ -61,13 +60,6 @@ func _serve(to_right: bool) -> void:
 	_trail.clear()
 	status_changed.emit((ConfigManager.t("mg_pong_status_2p", "Етап %d/%d  |  Гр.1 %d — %d Гр.2") if _two_player else ConfigManager.t("mg_pong_status_1p", "Турнір %d/%d  |  Рахунок: Ви %d — %d Бот")) % [_stage, TOTAL_STAGES, _p_pts, _ai_pts])
 	queue_redraw()
-
-
-func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
 
 
 func on_mouse_move(pos: Vector2) -> void:
@@ -194,7 +186,6 @@ func _draw() -> void:
 	var f := ConfigManager.get_ui_font()
 	draw_string(f, Vector2(20, 34), ConfigManager.t("mg_pong_stage_lbl", "Етап %d/%d") % [_stage, TOTAL_STAGES], HORIZONTAL_ALIGNMENT_LEFT, 160, 15, Color(0.36, 0.88, 1.0))
 	draw_string(f, Vector2(210, 56), "%d   :   %d" % [_p_pts, _ai_pts], HORIZONTAL_ALIGNMENT_CENTER, 220, 34, Color(0.98, 0.92, 0.56))
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	if _two_player and game_over:
 		var ov := (ConfigManager.t("mg_p1_wins_short", "ГР. 1 ПЕРЕМІГ (%d:%d)") if _p_pts > _ai_pts else ConfigManager.t("mg_p2_wins_short", "ГР. 2 ПЕРЕМІГ (%d:%d)")) % [_p_pts, _ai_pts]
 		draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % ov)

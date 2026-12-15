@@ -34,7 +34,6 @@ const DICT := [
 ]
 const UKR_KEYS := "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ"
 
-const BTN_MODE := Rect2(454, 244, 162, 36)
 const BTN_SUBMIT := Rect2(290, 290, 154, 36)
 const BTN_CANCEL := Rect2(454, 290, 162, 36)
 const BTN_PASS := Rect2(290, 336, 326, 34)
@@ -155,11 +154,6 @@ func _pick_kb_letter(i: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
 	if game_over:
 		return
 	if BTN_SUBMIT.has_point(pos):
@@ -398,8 +392,7 @@ func _draw() -> void:
 			draw_rect(kr, Color(0.98, 0.88, 0.24), false, 2.2)
 
 	var turn_badge := (ConfigManager.t("mg_balda_turn_p1", "ХІД: ГРАВЕЦЬ 1") if _turn == 1 else ConfigManager.t("mg_balda_turn_p2", "ХІД: ГРАВЕЦЬ 2")) if _two_player else ConfigManager.t("mg_balda_your_turn", "ВАШ ХІД")
-	draw_string(f, Vector2(290, 267), turn_badge, HORIZONTAL_ALIGNMENT_LEFT, 158, 13, Color(0.32, 0.88, 1.0) if _turn == 1 else Color(1.0, 0.56, 0.34))
-	MinigameBase.draw_mode_btn(self, BTN_MODE, _two_player)
+	draw_string(f, Vector2(290, 267), turn_badge, HORIZONTAL_ALIGNMENT_CENTER, 326, 13, Color(0.32, 0.88, 1.0) if _turn == 1 else Color(1.0, 0.56, 0.34))
 	MinigameBase.draw_ui_btn(self, BTN_SUBMIT, ConfigManager.t("mg_ba_submit", "Здати слово [Enter]"), _cur_word().length() >= 3 and not game_over, Color(0.24, 0.88, 0.46))
 	MinigameBase.draw_ui_btn(self, BTN_CANCEL, ConfigManager.t("mg_ba_cancel", "Відміна [Bksp]"), _placed_idx >= 0 and not game_over, Color(0.86, 0.52, 0.24))
 	MinigameBase.draw_ui_btn(self, BTN_PASS, ConfigManager.t("mg_ba_pass_btn", "Пропустити хід (Пас)"), not game_over)

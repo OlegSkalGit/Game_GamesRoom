@@ -4,6 +4,7 @@ extends Control
 signal score_changed(new_score: int)
 signal status_changed(text: String)
 signal two_player_changed(enabled: bool)
+signal difficulty_changed
 
 const CANVAS_SIZE := Vector2(640.0, 400.0)
 const STATE_VERSION := 2
@@ -132,6 +133,18 @@ func set_two_player(enabled: bool) -> void:
 		return
 	set("_two_player", enabled)
 	reset_game()
+
+
+func supports_difficulty() -> bool:
+	return false
+
+
+func get_difficulty_label() -> String:
+	return ""
+
+
+func cycle_difficulty() -> void:
+	pass
 
 
 func get_game_title() -> String:
@@ -439,16 +452,6 @@ static func draw_vignette(ci: CanvasItem, rect: Rect2, strength: float = 0.25) -
 		rect.end,
 		Vector2(rect.end.x - bw, rect.end.y),
 	]), PackedColorArray([clear, edge, edge, clear]))
-
-
-static func draw_mode_btn(ci: CanvasItem, rect: Rect2, two_player: bool) -> void:
-	var txt := ""
-	if rect.size.x >= 146.0:
-		txt = ConfigManager.t("mg_mode_vs_human", "З ігроком") if two_player else ConfigManager.t("mg_mode_vs_cpu", "З комп'ютером")
-	else:
-		txt = ConfigManager.t("mg_mode_2p", "З ігроком") if two_player else ConfigManager.t("mg_mode_1p", "З комп'ютером")
-	var col := Color(0.28, 0.86, 0.56) if two_player else Color(0.45, 0.74, 0.98)
-	draw_ui_btn(ci, rect, txt, two_player, col)
 
 
 func draw_game_over_banner(msg: String = "") -> void:

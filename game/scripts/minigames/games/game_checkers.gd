@@ -20,7 +20,6 @@ var _legal: Array[Dictionary] = []
 var _ai_timer: float = 0.0
 var _banner: String = ""
 var _undo_stack: Array = []
-const BTN_MODE := Rect2(446, 258, 160, 32)
 const BTN_UNDO := Rect2(446, 304, 160, 32)
 
 
@@ -287,8 +286,6 @@ func _click_cell(gc: int, gr: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
 	if BTN_UNDO.has_point(pos):
 		_do_undo(); return
 	var gc := floori((pos.x - OX) / CELL)
@@ -392,7 +389,6 @@ func _draw() -> void:
 	draw_shadow_string(self, f, Vector2(474, 143), "%s: %d" % [ConfigManager.t("mg_p1_label", "Гр. 1") if _two_player else ConfigManager.t("mg_chk_yours", "Ваші шашки"), w_cnt], HORIZONTAL_ALIGNMENT_LEFT, 136, 13, Color(0.96, 0.92, 0.82))
 	draw_gloss_orb(self, Vector2(458, 168), 9.0, Color(0.72, 0.14, 0.16), Vector2(1.0, 1.5))
 	draw_shadow_string(self, f, Vector2(474, 173), "%s: %d" % [ConfigManager.t("mg_p2_label", "Гр. 2") if _two_player else ConfigManager.t("mg_chk_ais", "ШІ шашки"), b_cnt], HORIZONTAL_ALIGNMENT_LEFT, 136, 13, Color(0.94, 0.44, 0.42))
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
 	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.26)
 	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

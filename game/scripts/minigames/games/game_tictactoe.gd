@@ -4,10 +4,9 @@ extends MinigameBase
 
 const BOARD_ORG := Vector2(100.0, 34.0)
 const BOARD_SZ := 332.0
-const BTN_2P := Rect2(470, 76, 144, 34)
-const BTN_MODE := Rect2(470, 120, 144, 34)
-const BTN_FIRST := Rect2(470, 164, 144, 34)
-const BTN_NEW := Rect2(470, 208, 144, 34)
+const BTN_MODE := Rect2(470, 76, 144, 34)
+const BTN_FIRST := Rect2(470, 120, 144, 34)
+const BTN_NEW := Rect2(470, 164, 144, 34)
 
 var _two_player: bool = false
 var _turn: int = 1 # 1=Player 1 (X), 2=Player 2 / AI (O)
@@ -82,11 +81,6 @@ func _place_cell(c: int, r: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_2P.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
 	if BTN_MODE.has_point(pos):
 		_n = 4 if _n == 3 else (5 if _n == 4 else 3)
 		AudioSfx.play_ui_click()
@@ -347,12 +341,11 @@ func _draw() -> void:
 		draw_rect(csq, Color(0.24, 0.78, 0.98) if _turn == 1 else Color(0.96, 0.36, 0.34), false, 2.5)
 
 	var f := ConfigManager.get_ui_font()
-	var side_r := Rect2(458, 28, 168, 232)
+	var side_r := Rect2(458, 28, 168, 188)
 	draw_rect(Rect2(side_r.position + Vector2(3, 5), side_r.size), Color(0, 0, 0, 0.40))
 	draw_bevel_rect(self, side_r, Color(0.10, 0.14, 0.21), Color(0.84, 0.68, 0.28), 0.16)
 	var sc_str := (ConfigManager.t("mg_ttt_sc_2p", "Г1 %d : %d Г2") if _two_player else ConfigManager.t("mg_ttt_sc_1p", "ВИ %d : %d БОТ")) % [_wins_p, _wins_ai]
 	draw_shadow_string(self, f, Vector2(464, 58), sc_str, HORIZONTAL_ALIGNMENT_CENTER, 156, 17, Color(0.99, 0.86, 0.36))
-	MinigameBase.draw_mode_btn(self, BTN_2P, _two_player)
 	MinigameBase.draw_ui_btn(self, BTN_MODE, ConfigManager.t("mg_ttt_board", "Поле: %dx%d") % [_n, _n], true, Color(0.32, 0.84, 0.96))
 	var f_lbl := (ConfigManager.t("mg_p2_label", "Гр. 2") if _ai_first else ConfigManager.t("mg_p1_label", "Гр. 1")) if _two_player else (ConfigManager.t("mg_bot_short", "Бот") if _ai_first else ConfigManager.t("mg_you_short", "Ви"))
 	MinigameBase.draw_ui_btn(self, BTN_FIRST, ConfigManager.t("mg_ttt_first", "Перший: %s") % f_lbl, true)

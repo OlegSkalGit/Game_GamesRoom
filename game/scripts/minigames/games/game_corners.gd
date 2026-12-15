@@ -4,7 +4,6 @@ extends MinigameBase
 const CELL := 44.0
 const OX := 52.0
 const OY := 24.0
-const BTN_MODE := Rect2(446, 296, 160, 32)
 
 var _two_player: bool = false
 var _cursor: Vector2i = Vector2i(1, 6)
@@ -160,8 +159,6 @@ func _click_cell(gc: int, gr: int) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
 	var gc := floori((pos.x - OX) / CELL)
 	var gr := floori((pos.y - OY) / CELL)
 	if _in_b(gr, gc):
@@ -219,6 +216,5 @@ func _draw() -> void:
 	var ct_lbl := (ConfigManager.t("mg_cor_turn_p1", "Хід Гр.1 (Золоті)") if _turn == 1 else ConfigManager.t("mg_cor_turn_p2", "Хід Гр.2 (Сині)")) if _two_player else ConfigManager.t("mg_cor_goal_lbl", "Ваша ціль:")
 	draw_string(f, Vector2(446, 138), ct_lbl, HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.95, 0.78, 0.30) if _turn == 1 else Color(0.38, 0.76, 1.0))
 	draw_string(f, Vector2(446, 155), ConfigManager.t("mg_cor_bot_left", "в лівий низ") if (_two_player and _turn == -1) else ConfigManager.t("mg_cor_top_right", "верхній правий кут"), HORIZONTAL_ALIGNMENT_LEFT, 160, 13, Color(0.85, 0.88, 0.85))
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.22)
 	draw_game_over_banner(ConfigManager.t("mg_banner_restart", "%s — [R] Restart") % _banner)

@@ -29,8 +29,6 @@ const MAX_TOUCHES := 3
 
 const DIFF_NAMES_KEYS := ["mg_vb_d1", "mg_vb_d2", "mg_vb_d3"]
 const DIFF_DEFAULTS := ["Любитель", "Профі", "Чемпіон"]
-const BTN_MODE := Rect2(200.0, 6.0, 112.0, 24.0)
-const BTN_DIFF := Rect2(318.0, 6.0, 124.0, 24.0)
 
 var _two_player: bool = false
 var _diff_idx: int = 1 # 0=Easy, 1=Normal, 2=Pro
@@ -97,10 +95,24 @@ func reset_game() -> void:
 	_emit_status()
 
 
+func supports_difficulty() -> bool:
+	return not _two_player
+
+
+func get_difficulty_label() -> String:
+	return ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+
+
+func cycle_difficulty() -> void:
+	if not _two_player:
+		_set_diff(posmod(_diff_idx + 1, 3))
+
+
 func _on_state_restored() -> void:
 	_diff_idx = clampi(_diff_idx, 0, 2)
 	_keys_held.clear()
 	_emit_status()
+	difficulty_changed.emit()
 
 
 func _emit_status() -> void:
@@ -158,37 +170,28 @@ func _reset_rally(server: int) -> void:
 	queue_redraw()
 
 
-func _cycle_diff(step_d: int) -> void:
-	_diff_idx = posmod(_diff_idx + step_d, 3)
+func _set_diff(idx: int) -> void:
+	_diff_idx = clampi(idx, 0, 2)
 	AudioSfx.play_ui_click()
 	_emit_status()
+	difficulty_changed.emit()
 	queue_redraw()
-
-
-func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos):
-		_two_player = not _two_player
-		AudioSfx.play_ui_click()
-		reset_game()
-		return
-	if not _two_player and BTN_DIFF.has_point(pos):
-		_cycle_diff(1)
 
 
 func on_key_pressed(phys_key: int) -> void:
 	if not _two_player:
 		if phys_key == KEY_PAGEDOWN or phys_key == KEY_TAB:
-			_cycle_diff(1)
+			_set_diff(posmod(_diff_idx + 1, 3))
 			return
 		elif phys_key == KEY_PAGEUP:
-			_cycle_diff(-1)
+			_set_diff(posmod(_diff_idx - 1, 3))
 			return
 		elif phys_key == KEY_1:
-			_diff_idx = 0; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+			_set_diff(0); return
 		elif phys_key == KEY_2:
-			_diff_idx = 1; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+			_set_diff(1); return
 		elif phys_key == KEY_3:
-			_diff_idx = 2; AudioSfx.play_ui_click(); _emit_status(); queue_redraw(); return
+			_set_diff(2); return
 
 	if game_over:
 		return
@@ -1005,17 +1008,13 @@ func _draw() -> void:
 		for pf in [-14.0, -5.0, 6.0, 15.0]:
 			draw_circle(Vector2(_sand_puff_x + pf * (1.5 - _sand_puff_t), FLOOR_Y - (1.0 - _sand_puff_t) * 14.0), 4.5 * _sand_puff_t, Color(0.92, 0.84, 0.48, _sand_puff_t * 0.8))
 
-	# 7. Clean Top Scoreboard & Touch Bar + 1P/2P Mode & AI Difficulty Button
+	# 7. Clean Top Scoreboard & Touch Bar
 	draw_rect(Rect2(0, 0, CANVAS_SIZE.x, 36), Color(0.05, 0.09, 0.18, 0.84))
 	draw_line(Vector2(0, 36), Vector2(CANVAS_SIZE.x, 36), Color(0.45, 0.74, 0.98, 0.55), 1.5)
 	var lbl_l := (ConfigManager.t("mg_vb_p1", "ГР.1: %d") if _two_player else ConfigManager.t("mg_vb_you", "ВИ: %d")) % _score_l
 	var lbl_r := (ConfigManager.t("mg_vb_p2", "ГР.2: %d") if _two_player else ConfigManager.t("mg_vb_ai", "КОМП: %d")) % _score_r
 	draw_string(f, Vector2(18, 24), lbl_l, HORIZONTAL_ALIGNMENT_LEFT, 160, 17, Color(0.42, 0.82, 1.0))
 	draw_string(f, Vector2(CANVAS_SIZE.x - 178, 24), lbl_r, HORIZONTAL_ALIGNMENT_RIGHT, 160, 17, Color(1.0, 0.45, 0.42))
-	draw_mode_btn(self, BTN_MODE, _two_player)
-	if not _two_player:
-		var diff_txt := ConfigManager.t(DIFF_NAMES_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
-		draw_ui_btn(self, BTN_DIFF, diff_txt, true, Color(0.96, 0.80, 0.28))
 
 	draw_string(f, Vector2(18, 56), ConfigManager.t("mg_vb_touches", "Дотики:"), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))
 	draw_string(f, Vector2(444, 56), "%d/%d" % [_touches_r, MAX_TOUCHES], HORIZONTAL_ALIGNMENT_LEFT, 60, 11, Color(0.95, 0.97, 1.0, 0.90))

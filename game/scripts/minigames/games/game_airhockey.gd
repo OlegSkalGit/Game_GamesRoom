@@ -7,7 +7,6 @@ const GOAL_BOT := 262.0
 const MALLET_R := 20.0
 const PUCK_R := 13.0
 const BTN_PREV := Rect2(14.0, 10.0, 82.0, 26.0)
-const BTN_MODE := Rect2(420.0, 10.0, 114.0, 26.0)
 const BTN_NEXT := Rect2(544.0, 10.0, 82.0, 26.0)
 
 var _two_player: bool = false
@@ -101,7 +100,6 @@ func on_mouse_move(pos: Vector2) -> void:
 
 
 func on_mouse_click(pos: Vector2) -> void:
-	if BTN_MODE.has_point(pos): _two_player = not _two_player; AudioSfx.play_ui_click(); reset_game(); return
 	if BTN_PREV.has_point(pos): _load_level(TOTAL_LEVELS if _lvl <= 1 else _lvl - 1); AudioSfx.play_ui_click(); return
 	if BTN_NEXT.has_point(pos): _load_level(1 if _lvl >= TOTAL_LEVELS else _lvl + 1); AudioSfx.play_ui_click(); return
 	on_mouse_move(pos)
@@ -252,7 +250,6 @@ func _draw() -> void:
 	draw_string(f, Vector2(110, 28), ConfigManager.t("mg_ah_arena", "АРЕНА %d/%d") % [_lvl, TOTAL_LEVELS], HORIZONTAL_ALIGNMENT_LEFT, 130, 15, Color(0.36, 0.88, 1.0))
 	draw_string(f, Vector2(240, 29), ConfigManager.t("mg_ah_score", "%d  :  %d   (до %d)") % [_p_goals, _ai_goals, _target_goals], HORIZONTAL_ALIGNMENT_CENTER, 160, 17, Color(1.0, 0.88, 0.38))
 	draw_ui_btn(self, BTN_PREV, ConfigManager.t("mg_prev", "◀ Попер."), true, Color(0.82, 0.66, 0.28))
-	draw_mode_btn(self, BTN_MODE, _two_player)
 	draw_ui_btn(self, BTN_NEXT, ConfigManager.t("mg_next", "Наст. ▶"), true, Color(0.28, 0.86, 0.56) if _stage_clear else Color(0.82, 0.66, 0.28))
 
 	if _stage_clear:
