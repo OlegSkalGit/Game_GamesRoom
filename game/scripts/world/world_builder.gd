@@ -280,10 +280,15 @@ static func compute_outdoor_far(altitude_y: float, dist_scale: float) -> float:
 
 
 func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
-	for mm_arr in [_simple_grass_chunks, _grass_clump_mms, _fern_mms, _flower_mms, _bush_mms, _rock_mms, _tree_mms, _tree_lod1_mms, _tree_sprite_mms, _tree_shadow_mms]:
+	var sh_on := int(ConfigManager.graphics.get("shadows", 1)) >= 1
+	for mm_arr in [_simple_grass_chunks, _grass_clump_mms, _fern_mms, _flower_mms, _bush_mms, _rock_mms, _tree_mms, _tree_lod1_mms, _tree_sprite_mms]:
 		for m_n: Node3D in mm_arr:
 			if is_instance_valid(m_n):
 				m_n.visible = ext_vis
+	for sh_n: Node3D in _tree_shadow_mms:
+		if is_instance_valid(sh_n):
+			sh_n.visible = ext_vis and sh_on
+			sh_n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	if _sg_singleton == null:
 		_sg_singleton = get_node_or_null("/root/SimpleGrass")
 	if is_instance_valid(_sg_singleton) and bool(_sg_singleton.get("interactive")):
@@ -1649,22 +1654,23 @@ func _make_tree_sprite_mesh(src_mesh: ArrayMesh, leaf_col: Color, bark_col: Colo
 	var crown_cy := float(sz) * (0.34 if shape_style != 1 else 0.25)
 	var crown_rx := float(sz) * (0.38 if shape_style == 2 else 0.34)
 	var crown_ry := float(sz) * (0.28 if shape_style == 2 else 0.34)
-	var base_leaf := leaf_col.lightened(0.18)
-	for _c in range(72):
+	var base_leaf := leaf_col * 0.86
+	for _c in range(96):
 		var u := rng.randf_range(-1.0, 1.0)
 		var v := rng.randf_range(-1.0, 1.0)
 		if shape_style == 1: # Pine cone/triangle
 			u *= clampf((v + 1.0) * 0.62, 0.12, 1.0)
-		elif u * u + v * v > 1.05:
+		elif u * u + v * v > 1.02:
 			continue
-		var px := int(clampf(float(sz) * 0.5 + u * crown_rx, 7.0, float(sz - 8)))
-		var py := int(clampf(crown_cy + v * crown_ry, 7.0, float(sz - 22)))
-		var cr := rng.randi_range(6, 12)
-		var shade := rng.randf_range(0.76, 1.18)
+		var px := int(clampf(float(sz) * 0.5 + u * crown_rx, 6.0, float(sz - 7)))
+		var py := int(clampf(crown_cy + v * crown_ry, 6.0, float(sz - 22)))
+		var cr := rng.randi_range(4, 9)
+		var shade := clampf(0.62 + (1.0 - (v * 0.5 + 0.5)) * 0.42 + rng.randf_range(-0.14, 0.10), 0.38, 1.02)
 		var col := Color(clampf(base_leaf.r * shade, 0.0, 1.0), clampf(base_leaf.g * shade, 0.0, 1.0), clampf(base_leaf.b * shade, 0.0, 1.0), 1.0)
 		for dy in range(-cr, cr + 1):
 			for dx in range(-cr, cr + 1):
-				if dx * dx + dy * dy <= cr * cr:
+				var r2 := dx * dx + dy * dy
+				if r2 <= cr * cr and (r2 <= int(float(cr * cr) * 0.65) or rng.randf() < 0.72):
 					var ix := clampi(px + dx, 0, sz - 1)
 					var iy := clampi(py + dy, 0, sz - 1)
 					img.set_pixel(ix, iy, col)
@@ -1674,25 +1680,26 @@ func _make_tree_sprite_mesh(src_mesh: ArrayMesh, leaf_col: Color, bark_col: Colo
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = tex
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.42
+	mat.alpha_scissor_threshold = 0.45
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = 0.88
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	mat.roughness = 0.90
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ang_i in range(2):
-		var ang := float(ang_i) * PI * 0.5
+	for ang_i in range(3):
+		var ang := float(ang_i) * PI / 3.0
 		var dx := cos(ang) * half_w
 		var dz := sin(ang) * half_w
-		var nrm := Vector3(-sin(ang), 0.35, cos(ang)).normalized()
-		st.set_normal(nrm)
-		st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(-dx, bot_y, -dz))
-		st.set_uv(Vector2(1, 1)); st.add_vertex(Vector3(dx, bot_y, dz))
-		st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(dx, top_y, dz))
-		st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(-dx, bot_y, -dz))
-		st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(dx, top_y, dz))
-		st.set_uv(Vector2(0, 0)); st.add_vertex(Vector3(-dx, top_y, -dz))
+		var n_left := Vector3(-cos(ang) * 0.25, 0.94, -sin(ang) * 0.25).normalized()
+		var n_right := Vector3(cos(ang) * 0.25, 0.94, sin(ang) * 0.25).normalized()
+		st.set_normal(n_left); st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(-dx, bot_y, -dz))
+		st.set_normal(n_right); st.set_uv(Vector2(1, 1)); st.add_vertex(Vector3(dx, bot_y, dz))
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(dx, top_y, dz))
+		st.set_normal(n_left); st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(-dx, bot_y, -dz))
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(dx, top_y, dz))
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0, 0)); st.add_vertex(Vector3(-dx, top_y, -dz))
 	var sp_mesh := st.commit()
 	if sp_mesh and sp_mesh.get_surface_count() > 0:
 		sp_mesh.surface_set_material(0, mat)
@@ -2209,8 +2216,10 @@ func _build_cosmo_forest() -> void:
 				tfs.append(tf)
 			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, false, 0.0, 240.0, 12, true))
 			var sh_list := _populate_chunked_mm("TreeSh" + str(v), _make_tree_shadow_proxy(tm0.get_aabb()), null, tfs, true, 0.0, 240.0, 12, true)
+			var init_sh := int(ConfigManager.graphics.get("shadows", 1)) >= 1
 			for sn in sh_list:
 				sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				sn.visible = init_sh
 			_tree_shadow_mms.append_array(sh_list)
 			if tm1:
 				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, false, 0.0, 240.0, 12, true)
@@ -2944,9 +2953,9 @@ func _apply_graphics_settings() -> void:
 	var grass_dist := maxf(18.0, lerpf(32.0, 84.0, lod_t) * dist_scale * fol_dist_k)
 	var flora_dist := maxf(16.0, lerpf(26.0, 72.0, lod_t) * dist_scale * fol_dist_k)
 	var bush_dist := maxf(18.0, lerpf(26.0, 76.0, lod_t) * dist_scale * fol_dist_k)
-	var tree_lod0_end := maxf(32.0, lerpf(46.0, 125.0, lod_t) * dist_scale)
-	var tree_lod1_end := maxf(68.0, lerpf(92.0, 270.0, lod_t) * dist_scale)
-	var tree_far_end := maxf(140.0, 265.0 * dist_scale)
+	var tree_lod0_end := maxf(42.0, lerpf(56.0, 130.0, lod_t) * dist_scale)
+	var tree_lod1_end := maxf(122.0, lerpf(135.0, 310.0, lod_t) * dist_scale)
+	var tree_far_end := maxf(145.0, 275.0 * dist_scale)
 
 	for mat: ShaderMaterial in _foliage_mats:
 		if not is_instance_valid(mat):
@@ -3004,10 +3013,12 @@ func _apply_graphics_settings() -> void:
 		tm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if ti < _tree_shadow_mms.size() and is_instance_valid(_tree_shadow_mms[ti]) and _tree_shadow_mms[ti].multimesh:
 			var tm_sh := _tree_shadow_mms[ti]
-			tm_sh.multimesh.visible_instance_count = mini(keep, tm_sh.multimesh.instance_count)
+			var want_tree_sh := shadow_tier >= 1
+			tm_sh.multimesh.visible_instance_count = mini(keep, tm_sh.multimesh.instance_count) if want_tree_sh else 0
+			tm_sh.visible = (not _underground_culled) and (not _basement_ext_culled) and want_tree_sh
 			tm_sh.visibility_range_begin = 0.0
 			tm_sh.visibility_range_end = tree_lod1_end
-			tm_sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow_tier >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tm_sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		if ti < _tree_lod1_mms.size() and is_instance_valid(_tree_lod1_mms[ti]) and _tree_lod1_mms[ti].multimesh:
 			var tm_lod1 := _tree_lod1_mms[ti]
 			tm_lod1.multimesh.visible_instance_count = mini(keep, tm_lod1.multimesh.instance_count)

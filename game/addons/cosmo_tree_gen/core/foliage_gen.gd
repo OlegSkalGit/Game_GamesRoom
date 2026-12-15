@@ -304,8 +304,8 @@ static func create_leaves_lod(params: CosmoFoliageParams, src: ArrayMesh, keep: 
 	var cards_per_leaf: int = 2 if params.leaf_double else 1
 	@warning_ignore("integer_division")
 	var leaves: int = src_vertices.size() / 4 / cards_per_leaf
-	var kept := clampf(keep, 1.0 / leaves, 1.0)
-	var card_scale := sqrt(1.0 / kept)
+	var kept := clampf(keep, minf(1.0, maxf(0.40, 1.0 / leaves)), 1.0)
+	var card_scale := minf(sqrt(1.0 / kept), 1.55)
 
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()

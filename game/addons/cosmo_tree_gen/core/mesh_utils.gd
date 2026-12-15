@@ -258,21 +258,42 @@ static func flatten_mesh(mesh: Mesh) -> ArrayMesh:
 	return result
 
 
+static func _max_edge_sq(vertices: PackedVector3Array, indices: PackedInt32Array) -> float:
+	var best_sq := 0.0
+	for t in range(0, indices.size() - 2, 3):
+		var a := vertices[indices[t]]
+		var b := vertices[indices[t + 1]]
+		var c := vertices[indices[t + 2]]
+		best_sq = maxf(best_sq, maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a))))
+	return best_sq
+
+
 static func simplify(src: ArrayMesh, max_triangles: float) -> ArrayMesh:
 	if count_triangles(src) <= max_triangles:
 		return src
 
 	var arrays := src.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var orig_indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var max_allowed_edge_sq := _max_edge_sq(vertices, orig_indices) * (1.45 * 1.45)
+
 	var importer := ImporterMesh.new()
 	importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	importer.generate_lods(25.0, 60.0, [])
+	importer.generate_lods(18.0, 45.0, [])
 
+	var best_indices := orig_indices
 	for lod in importer.get_surface_lod_count(0):
 		var indices := importer.get_surface_lod_indices(0, lod)
-		arrays[Mesh.ARRAY_INDEX] = indices
+		if indices.is_empty():
+			break
+		# Reject coarse LODs that bridge detached branch tips into long spikes.
+		if max_allowed_edge_sq > 0.0 and _max_edge_sq(vertices, indices) > max_allowed_edge_sq:
+			break
+		best_indices = indices
 		if indices.size() / 3.0 <= max_triangles:
 			break
 
+	arrays[Mesh.ARRAY_INDEX] = best_indices
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _remove_unused_vertices(arrays))
 	out.surface_set_name(0, src.surface_get_name(0))

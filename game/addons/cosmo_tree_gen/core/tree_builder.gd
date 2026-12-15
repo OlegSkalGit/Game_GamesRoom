@@ -112,19 +112,18 @@ static func _create_lod(
 ) -> Array[ArrayMesh]:
 	var trunk_tris := MeshUtils.count_triangles(trunk_mesh)
 	var foliage_tris := MeshUtils.count_triangles(foliage_mesh)
-	var budget := (trunk_tris + foliage_tris) * ratio
 
 	var trunk: ArrayMesh
 	if trunk_mesh != null:
-		trunk = MeshUtils.simplify(trunk_mesh, maxf(budget * tree.lod_trunk_share, budget - foliage_tris))
+		trunk = MeshUtils.simplify(trunk_mesh, maxf(trunk_tris * ratio, 64.0))
 
 	var foliage: ArrayMesh
 	if foliage_mesh != null:
-		var remaining := budget - MeshUtils.count_triangles(trunk)
+		var leaf_keep := clampf(ratio, 0.42, 1.0)
 		if tree.foliage_params.type == CosmoFoliageParams.Type.LEAVES:
-			foliage = FoliageGen.create_leaves_lod(tree.foliage_params, foliage_mesh, remaining / foliage_tris)
+			foliage = FoliageGen.create_leaves_lod(tree.foliage_params, foliage_mesh, leaf_keep)
 		else:
-			foliage = MeshUtils.simplify(foliage_mesh, remaining)
+			foliage = MeshUtils.simplify(foliage_mesh, maxf(foliage_tris * leaf_keep, 64.0))
 
 	return [trunk, foliage]
 

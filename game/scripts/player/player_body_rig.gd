@@ -302,6 +302,12 @@ func trigger_lantern_tap() -> void:
 	_left_tap_t = 1.0
 
 
+func clear_gestures() -> void:
+	_reach_t = 0.0
+	_throw_t = 0.0
+	_left_tap_t = 0.0
+
+
 func get_right_hand_reach() -> float:
 	return _reach_t
 
@@ -341,7 +347,7 @@ func update_pose(
 ) -> void:
 	_idle_t += delta
 	if _reach_t > 0.0:
-		_reach_t = maxf(0.0, _reach_t - delta * 2.85)
+		_reach_t = maxf(0.0, _reach_t - delta * 2.15)
 	if _throw_t > 0.0:
 		_throw_t = maxf(0.0, _throw_t - delta * 3.10)
 	if _left_tap_t > 0.0:

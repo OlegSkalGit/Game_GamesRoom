@@ -255,7 +255,8 @@ func set_controls_active(active: bool) -> void:
 		_clear_target()
 		_is_gliding = false
 		if _body_rig:
-			_body_rig.update_pose(0.0, _yaw, _pitch, Vector3.ZERO, true, 0.0, false, false, EYE_HEIGHT, null, [], false)
+			var gesture_active: bool = float(_body_rig.get_right_hand_reach()) > 0.0 or float(_body_rig.get_throw_progress()) > 0.0
+			_body_rig.update_pose(0.0, _yaw, _pitch, Vector3.ZERO, true, 0.0, false, false, EYE_HEIGHT, null, [], visible and gesture_active)
 
 
 func _clear_target() -> void:
@@ -327,6 +328,12 @@ func _trigger_primary_action() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not controls_enabled:
+		if _body_rig:
+			var gesture_active: bool = float(_body_rig.get_right_hand_reach()) > 0.0 or float(_body_rig.get_throw_progress()) > 0.0
+			if gesture_active:
+				_body_rig.update_pose(delta, _yaw, _pitch, Vector3.ZERO, true, 0.0, false, false, EYE_HEIGHT, null, [], visible, false, false, false)
+			elif _body_rig.get("_arms_root") and (_body_rig.get("_arms_root") as Node3D).visible:
+				_body_rig.update_pose(0.0, _yaw, _pitch, Vector3.ZERO, true, 0.0, false, false, EYE_HEIGHT, null, [], false)
 		return
 
 	_boundary_cd = maxf(0.0, _boundary_cd - delta)

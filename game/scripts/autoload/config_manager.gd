@@ -738,7 +738,7 @@ func apply_graphics() -> void:
 		vp.use_taa = false
 		vp.use_debanding = true
 		vp.scaling_3d_scale = scale
-		vp.mesh_lod_threshold = lerpf(2.6, 0.4, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
+		vp.mesh_lod_threshold = lerpf(1.35, 0.35, clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0))
 		var aa := int(graphics.get("antialiasing", 1))
 		var use_fsr2 := (not compat) and (scale < 0.99) and (aa >= 1) and not RenderingServer.get_current_rendering_driver_name().to_lower().contains("d3d12")
 		if use_fsr2:

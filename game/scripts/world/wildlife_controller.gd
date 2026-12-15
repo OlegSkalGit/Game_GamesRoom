@@ -436,38 +436,8 @@ func _spawn_horses() -> void:
 
 
 func _spawn_stags() -> void:
-	# Forest Owls (Vuena animal_owl.glb) roaming/hopping continuously without long freezes
-	var owl_scene := load("res://assets/models/animals/animal_owl.glb") as PackedScene
-	if owl_scene == null:
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4404
-	for _i in range(6):
-		var root := Node3D.new()
-		var model := owl_scene.instantiate() as Node3D
-		model.scale = Vector3(0.95, 0.95, 0.95)
-		_hide_lod1_and_tint(model)
-		root.add_child(model)
-		var ap := _find_anim_player(model)
-		_play_loop_anim(ap, "walk", 1.1)
-
-		root.position = _find_dry_spot(rng, 22.0, 95.0)
-		add_child(root)
-		_ground_animals.append({
-			"node": root,
-			"ap": ap,
-			"walk_anim": "walk",
-			"run_anim": "jump",
-			"idle_anim": "idle",
-			"dir": Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(),
-			"speed": 1.3,
-			"run_speed": 3.4,
-			"pause_t": 0.0,
-			"phase": rng.randf() * TAU,
-			"yaw_offset": 0.0,
-			"min_pause": 0.9,
-			"max_pause": 1.8
-		})
+	# Owls are airborne flyers spawned cleanly inside _spawn_flying_birds() using their 'fly' clip
+	pass
 
 
 func _spawn_waterbirds() -> void:
@@ -601,32 +571,38 @@ func _spawn_flying_birds() -> void:
 	var stork_scene := load("res://assets/models/animals/Stork.glb") as PackedScene
 	var flamingo_scene := load("res://assets/models/animals/Flamingo.glb") as PackedScene
 	var parrot_scene := load("res://assets/models/animals/Parrot.glb") as PackedScene
+	var owl_scene := load("res://assets/models/animals/animal_owl.glb") as PackedScene
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4406
 
 	var specs: Array[Dictionary] = []
 	for _i in range(4):
-		if stork_scene: specs.append({"scene": stork_scene, "anim": "storkFly_B_", "scale": 0.0085, "hawk": true})
+		if stork_scene: specs.append({"scene": stork_scene, "anim": "storkFly_B_", "scale": 0.0085, "hawk": true, "owl": false})
 	for _i in range(4):
-		if flamingo_scene: specs.append({"scene": flamingo_scene, "anim": "flamingo_flyA_", "scale": 0.0075, "hawk": false})
+		if flamingo_scene: specs.append({"scene": flamingo_scene, "anim": "flamingo_flyA_", "scale": 0.0075, "hawk": false, "owl": false})
 	for _i in range(14):
-		if parrot_scene: specs.append({"scene": parrot_scene, "anim": "parrot_A_", "scale": 0.0046, "hawk": false})
+		if parrot_scene: specs.append({"scene": parrot_scene, "anim": "parrot_A_", "scale": 0.0046, "hawk": false, "owl": false})
+	for _i in range(6):
+		if owl_scene: specs.append({"scene": owl_scene, "anim": "fly", "scale": 0.95, "hawk": false, "owl": true})
 
 	for idx in range(specs.size()):
 		var sp: Dictionary = specs[idx]
 		var is_hawk := bool(sp["hawk"])
+		var is_owl := bool(sp["owl"])
 		var root := Node3D.new()
 		var model := (sp["scene"] as PackedScene).instantiate() as Node3D
 		var sc := float(sp["scale"])
 		model.scale = Vector3(sc, sc, sc)
-		_hide_lod1_and_tint(model, Color.TRANSPARENT, true)
+		_hide_lod1_and_tint(model, Color.TRANSPARENT, not is_owl)
 		root.add_child(model)
 		var ap := _find_anim_player(model)
-		_play_loop_anim(ap, str(sp["anim"]), rng.randf_range(0.9, 1.25))
+		_play_loop_anim(ap, str(sp["anim"]), rng.randf_range(0.95, 1.25))
 
-		var center := Vector3(rng.randf_range(-85, 85), rng.randf_range(22.0 if is_hawk else 12.0, 42.0 if is_hawk else 25.0), rng.randf_range(-85, 85))
-		var radius := rng.randf_range(28.0 if is_hawk else 14.0, 56.0 if is_hawk else 36.0)
+		var min_y := 22.0 if is_hawk else (19.0 if is_owl else 14.0)
+		var max_y := 42.0 if is_hawk else (30.0 if is_owl else 26.0)
+		var center := Vector3(rng.randf_range(-85, 85), rng.randf_range(min_y, max_y), rng.randf_range(-85, 85))
+		var radius := rng.randf_range(28.0 if is_hawk else 16.0, 56.0 if is_hawk else 38.0)
 		add_child(root)
 
 		_flying_birds.append({
@@ -634,7 +610,7 @@ func _spawn_flying_birds() -> void:
 			"center": center,
 			"radius": radius,
 			"angle": rng.randf() * TAU,
-			"speed": rng.randf_range(0.18, 0.34) if is_hawk else rng.randf_range(0.42, 0.78),
+			"speed": rng.randf_range(0.18, 0.34) if is_hawk else (rng.randf_range(0.32, 0.54) if is_owl else rng.randf_range(0.42, 0.78)),
 			"is_hawk": is_hawk,
 			"phase": rng.randf() * TAU
 		})

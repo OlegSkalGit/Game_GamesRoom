@@ -1036,6 +1036,8 @@ func _abort_active_modes() -> void:
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
 	if is_instance_valid(_player):
 		_player.velocity = Vector3.ZERO
+		if _player.get_body_rig():
+			_player.get_body_rig().clear_gestures()
 	_active_painting_id = ""
 	_return_to_games_map = false
 	if _portal_overlay:
@@ -1676,16 +1678,18 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 	tw.set_trans(Tween.TRANS_CUBIC)
 	tw.set_ease(Tween.EASE_IN_OUT)
 	if is_instance_valid(frame_node):
+		# Give the right hand a crisp beat to reach forward onto the painting BEFORE the camera dives in!
+		var reach_lead := 0.16
 		var z_off := 0.42 if is_casino_painting else 0.56
 		var target_tf := Transform3D(frame_node.global_transform.basis, frame_node.to_global(Vector3(0.0, 0.0, z_off)))
-		tw.tween_property(cam, "global_transform", target_tf, 0.52)
-		tw.tween_property(cam, "fov", 58.0, 0.52)
+		tw.tween_property(cam, "global_transform", target_tf, 0.44).set_delay(reach_lead)
+		tw.tween_property(cam, "fov", 58.0, 0.44).set_delay(reach_lead)
 		if is_casino_painting:
 			tw.tween_method(func(v: float):
 				if _world and _world.casino_room:
 					_world.casino_room.set_painting_transition(game_id, v, (1.0 - v) * 2.2)
-			, 0.0, 1.0, 0.42)
-		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.24).set_delay(0.28)
+			, 0.0, 1.0, 0.36).set_delay(reach_lead)
+		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.22).set_delay(reach_lead + 0.24)
 	else:
 		tw.tween_property(cam, "fov", 60.0, 0.32)
 		tw.tween_property(_portal_overlay, "color:a", 1.0, 0.22).set_delay(0.10)
@@ -1748,6 +1752,8 @@ func _on_minigame_exit_requested() -> void:
 		_world.casino_room.set_painting_transition(_active_painting_id, 0.0, 2.2)
 	if is_instance_valid(_player):
 		_player.velocity = Vector3.ZERO
+		if _player.get_body_rig():
+			_player.get_body_rig().clear_gestures()
 
 	if reopen_map and _games_map_panel != null:
 		if is_instance_valid(_player):
