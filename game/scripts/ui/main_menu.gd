@@ -8,6 +8,43 @@ signal load_slot_requested(save_id: String)
 signal weather_changed(mode: int)
 signal time_settings_changed
 
+const GFX_PRESET_NAMES: Array[String] = ["Low", "Medium", "High", "Ultra"]
+# Presets control only existing visible graphics settings (no hidden settings).
+const GFX_PRESETS: Array[Dictionary] = [
+	{
+		"render_scale": 0.60, "antialiasing": 0, "shadows": 0,
+		"tree_density": 0.55, "foliage_density": 0.50,
+		"view_distance": 0.45, "lod_detail": 0.35, "terrain_detail": 0,
+		"gi_quality": 0, "ssao_quality": 0, "ssil_quality": 0,
+		"ssr_quality": 0, "volumetric_fog": 0, "glow_quality": 0,
+		"god_rays": 0, "clouds_quality": 0
+	},
+	{
+		"render_scale": 0.75, "antialiasing": 1, "shadows": 1,
+		"tree_density": 1.0, "foliage_density": 1.0,
+		"view_distance": 0.65, "lod_detail": 0.55, "terrain_detail": 0,
+		"gi_quality": 0, "ssao_quality": 0, "ssil_quality": 0,
+		"ssr_quality": 0, "volumetric_fog": 0, "glow_quality": 1,
+		"god_rays": 1, "clouds_quality": 1
+	},
+	{
+		"render_scale": 1.00, "antialiasing": 3, "shadows": 3,
+		"tree_density": 1.25, "foliage_density": 1.25,
+		"view_distance": 1.05, "lod_detail": 1.00, "terrain_detail": 1,
+		"gi_quality": 2, "ssao_quality": 1, "ssil_quality": 1,
+		"ssr_quality": 1, "volumetric_fog": 1, "glow_quality": 2,
+		"god_rays": 1, "clouds_quality": 2
+	},
+	{
+		"render_scale": 1.25, "antialiasing": 5, "shadows": 4,
+		"tree_density": 1.60, "foliage_density": 1.60,
+		"view_distance": 1.50, "lod_detail": 1.50, "terrain_detail": 2,
+		"gi_quality": 3, "ssao_quality": 2, "ssil_quality": 2,
+		"ssr_quality": 2, "volumetric_fog": 2, "glow_quality": 2,
+		"god_rays": 2, "clouds_quality": 2
+	}
+]
+
 var is_game_started: bool = false
 
 var _backdrop: ColorRect
@@ -59,6 +96,7 @@ var _sld_day_dur: HSlider
 var _sld_vol: HSlider
 var _gfx_slider_updaters: Array[Callable] = []
 
+var _opt_preset: OptionButton
 var _opt_weather: OptionButton
 var _opt_time: OptionButton
 var _opt_res: OptionButton
@@ -486,7 +524,7 @@ func _clear_tab_widget_refs() -> void:
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
 	_sld_gi = null; _sld_ssao = null; _sld_ssil = null; _sld_ssr = null; _sld_fog = null
 	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
-	_opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
+	_opt_preset = null; _opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
 	_gfx_slider_updaters.clear()
 
 
@@ -883,6 +921,48 @@ func _make_combo(label_key: String, opt_keys_prefix: String, fallback_names: Arr
 	return opt
 
 
+func _detect_gfx_preset(g: Dictionary) -> int:
+	for i: int in range(GFX_PRESETS.size()):
+		var preset: Dictionary = GFX_PRESETS[i]
+		var matched := true
+		for k in preset.keys():
+			var pv: Variant = preset[k]
+			var gv: Variant = g.get(k, pv)
+			if pv is int:
+				if roundi(float(gv)) != int(pv):
+					matched = false
+					break
+			elif absf(float(gv) - float(pv)) > 0.01:
+				matched = false
+				break
+		if matched:
+			return i
+	return GFX_PRESETS.size()
+
+
+func _sync_preset_combo() -> void:
+	if not is_instance_valid(_opt_preset):
+		return
+	var g := _pending_gfx if not _pending_gfx.is_empty() else ConfigManager.graphics
+	var idx := _detect_gfx_preset(g)
+	if _opt_preset.selected != idx:
+		_opt_preset.selected = idx
+
+
+func _apply_gfx_preset_to_pending(idx: int) -> void:
+	if idx < 0 or idx >= GFX_PRESETS.size():
+		return
+	var preset: Dictionary = GFX_PRESETS[idx]
+	for k in preset.keys():
+		_pending_gfx[k] = preset[k]
+	_sync_graphics_controls()
+
+
+func _on_gfx_slider(v: float, key: String, is_int: bool) -> void:
+	_pending_gfx[key] = roundi(v) if is_int else v
+	_sync_preset_combo()
+
+
 func _build_graphics_panel() -> void:
 	_gfx_slider_updaters.clear()
 	var compat := ConfigManager.is_compatibility_renderer()
@@ -894,44 +974,48 @@ func _build_graphics_panel() -> void:
 		info.add_theme_color_override("font_color", Color(0.70, 0.85, 0.76))
 		_sub_vbox.add_child(info)
 
-	_sld_scale = _make_slider("gfx_render_scale", 0.50, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["render_scale"] = v)
+	_opt_preset = _make_combo("gfx_preset", "preset_", GFX_PRESET_NAMES, _apply_gfx_preset_to_pending)
+	_opt_preset.add_item(ConfigManager.t("preset_custom", "Custom"))
+	_opt_preset.set_item_disabled(GFX_PRESET_NAMES.size(), true)
+
+	_sld_scale = _make_slider("gfx_render_scale", 0.50, 1.50, 0.05, _fmt_pct, _on_gfx_slider.bind("render_scale", false))
 	_sld_aa = _make_slider("gfx_aa", 0.0, float(ConfigManager.AA_NAMES.size() - 1), 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "aa_", ConfigManager.AA_NAMES),
-		func(v: float): _pending_gfx["antialiasing"] = roundi(v))
+		_on_gfx_slider.bind("antialiasing", true))
 	_sld_shadows = _make_slider("gfx_shadows", 0.0, float(ConfigManager.SHADOW_NAMES.size() - 1), 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "sh_", ConfigManager.SHADOW_NAMES),
-		func(v: float): _pending_gfx["shadows"] = roundi(v))
-	_sld_trees = _make_slider("gfx_trees", 0.40, 1.60, 0.05, _fmt_pct, func(v: float): _pending_gfx["tree_density"] = v)
-	_sld_foliage = _make_slider("gfx_foliage", 0.40, 1.60, 0.05, _fmt_pct, func(v: float): _pending_gfx["foliage_density"] = v)
-	_sld_dist = _make_slider("gfx_dist", 0.35, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["view_distance"] = v)
-	_sld_lod_detail = _make_slider("gfx_lod_detail", 0.25, 1.50, 0.05, _fmt_pct, func(v: float): _pending_gfx["lod_detail"] = v)
+		_on_gfx_slider.bind("shadows", true))
+	_sld_trees = _make_slider("gfx_trees", 0.40, 1.60, 0.05, _fmt_pct, _on_gfx_slider.bind("tree_density", false))
+	_sld_foliage = _make_slider("gfx_foliage", 0.40, 1.60, 0.05, _fmt_pct, _on_gfx_slider.bind("foliage_density", false))
+	_sld_dist = _make_slider("gfx_dist", 0.35, 1.50, 0.05, _fmt_pct, _on_gfx_slider.bind("view_distance", false))
+	_sld_lod_detail = _make_slider("gfx_lod_detail", 0.25, 1.50, 0.05, _fmt_pct, _on_gfx_slider.bind("lod_detail", false))
 	_sld_terrain_detail = _make_slider("gfx_terrain_detail", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "td_", ConfigManager.TERRAIN_DETAIL_NAMES),
-		func(v: float): _pending_gfx["terrain_detail"] = roundi(v))
+		_on_gfx_slider.bind("terrain_detail", true))
 	_sld_gi = _make_slider("gfx_sdfgi", 0.0, 3.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q3_", ConfigManager.GI_QUALITY_NAMES),
-		func(v: float): _pending_gfx["gi_quality"] = roundi(v), compat)
+		_on_gfx_slider.bind("gi_quality", true), compat)
 	_sld_ssao = _make_slider("gfx_ssao", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["ssao_quality"] = roundi(v), compat)
+		_on_gfx_slider.bind("ssao_quality", true), compat)
 	_sld_ssil = _make_slider("gfx_ssil", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["ssil_quality"] = roundi(v), compat)
+		_on_gfx_slider.bind("ssil_quality", true), compat)
 	_sld_ssr = _make_slider("gfx_ssr", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["ssr_quality"] = roundi(v), compat)
+		_on_gfx_slider.bind("ssr_quality", true), compat)
 	_sld_fog = _make_slider("gfx_fog", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["volumetric_fog"] = roundi(v), compat)
+		_on_gfx_slider.bind("volumetric_fog", true), compat)
 	_sld_glow = _make_slider("gfx_glow", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["glow_quality"] = roundi(v))
+		_on_gfx_slider.bind("glow_quality", true))
 	_sld_god_rays = _make_slider("gfx_god_rays", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["god_rays"] = roundi(v), compat)
+		_on_gfx_slider.bind("god_rays", true), compat)
 	_sld_clouds = _make_slider("gfx_clouds", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
-		func(v: float): _pending_gfx["clouds_quality"] = roundi(v))
+		_on_gfx_slider.bind("clouds_quality", true))
 	_opt_weather = _make_combo("gfx_weather", "w_", ConfigManager.WEATHER_MODE_NAMES,
 		func(idx: int): _pending_gfx["weather_mode"] = idx)
 	_opt_time = _make_combo("gfx_time", "t_", ConfigManager.TIME_MODE_NAMES,
@@ -986,6 +1070,7 @@ func _sync_graphics_controls() -> void:
 	for cb in _gfx_slider_updaters:
 		cb.call()
 	_sync_day_dur_enabled()
+	_sync_preset_combo()
 
 
 func _build_display_panel() -> void:

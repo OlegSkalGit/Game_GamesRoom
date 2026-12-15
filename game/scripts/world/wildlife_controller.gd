@@ -14,6 +14,8 @@ var _duck_sound_t: float = 4.5
 var _rustle_cd: float = 0.0
 var _frame_tick: int = 0
 var _initial_save_st: Dictionary = {}
+var _fixed_mesh_cache: Dictionary = {}
+var _coat_tex_cache: Dictionary = {}
 
 
 func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
@@ -35,6 +37,8 @@ func setup(height_fn: Callable, water_level: float, player: Node3D) -> void:
 func _exit_tree() -> void:
 	if ConfigManager.graphics_changed.is_connected(apply_graphics_lod):
 		ConfigManager.graphics_changed.disconnect(apply_graphics_lod)
+	_fixed_mesh_cache.clear()
+	_coat_tex_cache.clear()
 
 
 func get_save_state() -> Dictionary:
@@ -197,7 +201,94 @@ func _play_loop_anim(ap: AnimationPlayer, anim_name: String, speed_scale: float 
 		ap.play(anim_name)
 
 
-func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT) -> void:
+func _compute_smooth_normals(verts: PackedVector3Array, idx: PackedInt32Array) -> PackedVector3Array:
+	var n_v := verts.size()
+	var norms := PackedVector3Array()
+	norms.resize(n_v)
+	norms.fill(Vector3.ZERO)
+	for k: int in range(0, idx.size(), 3):
+		var i0 := idx[k]
+		var i1 := idx[k + 1]
+		var i2 := idx[k + 2]
+		var fn := (verts[i2] - verts[i0]).cross(verts[i1] - verts[i0])
+		norms[i0] += fn
+		norms[i1] += fn
+		norms[i2] += fn
+	for vi: int in range(n_v):
+		norms[vi] = norms[vi].normalized() if norms[vi].length_squared() > 1e-10 else Vector3.UP
+	return norms
+
+
+func _ensure_mesh_normals(src: Mesh) -> Mesh:
+	var am := src as ArrayMesh
+	if am == null:
+		return src
+	var rid_key := am.get_rid()
+	if _fixed_mesh_cache.has(rid_key):
+		return _fixed_mesh_cache[rid_key] as Mesh
+	var missing_norm := false
+	for s: int in range(am.get_surface_count()):
+		var arr := am.surface_get_arrays(s)
+		if arr[Mesh.ARRAY_NORMAL] == null:
+			missing_norm = true
+			break
+	if not missing_norm:
+		_fixed_mesh_cache[rid_key] = am
+		return am
+	var nm := ArrayMesh.new()
+	nm.blend_shape_mode = am.blend_shape_mode
+	var bsc := am.get_blend_shape_count()
+	for bi: int in range(bsc):
+		nm.add_blend_shape(am.get_blend_shape_name(bi))
+	for s: int in range(am.get_surface_count()):
+		var arr := am.surface_get_arrays(s).duplicate()
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if arr[Mesh.ARRAY_NORMAL] == null:
+			arr[Mesh.ARRAY_NORMAL] = _compute_smooth_normals(arr[Mesh.ARRAY_VERTEX] as PackedVector3Array, idx)
+		var bs_out: Array[Array] = []
+		if bsc > 0:
+			for bsa in am.surface_get_blend_shape_arrays(s):
+				var db := (bsa as Array).duplicate()
+				if db[Mesh.ARRAY_NORMAL] == null:
+					db[Mesh.ARRAY_NORMAL] = _compute_smooth_normals(db[Mesh.ARRAY_VERTEX] as PackedVector3Array, idx)
+				bs_out.append(db)
+		nm.add_surface_from_arrays(am.surface_get_primitive_type(s), arr, bs_out)
+		var mat := am.surface_get_material(s)
+		if mat:
+			nm.surface_set_material(s, mat)
+	_fixed_mesh_cache[rid_key] = nm
+	return nm
+
+
+func _get_coat_texture(is_bird: bool) -> Texture2D:
+	var key := "bird" if is_bird else "fur"
+	if _coat_tex_cache.has(key):
+		return _coat_tex_cache[key] as Texture2D
+	var sz := 128
+	var alb := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9182 if is_bird else 7351
+	for y: int in range(sz):
+		var v := float(y) / float(sz)
+		for x: int in range(sz):
+			var u := float(x) / float(sz)
+			var val := 0.0
+			if is_bird:
+				var scallop := absf(sin((u * 8.0 + float(y / 16) * 0.5) * PI)) * 0.08
+				var barb := sin(u * TAU * 18.0 + sin(v * TAU * 8.0) * 1.4) * 0.045 + rng.randf_range(-0.03, 0.03)
+				val = clampf(0.95 - scallop + barb, 0.80, 1.0)
+			else:
+				var dapple := sin(u * TAU * 3.0) * cos(v * TAU * 3.0) * 0.045
+				var hair := sin(v * TAU * 22.0 + sin(u * TAU * 5.0) * 1.8) * 0.055 + rng.randf_range(-0.04, 0.04)
+				val = clampf(0.93 + dapple + hair, 0.76, 1.0)
+			alb.set_pixel(x, y, Color(val, val * 0.99, val * 0.97, 1.0))
+	alb.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(alb)
+	_coat_tex_cache[key] = tex
+	return tex
+
+
+func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT, is_bird: bool = false) -> void:
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -206,15 +297,27 @@ func _hide_lod1_and_tint(root: Node, coat_color: Color = Color.TRANSPARENT) -> v
 			if mi.name.ends_with("_LOD1"):
 				mi.visible = false
 			elif mi.mesh != null:
-				for s in range(mi.mesh.get_surface_count()):
+				mi.mesh = _ensure_mesh_normals(mi.mesh)
+				for s: int in range(mi.mesh.get_surface_count()):
+					var arr := mi.mesh.surface_get_arrays(s)
+					var has_vcol := arr[Mesh.ARRAY_COLOR] != null
 					var mat := mi.get_active_material(s)
 					if mat is StandardMaterial3D:
 						var sm := mat as StandardMaterial3D
-						var need_dup := (coat_color != Color.TRANSPARENT) or (sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK)
+						var need_coat_tex := (sm.albedo_texture == null)
+						var need_dup := (coat_color != Color.TRANSPARENT) or need_coat_tex or (has_vcol and not sm.vertex_color_use_as_albedo) or (sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and sm.cull_mode != BaseMaterial3D.CULL_BACK)
 						if need_dup:
 							var dup := sm.duplicate() as StandardMaterial3D
+							if has_vcol:
+								dup.vertex_color_use_as_albedo = true
 							if coat_color != Color.TRANSPARENT:
 								dup.albedo_color = coat_color
+							if need_coat_tex:
+								dup.albedo_texture = _get_coat_texture(is_bird)
+								dup.uv1_scale = Vector3(3.5, 3.5, 1.0) if is_bird else Vector3(3.0, 3.0, 1.0)
+								dup.roughness = 0.70 if is_bird else 0.66
+								dup.metallic = 0.0
+							elif coat_color != Color.TRANSPARENT:
 								dup.roughness = 0.72
 								dup.metallic = 0.0
 							if dup.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
@@ -271,10 +374,10 @@ func _spawn_horses() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4403
 	var horse_coats: Array[Color] = [
-		Color(0.46, 0.24, 0.14),
-		Color(0.28, 0.16, 0.10),
-		Color(0.64, 0.48, 0.30),
-		Color(0.36, 0.22, 0.15)
+		Color(1.00, 0.96, 0.92),
+		Color(1.00, 0.92, 0.70),
+		Color(0.86, 0.80, 0.76),
+		Color(1.00, 0.88, 0.66)
 	]
 	for i in range(4):
 		var root := Node3D.new()
@@ -357,6 +460,7 @@ func _spawn_waterbirds() -> void:
 		var model := duck_scene.instantiate() as Node3D
 		model.scale = Vector3(0.0048, 0.0048, 0.0048)
 		model.rotation.y = -PI * 0.5 # Duck faces +X in Khronos GLTF -> align to +Z
+		_hide_lod1_and_tint(model, Color.TRANSPARENT, true)
 		root.add_child(model)
 
 		var ang := rng.randf() * TAU
@@ -478,6 +582,7 @@ func _spawn_flying_birds() -> void:
 		var model := (sp["scene"] as PackedScene).instantiate() as Node3D
 		var sc := float(sp["scale"])
 		model.scale = Vector3(sc, sc, sc)
+		_hide_lod1_and_tint(model, Color.TRANSPARENT, true)
 		root.add_child(model)
 		var ap := _find_anim_player(model)
 		_play_loop_anim(ap, str(sp["anim"]), rng.randf_range(0.9, 1.25))

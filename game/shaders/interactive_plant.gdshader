@@ -16,16 +16,23 @@ uniform float bend_radius = 2.1;
 uniform float bend_strength = 0.65;
 uniform float mesh_height = 0.65;
 uniform float sss_strength = 0.42;
+uniform float max_draw_dist = 0.0;
+uniform float fade_span = 10.0;
 
 varying float v_tint;
 varying float v_height_k;
 
 void vertex() {
 	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float cam_d = distance(inst_pos, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	float dist_k = (max_draw_dist > 0.1) ? clamp(1.0 - smoothstep(max_draw_dist - max(fade_span, 0.5), max_draw_dist, cam_d), 0.0, 1.0) : 1.0;
+	if (dist_k < 0.999) {
+		VERTEX *= dist_k;
+	}
 	v_tint = fract(sin(dot(inst_pos.xz, vec2(12.9898, 78.233))) * 43758.5453);
-	float hk = clamp(VERTEX.y / max(mesh_height, 0.15), 0.0, 1.0);
+	float hk = clamp(VERTEX.y / max(mesh_height * max(dist_k, 0.01), 0.15), 0.0, 1.0);
 	v_height_k = hk;
-	float flex = hk * sqrt(hk);
+	float flex = hk * sqrt(hk) * dist_k;
 
 	float t_w = TIME * wind_speed;
 	float gust = sin(t_w + inst_pos.x * 0.32 + inst_pos.z * 0.24)

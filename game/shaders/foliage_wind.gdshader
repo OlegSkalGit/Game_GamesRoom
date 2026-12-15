@@ -13,6 +13,8 @@ uniform float bend_strength = 0.62;
 uniform float sss_strength = 0.45;
 uniform bool is_grass_blade = true;
 uniform bool is_cattail_reed = false;
+uniform float max_draw_dist = 0.0;
+uniform float fade_span = 10.0;
 
 varying float v_height;
 varying float v_tint;
@@ -20,9 +22,14 @@ varying float v_tint;
 void vertex() {
 	v_height = clamp(1.0 - UV.y, 0.0, 1.0);
 	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float cam_d = distance(inst_pos, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	float dist_k = (max_draw_dist > 0.1) ? clamp(1.0 - smoothstep(max_draw_dist - max(fade_span, 0.5), max_draw_dist, cam_d), 0.0, 1.0) : 1.0;
+	if (dist_k < 0.999) {
+		VERTEX *= dist_k;
+	}
 	v_tint = fract(sin(dot(inst_pos.xz, vec2(12.9898, 78.233))) * 43758.5453);
 
-	float flex = is_grass_blade ? (v_height * sqrt(v_height)) : (0.45 * v_height + 0.15);
+	float flex = (is_grass_blade ? (v_height * sqrt(v_height)) : (0.45 * v_height + 0.15)) * dist_k;
 	float t_w = TIME * wind_speed;
 	float gust = sin(t_w + inst_pos.x * 0.28 + inst_pos.z * 0.21)
 		+ 0.45 * cos(t_w * 1.7 + inst_pos.x * 0.65 - inst_pos.z * 0.52);

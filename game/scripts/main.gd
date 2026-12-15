@@ -821,9 +821,7 @@ func _process(delta: float) -> void:
 		var focus_node: Node3D = _race_car if (_is_driving and _race_car) else _player
 		var p: Vector3 = focus_node.global_position
 		if _is_driving and _race_car:
-			var sg_singleton := get_node_or_null("/root/SimpleGrass")
-			if sg_singleton:
-				sg_singleton.call("set_player_position", p)
+			RenderingServer.global_shader_parameter_set(&"sgt_player_position", p)
 		if _quests and _menu and not _menu.visible:
 			if not _is_driving and p.y < 4.5 and absf(p.x) < 20.0 and absf(p.z) < 9.0:
 				if p.x >= -6.8 and p.x < 5.2:

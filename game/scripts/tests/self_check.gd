@@ -191,6 +191,21 @@ func _run_checks() -> void:
 	for f_item in world.wildlife._fish:
 		var fn: Node3D = f_item["node"]
 		if not _check(fn.position.y < WorldBuilder.WATER_LEVEL - 0.1, "Fish poked above water at y=%.2f" % fn.position.y): return
+	for w_arr in [world.wildlife._ground_animals, world.wildlife._water_birds, world.wildlife._flying_birds]:
+		for wa: Dictionary in w_arr:
+			var wn := wa["node"] as Node3D
+			for w_mi in wn.find_children("*", "MeshInstance3D", true, false):
+				var mi := w_mi as MeshInstance3D
+				if not mi.visible or mi.mesh == null:
+					continue
+				for si in range(mi.mesh.get_surface_count()):
+					var sarr := mi.mesh.surface_get_arrays(si)
+					if not _check(sarr[Mesh.ARRAY_NORMAL] != null, "Animal %s missing vertex normals" % mi.name): return
+					var sm := mi.get_active_material(si) as StandardMaterial3D
+					if not _check(sm != null and sm.albedo_texture != null, "Animal %s missing albedo_texture" % mi.name): return
+					if sarr[Mesh.ARRAY_COLOR] != null:
+						if not _check(sm.vertex_color_use_as_albedo, "Animal %s has vertex colors disabled in material" % mi.name): return
+						if not _check(sm.albedo_color.r >= 0.75 and sm.albedo_color.g >= 0.70, "Animal %s albedo multiplier too dark: %s" % [mi.name, str(sm.albedo_color)]): return
 	var has_lupine := false
 	var has_chamomile := false
 	var has_poppy := false
@@ -952,6 +967,13 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	main._menu._open_subtab("graphics")
 	var has_gfx_top_lbl: bool = (main._menu._sub_vbox.get_child_count() > 0) and (main._menu._sub_vbox.get_child(0) is Label)
 	if not _check(has_gfx_top_lbl == ConfigManager.is_compatibility_renderer(), "Top graphics note label must appear ONLY in OpenGL compatibility mode"): return
+	var expected_preset_row_idx := 1 if ConfigManager.is_compatibility_renderer() else 0
+	var top_preset_row := main._menu._sub_vbox.get_child(expected_preset_row_idx) as HBoxContainer
+	if not _check(main._menu._opt_preset is OptionButton and top_preset_row != null and top_preset_row.get_child_count() >= 2 and top_preset_row.get_child(1) == main._menu._opt_preset, "Graphics presets OptionButton must sit at the top of Graphics tab"): return
+	if not _check(main._menu._opt_preset.item_count == main._menu.GFX_PRESETS.size() + 1 and main._menu._opt_preset.is_item_disabled(main._menu.GFX_PRESETS.size()), "Graphics presets combo must include Custom disabled item"): return
+	for p_dict: Dictionary in main._menu.GFX_PRESETS:
+		for pk in p_dict.keys():
+			if not _check(ConfigManager.graphics.has(pk) and str(pk) != "preset" and str(pk) != "weather_mode" and str(pk) != "day_time_mode" and str(pk) != "day_duration_min", "Graphics preset key '%s' must be an existing visible graphics setting (no hidden keys)" % str(pk)): return
 	for sld: HSlider in [main._menu._sld_scale, main._menu._sld_aa, main._menu._sld_shadows, main._menu._sld_trees, main._menu._sld_foliage, main._menu._sld_dist, main._menu._sld_lod_detail, main._menu._sld_terrain_detail, main._menu._sld_gi, main._menu._sld_ssao, main._menu._sld_ssil, main._menu._sld_ssr, main._menu._sld_fog, main._menu._sld_glow, main._menu._sld_god_rays, main._menu._sld_clouds, main._menu._sld_day_dur, main._menu._sld_vol]:
 		if not _check(sld != null and not sld.scrollable and sld.get_parent().get_child_count() == 2, "Graphics slider row missing, scrollable, or invalid child count"): return
 	if not _check(main._menu._opt_weather is OptionButton and main._menu._opt_weather.item_count == ConfigManager.WEATHER_MODE_NAMES.size() and main._menu._opt_weather.get_item_text(0) == ConfigManager.t("w_0"), "Weather control must be an OptionButton combo with localized auto label"): return
@@ -970,14 +992,28 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	for ch_node in main._menu._sub_vbox.get_children():
 		if ch_node is HBoxContainer and ch_node.get_child_count() >= 2:
 			var ctrl_c: Node = ch_node.get_child(1)
-			if ctrl_c == main._menu._opt_weather or ctrl_c == main._menu._opt_time:
-				if not _check(ctrl_c is OptionButton, "Weather & Day/Night controls must be OptionButton"): return
+			if ctrl_c == main._menu._opt_preset or ctrl_c == main._menu._opt_weather or ctrl_c == main._menu._opt_time:
+				if not _check(ctrl_c is OptionButton, "Preset, Weather & Day/Night controls must be OptionButton"): return
 			else:
 				if not _check(ctrl_c is HSlider, "Other Settings->Graphics options must strictly use HSlider, found %s" % ctrl_c.get_class()): return
 	if not _check(main._menu._btn_apply != null and main._menu._settings_footer.visible, "Global Apply button must be visible on Graphics tab"): return
 	var prev_sh_test: int = int(ConfigManager.graphics["shadows"])
 	var prev_sc_test: float = float(ConfigManager.graphics["render_scale"])
 	var prev_w_test: int = int(ConfigManager.graphics["weather_mode"])
+	var prev_t_test: int = int(ConfigManager.graphics["day_time_mode"])
+	var prev_dur_test: float = float(ConfigManager.graphics["day_duration_min"])
+	var prev_vol_test: float = float(ConfigManager.audio["master_volume"])
+	main._menu._opt_preset.selected = 3
+	main._menu._opt_preset.item_selected.emit(3)
+	if not _check(is_equal_approx(main._menu._sld_scale.value, 1.25) and roundi(main._menu._sld_shadows.value) == 4 and is_equal_approx(main._menu._sld_trees.value, 1.60) and is_equal_approx(main._menu._sld_foliage.value, 1.60) and main._menu._opt_preset.selected == 3, "Selecting Ultra preset did not populate graphics sliders cleanly"): return
+	if not _check(main._menu._opt_weather.selected == prev_w_test and main._menu._opt_time.selected == prev_t_test and is_equal_approx(main._menu._sld_day_dur.value, prev_dur_test) and is_equal_approx(main._menu._sld_vol.value, prev_vol_test), "Graphics preset unexpectedly changed weather, time, or volume!"): return
+	if not _check(int(ConfigManager.graphics["shadows"]) == prev_sh_test and not ConfigManager.graphics.has("preset"), "Selecting graphics preset must not apply before Apply or leak preset key"): return
+	main._menu._sld_shadows.value = 3.0
+	if not _check(main._menu._opt_preset.selected == main._menu.GFX_PRESETS.size(), "Editing a slider after preset should switch combo to Custom"): return
+	main._menu._sld_shadows.value = 4.0
+	if not _check(main._menu._opt_preset.selected == 3, "Restoring slider value should re-match Ultra preset"): return
+	main._menu._sync_pending_from_config()
+	main._menu._sync_graphics_controls()
 	main._menu._sld_shadows.value = 3.0
 	main._menu._sld_scale.value = 1.15
 	main._menu._opt_weather.selected = 2
@@ -1006,7 +1042,7 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	main._menu._sync_display_controls()
 	main._menu._chk_show_fps.button_pressed = false
 	main._menu._btn_apply.pressed.emit()
-	if not _check(int(ConfigManager.graphics["shadows"]) == 3 and is_equal_approx(float(ConfigManager.graphics["render_scale"]), 1.15) and int(ConfigManager.graphics["weather_mode"]) == 2 and not bool(ConfigManager.display["show_fps"]), "Global Apply failed to commit staged Graphics + Display changes across tabs"): return
+	if not _check(int(ConfigManager.graphics["shadows"]) == 3 and is_equal_approx(float(ConfigManager.graphics["render_scale"]), 1.15) and int(ConfigManager.graphics["weather_mode"]) == 2 and not bool(ConfigManager.display["show_fps"]) and not ConfigManager.graphics.has("preset"), "Global Apply failed to commit staged Graphics + Display changes across tabs"): return
 	main._menu._open_subtab("graphics")
 	main._menu._sld_shadows.value = 4.0
 	main._menu.close_menu()
@@ -1059,7 +1095,7 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 				if not _check(not seen_g_names.has(gv), "Duplicate 1-word game title '%s' in %s (%s vs %s)" % [gv, code_s, ek, str(seen_g_names.get(gv, ""))]): return
 				seen_g_names[gv] = ek
 		if code_s != "en":
-			for req_tr_key: String in ["prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title", "g_wolfeggs", "mg_help_wolfeggs", "map_modal_hint_click", "map_has_save"]:
+			for req_tr_key: String in ["gfx_preset", "prop_comet_ufo_board", "prop_balloon_artifact", "toast_enter_asteroid", "toast_enter_lava", "confirm_load_title", "g_wolfeggs", "mg_help_wolfeggs", "map_modal_hint_click", "map_has_save"]:
 				var tr_v := str(lcfg.get_value("strings", req_tr_key, ""))
 				var en_v := str(en_lang_cfg.get_value("strings", req_tr_key, ""))
 				if not _check(tr_v != "" and tr_v != en_v, "Language '%s' left '%s' untranslated ('%s')" % [code_s, req_tr_key, tr_v]): return
@@ -1289,6 +1325,12 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	if not _check(water_verts_total > 100 and water_verts_total < 24000, "LakesWater localized vertex count out of range: %d" % water_verts_total): return
 	var has_shrub := false
 	for bm in world._bush_mms:
+		if bm and bm.multimesh and bm.multimesh.mesh:
+			var sm_b := bm.multimesh.mesh.surface_get_material(0) as ShaderMaterial
+			var atex := sm_b.get_shader_parameter("albedo_tex") as Texture2D if sm_b else null
+			if not _check(sm_b != null and sm_b.get_shader_parameter("use_albedo_tex") == true and atex != null and not atex.resource_path.ends_with("foliage.png"), "Bush MultiMesh %s must use textured alpha-cutout branchlets (no solid icospheres)" % bm.name): return
+			if DisplayServer.get_name() != "headless" and bm.name.begins_with("Bush") and bm.multimesh.instance_count > 0:
+				if not _check(bm.multimesh.get_instance_transform(0).basis.get_scale().x >= 1.10, "Bush %s scale must be >= 1.10 (1.5x larger)" % bm.name): return
 		if bm and bm.name.begins_with("PolyShrub"):
 			has_shrub = true
 			break
@@ -1317,6 +1359,66 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 						return
 	if not _check(world._tree_sprite_mms.size() >= 8 and world._tree_lod1_mms.size() >= 8, "Tree LOD1 and distant Cross-Sprite billboard MultiMeshes missing"): return
 	if not _check(world._flower_mms.size() >= 25, "Expanded flower varieties missing (got %d flower chunks)" % world._flower_mms.size()): return
+	var sg_mat := world._simple_grass_chunks[0].material_override as ShaderMaterial
+	if not _check(sg_mat != null and sg_mat.shader != null and sg_mat.shader.resource_path.ends_with("interactive_plant.gdshader") and sg_mat.shader.code.find("world_vertex_coords") == -1, "SimpleGrass chunk must use interactive_plant.gdshader without world_vertex_coords"): return
+	var _sum_mm_vis := func(list: Array) -> int:
+		var total := 0
+		for item in list:
+			var mmi := item as MultiMeshInstance3D
+			if mmi == null or mmi.multimesh == null or not mmi.visible:
+				continue
+			var v := mmi.multimesh.visible_instance_count
+			total += (mmi.multimesh.instance_count if v < 0 else v)
+		return total
+	var _group_max_dist := func(grp: String) -> float:
+		var found := -1.0
+		for mat_item in world._foliage_mats:
+			var mat := mat_item as ShaderMaterial
+			if mat != null and str(mat.get_meta("fol_group", "")) == grp:
+				found = float(mat.get_shader_parameter("max_draw_dist"))
+				break
+		return found
+	var prev_gfx: Dictionary = ConfigManager.graphics.duplicate(true)
+	ConfigManager.graphics["tree_density"] = 0.40
+	ConfigManager.graphics["foliage_density"] = 0.40
+	ConfigManager.graphics["view_distance"] = 0.35
+	ConfigManager.graphics["lod_detail"] = 0.25
+	ConfigManager.apply_graphics()
+	var weak_trees: int = _sum_mm_vis.call(world._tree_mms)
+	var weak_bushes: int = _sum_mm_vis.call(world._bush_mms)
+	var weak_sg: int = _sum_mm_vis.call(world._simple_grass_chunks)
+	var weak_clumps: int = _sum_mm_vis.call(world._grass_clump_mms)
+	var weak_ferns: int = _sum_mm_vis.call(world._fern_mms)
+	var weak_reeds: int = _sum_mm_vis.call([world._reed_mm])
+	var weak_grass_dist: float = _group_max_dist.call("grass")
+	var weak_flora_dist: float = _group_max_dist.call("flora")
+	var weak_bush_dist: float = _group_max_dist.call("bush")
+	var weak_tree_lod0_end: float = world._tree_mms[0].visibility_range_end
+	var weak_tree_lod1_end: float = world._tree_lod1_mms[0].visibility_range_end
+	ConfigManager.graphics["tree_density"] = 1.60
+	ConfigManager.graphics["foliage_density"] = 1.60
+	ConfigManager.graphics["view_distance"] = 1.50
+	ConfigManager.graphics["lod_detail"] = 1.50
+	ConfigManager.apply_graphics()
+	var max_trees: int = _sum_mm_vis.call(world._tree_mms)
+	var max_bushes: int = _sum_mm_vis.call(world._bush_mms)
+	var max_sg: int = _sum_mm_vis.call(world._simple_grass_chunks)
+	var max_clumps: int = _sum_mm_vis.call(world._grass_clump_mms)
+	var max_ferns: int = _sum_mm_vis.call(world._fern_mms)
+	var max_reeds: int = _sum_mm_vis.call([world._reed_mm])
+	var max_tree_spr: int = _sum_mm_vis.call(world._tree_sprite_mms)
+	var max_grass_dist: float = _group_max_dist.call("grass")
+	var max_flora_dist: float = _group_max_dist.call("flora")
+	var max_bush_dist: float = _group_max_dist.call("bush")
+	var max_tree_lod0_end: float = world._tree_mms[0].visibility_range_end
+	var max_tree_lod1_end: float = world._tree_lod1_mms[0].visibility_range_end
+	ConfigManager.graphics = prev_gfx
+	ConfigManager.apply_graphics()
+	if not _check(max_trees > weak_trees and weak_trees > 0, "Tree density scaling did not change visible trees (%d -> %d)" % [weak_trees, max_trees]): return
+	if not _check(max_bushes > weak_bushes, "Bush density scaling did not change visible bushes (%d -> %d)" % [weak_bushes, max_bushes]): return
+	if not _check(max_sg > weak_sg and max_clumps > weak_clumps and max_ferns > weak_ferns and max_reeds > weak_reeds, "Foliage density scaling failed (sg %d->%d, clumps %d->%d, ferns %d->%d, reeds %d->%d)" % [weak_sg, max_sg, weak_clumps, max_clumps, weak_ferns, max_ferns, weak_reeds, max_reeds]): return
+	if not _check(max_grass_dist > weak_grass_dist and max_flora_dist > weak_flora_dist and max_bush_dist > weak_bush_dist, "Shader max_draw_dist did not scale with graphics (grass %.1f->%.1f, flora %.1f->%.1f, bush %.1f->%.1f)" % [weak_grass_dist, max_grass_dist, weak_flora_dist, max_flora_dist, weak_bush_dist, max_bush_dist]): return
+	if not _check(weak_tree_lod0_end >= 32.0 and max_tree_lod0_end > weak_tree_lod0_end and max_tree_lod1_end > weak_tree_lod1_end and max_tree_spr == 0, "Tree LOD distances/sprites invalid on graphics switch (lod0 %.1f->%.1f, lod1 %.1f->%.1f, max_spr %d)" % [weak_tree_lod0_end, max_tree_lod0_end, weak_tree_lod1_end, max_tree_lod1_end, max_tree_spr]): return
 
 	# Verify CasinoRoom static mesh batching kept draw calls low without removing colliders
 	var cr_meshes := 0

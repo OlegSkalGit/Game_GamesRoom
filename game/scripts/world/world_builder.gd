@@ -188,10 +188,7 @@ func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
 	_peak_sky_y = target.global_position.y
 	if weather:
 		weather.player_node = target
-	if _sg_singleton == null:
-		_sg_singleton = get_node_or_null("/root/SimpleGrass")
-	if _sg_singleton:
-		_sg_singleton.call("set_player_position", target.global_position)
+	RenderingServer.global_shader_parameter_set(&"sgt_player_position", target.global_position)
 
 
 func update_zone_visibility(p_pos: Vector3) -> void:
@@ -289,8 +286,8 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 				m_n.visible = ext_vis
 	if _sg_singleton == null:
 		_sg_singleton = get_node_or_null("/root/SimpleGrass")
-	if is_instance_valid(_sg_singleton) and bool(_sg_singleton.get("interactive")) != ext_vis:
-		_sg_singleton.call("set_interactive", ext_vis)
+	if is_instance_valid(_sg_singleton) and bool(_sg_singleton.get("interactive")):
+		_sg_singleton.call("set_interactive", false)
 	if is_instance_valid(_reed_mm):
 		_reed_mm.visible = ext_vis
 	if is_instance_valid(_weather_orb):
@@ -1523,7 +1520,7 @@ func _build_spruce_preset(seed_offset: int, height_val: float) -> CosmoTreePrese
 
 	preset.trunk_material = load("res://addons/cosmo_tree_gen/materials/bark.tres") as Material
 	var lmat := (load("res://addons/cosmo_tree_gen/materials/leaves_03.tres") as ShaderMaterial).duplicate() as ShaderMaterial
-	var pine_col := Color(0.16, 0.30, 0.14) if seed_offset % 2 == 0 else Color(0.20, 0.34, 0.17)
+	var pine_col := Color(0.56, 0.86, 0.50) if seed_offset % 2 == 0 else Color(0.64, 0.92, 0.56)
 	lmat.set_shader_parameter("albedo", pine_col)
 	preset.foliage_material = lmat
 	return preset
@@ -1574,13 +1571,13 @@ func _make_tree_sprite_mesh(src_mesh: ArrayMesh, leaf_col: Color, bark_col: Colo
 	var top_y := maxf(aabb.position.y + aabb.size.y, 4.0)
 	var bot_y := minf(aabb.position.y, -0.1)
 
-	var sz := 64
+	var sz := 128
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9000 + seed_val
-	var trunk_x0 := sz / 2 - 2
-	var trunk_x1 := sz / 2 + 2
+	var trunk_x0 := sz / 2 - 3
+	var trunk_x1 := sz / 2 + 3
 	var trunk_top := int(float(sz) * (0.28 if shape_style == 1 else 0.42))
 	for y in range(trunk_top, sz):
 		for x in range(trunk_x0, trunk_x1):
@@ -1589,18 +1586,19 @@ func _make_tree_sprite_mesh(src_mesh: ArrayMesh, leaf_col: Color, bark_col: Colo
 	var crown_cy := float(sz) * (0.34 if shape_style != 1 else 0.25)
 	var crown_rx := float(sz) * (0.38 if shape_style == 2 else 0.34)
 	var crown_ry := float(sz) * (0.28 if shape_style == 2 else 0.34)
-	for _c in range(38):
+	var base_leaf := leaf_col.lightened(0.18)
+	for _c in range(72):
 		var u := rng.randf_range(-1.0, 1.0)
 		var v := rng.randf_range(-1.0, 1.0)
 		if shape_style == 1: # Pine cone/triangle
 			u *= clampf((v + 1.0) * 0.62, 0.12, 1.0)
 		elif u * u + v * v > 1.05:
 			continue
-		var px := int(clampf(float(sz) * 0.5 + u * crown_rx, 5.0, float(sz - 6)))
-		var py := int(clampf(crown_cy + v * crown_ry, 5.0, float(sz - 14)))
-		var cr := rng.randi_range(4, 7)
-		var shade := rng.randf_range(0.76, 1.15)
-		var col := Color(clampf(leaf_col.r * shade, 0.0, 1.0), clampf(leaf_col.g * shade, 0.0, 1.0), clampf(leaf_col.b * shade, 0.0, 1.0), 1.0)
+		var px := int(clampf(float(sz) * 0.5 + u * crown_rx, 7.0, float(sz - 8)))
+		var py := int(clampf(crown_cy + v * crown_ry, 7.0, float(sz - 22)))
+		var cr := rng.randi_range(6, 12)
+		var shade := rng.randf_range(0.76, 1.18)
+		var col := Color(clampf(base_leaf.r * shade, 0.0, 1.0), clampf(base_leaf.g * shade, 0.0, 1.0), clampf(base_leaf.b * shade, 0.0, 1.0), 1.0)
 		for dy in range(-cr, cr + 1):
 			for dx in range(-cr, cr + 1):
 				if dx * dx + dy * dy <= cr * cr:
@@ -1664,6 +1662,70 @@ func _build_birch_or_autumn_preset(is_birch: bool) -> CosmoTreePreset:
 	return preset
 
 
+func _build_linden_preset() -> CosmoTreePreset:
+	var preset := _build_spruce_preset(0, 8.8)
+	var tp := preset.trunk_params as CosmoTrunkParams
+	tp.radius_bottom = 0.30
+	tp.radius_top = 0.06
+	tp.lean = 0.14
+	var lvl: CosmoBranchLevel = preset.branch_levels[0]
+	lvl.count = 24
+	lvl.start = 0.34
+	lvl.end = 0.96
+	lvl.angle = 58.0
+	lvl.length = 0.46
+	lvl.gnarl = 0.22
+	lvl.up_force = 0.20
+	var fp_l := preset.foliage_params as CosmoFoliageParams
+	fp_l.leaf_count = 13
+	fp_l.leaf_size = 2.05
+	var lmat := (load("res://addons/cosmo_tree_gen/materials/leaves_01.tres") as ShaderMaterial).duplicate() as ShaderMaterial
+	lmat.set_shader_parameter("albedo", Color(0.84, 0.96, 0.78))
+	preset.foliage_material = lmat
+	return preset
+
+
+func _build_natural_bush_preset(variant: int, lite: bool) -> CosmoTreePreset:
+	var preset := CosmoTreePreset.new()
+	preset.create_trunk = false
+	var tp := CosmoTrunkParams.new()
+	tp.height = 0.22 if variant == 0 else 0.26
+	tp.radius_bottom = 0.04
+	tp.radius_top = 0.0
+	tp.lean = 0.0
+	tp.wobble = 0.0
+	preset.trunk_params = tp
+
+	var lvl := CosmoBranchLevel.new()
+	lvl.count = (7 if lite else 10) if variant == 0 else (6 if lite else 9)
+	lvl.terminal = true
+	lvl.start = 0.0
+	lvl.end = 1.0
+	lvl.angle = 54.0 if variant == 0 else 62.0
+	lvl.length = 0.45 if variant == 0 else 0.50
+	lvl.radius = 1.0
+	lvl.segments = 1
+	lvl.gnarl = 0.16 if variant == 0 else 0.22
+	lvl.up_force = 0.12 if variant == 0 else 0.08
+	preset.branch_levels = [lvl]
+
+	var fp := CosmoFoliageParams.new()
+	fp.type = 2
+	fp.leaf_count = (10 if lite else 14) if variant == 0 else (9 if lite else 13)
+	fp.leaf_tip = true
+	fp.leaf_size = 0.70 if variant == 0 else 0.65
+	fp.leaf_size_variance = 0.30
+	fp.leaf_start = 0.0
+	fp.leaf_inner_ao = 0.0
+	preset.foliage_params = fp
+
+	var mat_path := "res://addons/cosmo_tree_gen/materials/leaves_03.tres" if variant == 0 else "res://addons/cosmo_tree_gen/materials/leaves_01.tres"
+	var lmat := (load(mat_path) as ShaderMaterial).duplicate() as ShaderMaterial
+	lmat.set_shader_parameter("albedo", Color(0.88, 0.98, 0.80) if variant == 0 else Color(0.95, 1.00, 0.78))
+	preset.foliage_material = lmat
+	return preset
+
+
 func _build_tall_pine_preset() -> CosmoTreePreset:
 	var preset := _build_spruce_preset(0, 15.2)
 	var tp := preset.trunk_params as CosmoTrunkParams
@@ -1685,7 +1747,7 @@ func _build_tall_pine_preset() -> CosmoTreePreset:
 	fp_p.leaf_count = 12
 	fp_p.leaf_size = 2.15
 	var lmat := (load("res://addons/cosmo_tree_gen/materials/leaves_03.tres") as ShaderMaterial).duplicate() as ShaderMaterial
-	lmat.set_shader_parameter("albedo", Color(0.14, 0.31, 0.16))
+	lmat.set_shader_parameter("albedo", Color(0.50, 0.84, 0.52))
 	preset.foliage_material = lmat
 	return preset
 
@@ -1708,7 +1770,7 @@ func _build_oak_preset() -> CosmoTreePreset:
 	fp_o.leaf_count = 15
 	fp_o.leaf_size = 2.35
 	var lmat := (load("res://addons/cosmo_tree_gen/materials/leaves_03.tres") as ShaderMaterial).duplicate() as ShaderMaterial
-	lmat.set_shader_parameter("albedo", Color(0.18, 0.42, 0.15))
+	lmat.set_shader_parameter("albedo", Color(0.62, 0.96, 0.52))
 	preset.foliage_material = lmat
 	return preset
 
@@ -1961,9 +2023,6 @@ func _make_tree_shadow_proxy(aabb: AABB) -> ArrayMesh:
 
 func _build_cosmo_forest() -> void:
 	var ash_preset := load("res://addons/cosmo_tree_gen/presets/ash.tres") as CosmoTreePreset
-	var lp_tree_preset := load("res://addons/cosmo_tree_gen/presets/low_poly_tree.tres") as CosmoTreePreset
-	var bush_preset := load("res://addons/cosmo_tree_gen/presets/bush.tres") as CosmoTreePreset
-	var lp_bush_preset := load("res://addons/cosmo_tree_gen/presets/low_poly_bush.tres") as CosmoTreePreset
 
 	var tree_bundles: Array[Dictionary] = []
 	var bundle_specs := [
@@ -1972,7 +2031,7 @@ func _build_cosmo_forest() -> void:
 		[func(): return ash_preset, 303, Color(0.24, 0.44, 0.18), Color(0.32, 0.24, 0.18), 0],
 		[func(): return _build_birch_or_autumn_preset(true), 404, Color(0.46, 0.64, 0.24), Color(0.58, 0.56, 0.52), 0],
 		[func(): return _build_birch_or_autumn_preset(false), 505, Color(0.76, 0.42, 0.14), Color(0.32, 0.21, 0.14), 0],
-		[func(): return lp_tree_preset if lp_tree_preset else ash_preset, 606, Color(0.26, 0.48, 0.20), Color(0.30, 0.20, 0.14), 0],
+		[func(): return _build_linden_preset(), 606, Color(0.26, 0.48, 0.20), Color(0.30, 0.20, 0.14), 0],
 		[func(): return _build_tall_pine_preset(), 617, Color(0.14, 0.31, 0.16), Color(0.44, 0.26, 0.17), 1],
 		[func(): return _build_oak_preset(), 628, Color(0.18, 0.42, 0.15), Color(0.28, 0.20, 0.14), 2],
 		[func(): return _build_blossom_preset(), 639, Color(0.92, 0.62, 0.72), Color(0.30, 0.20, 0.16), 2],
@@ -1981,10 +2040,10 @@ func _build_cosmo_forest() -> void:
 	for vi in range(bundle_specs.size()):
 		var spc: Array = bundle_specs[vi]
 		tree_bundles.append(_make_cosmo_tree_bundle((spc[0] as Callable).call(), int(spc[1]), spc[2] as Color, spc[3] as Color, int(spc[4])))
-	var primary_bush := lp_bush_preset if (lp_bush_preset != null and _use_low_poly_bush_primary()) else bush_preset
+	var lite_bush := _use_low_poly_bush_primary()
 	var bush_meshes: Array[ArrayMesh] = [
-		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(primary_bush, 707)),
-		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(lp_bush_preset if lp_bush_preset else bush_preset, 808))
+		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(_build_natural_bush_preset(0, lite_bush), 707)),
+		_build_mesh_reg(func(): return _make_cosmo_tree_mesh(_build_natural_bush_preset(1, lite_bush), 808))
 	]
 
 	var tree_buckets: Array[Array] = [[], [], [], [], [], [], [], [], [], []]
@@ -1996,7 +2055,7 @@ func _build_cosmo_forest() -> void:
 		if sr == null:
 			return null
 		var sm := _decimate_mesh_grid(sr, 0.055)
-		_wrap_mesh_interactive(sm, Color(0.92, 1.0, 0.88), 2.4, 0.72, 0.14, 0.42)
+		_wrap_mesh_interactive(sm, Color(0.92, 1.0, 0.88), 2.4, 0.72, 0.14, 0.42, "bush")
 		return sm
 	, true)
 
@@ -2048,7 +2107,7 @@ func _build_cosmo_forest() -> void:
 		var bm := bush_meshes[bi]
 		if bm == null:
 			continue
-		_wrap_mesh_interactive(bm, Color(0.92, 1.0, 0.88), 2.5, 0.72, 0.14, 0.45)
+		_wrap_mesh_interactive(bm, Color(0.95, 1.0, 0.90), 2.5, 0.72, 0.14, 0.45, "bush")
 		for _i in range(1250):
 			var wx := rng.randf_range(-228.0, 228.0)
 			var wz := rng.randf_range(-228.0, 228.0)
@@ -2056,12 +2115,12 @@ func _build_cosmo_forest() -> void:
 			if _is_near_road_or_track(wx, wz, 2.8): continue
 			var h := sample_height(wx, wz)
 			if h < WATER_LEVEL + 0.55 or h > 47.0: continue
-			var sc := rng.randf_range(0.80, 1.62)
+			var sc := rng.randf_range(1.11, 1.95)
 			bush_buckets[bi].append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.05, wz)))
 
 	if shrub_mesh:
 		var s_h := maxf(shrub_mesh.get_aabb().size.y, 0.30)
-		var norm_s := clampf(1.25 / s_h, 0.35, 2.2)
+		var norm_s := clampf(1.88 / s_h, 0.52, 3.3)
 		for _i in range(720):
 			var wx := rng.randf_range(-225.0, 225.0)
 			var wz := rng.randf_range(-225.0, 225.0)
@@ -2114,21 +2173,35 @@ func _build_cosmo_forest() -> void:
 		for tf in bush_buckets[bi]:
 			btfs.append(tf)
 		if btfs.size() > 0:
-			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 92.0, 232.0, 10, true))
+			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 92.0, 232.0, 18, true))
 
 	if shrub_mesh and ph_tfs.size() > 0:
-		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 92.0, 230.0, 10, true))
+		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 92.0, 230.0, 18, true))
 
 
 func _build_simple_grass_and_plants(player: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202613
 
-	# 1. Chunked SimpleGrassTextured across entire valley & outer foothills (-224..224, strictly off all roads & trails!)
+	# 1. Chunked Grass across entire valley & outer foothills (-224..224, strictly off all roads & trails!)
 	var sgt_script := load("res://addons/simplegrasstextured/grass.gd") as GDScript
 	var grass_cells: Dictionary = {}
 	if sgt_script:
 		var sgt_mesh := load("res://addons/simplegrasstextured/default_mesh.tres") as Mesh
+		var grass_mat := ShaderMaterial.new()
+		grass_mat.shader = load("res://shaders/interactive_plant.gdshader") as Shader
+		grass_mat.set_shader_parameter("use_albedo_tex", true)
+		grass_mat.set_shader_parameter("albedo_tex", load("res://addons/simplegrasstextured/textures/grassbushcc008.png") as Texture2D)
+		grass_mat.set_shader_parameter("albedo_tint", Color(0.46, 0.76, 0.30))
+		grass_mat.set_shader_parameter("alpha_cutoff", 0.44)
+		grass_mat.set_shader_parameter("mesh_height", 1.0)
+		grass_mat.set_shader_parameter("bend_radius", 1.9)
+		grass_mat.set_shader_parameter("bend_strength", 0.65)
+		grass_mat.set_shader_parameter("wind_strength", 0.16)
+		grass_mat.set_shader_parameter("sss_strength", 0.50)
+		grass_mat.set_meta("fol_group", "grass")
+		_foliage_mats.append(grass_mat)
+
 		for i: int in range(148000):
 			var wx := rng.randf_range(-224.0, 224.0)
 			var wz := rng.randf_range(-224.0, 224.0)
@@ -2144,19 +2217,25 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				continue
 			var sc := rng.randf_range(0.80, 1.68)
 			var rot := rng.randf() * TAU
-			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(sc, sc, sc))
-			var gx := clampi(int((wx + 224.0) / 37.334), 0, 11)
-			var gz := clampi(int((wz + 224.0) / 37.334), 0, 11)
-			var gk := Vector2i(gx, gz)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(1.22 * sc, 0.94 * sc, 1.22 * sc))
+			var sgx := clampi(int((wx + 224.0) / 18.667), 0, 23)
+			var sgz := clampi(int((wz + 224.0) / 18.667), 0, 23)
+			var gk := Vector2i(sgx, sgz)
 			if not grass_cells.has(gk):
 				grass_cells[gk] = [] as Array[Transform3D]
 			(grass_cells[gk] as Array[Transform3D]).append(Transform3D(b, Vector3(wx, h - 0.03, wz)))
 
-		for gk in grass_cells.keys():
+		for gk_var in grass_cells.keys():
+			var gk: Vector2i = gk_var
 			var cell_tfs: Array[Transform3D] = []
 			cell_tfs.assign(grass_cells[gk])
+			var gx: int = gk.x / 2
+			var gz: int = gk.y / 2
+			var sub_i: int = (gk.x % 2) * 2 + (gk.y % 2)
 			var sg_node: MultiMeshInstance3D = sgt_script.new()
-			sg_node.name = "SimpleGrassChunk_%d_%d" % [gk.x, gk.y]
+			sg_node.name = "SimpleGrassChunk_%d_%d_%d" % [gx, gz, sub_i]
+			sg_node.set("interactive", false)
+			sg_node.set("optimization_by_distance", false)
 			add_child(sg_node)
 
 			sg_node.multimesh = MultiMesh.new()
@@ -2166,23 +2245,15 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			for idx in range(cell_tfs.size()):
 				sg_node.multimesh.set_instance_transform(idx, cell_tfs[idx])
 
-			sg_node.set("albedo", Color(0.24, 0.44, 0.16))
-			sg_node.set("scale_h", 0.95)
-			sg_node.set("scale_w", 1.25)
-			sg_node.set("scale_var", -0.35)
-			sg_node.set("grass_strength", 0.55)
-			sg_node.set("interactive", true)
-			sg_node.set("optimization_by_distance", false)
-			sg_node.visibility_range_end = 74.0
+			sg_node.material_override = grass_mat
+			sg_node.visibility_range_end = 96.0
 			sg_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sg_node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			_simple_grass_chunks.append(sg_node)
 
 		var sg_singleton := get_node_or_null("/root/SimpleGrass")
 		if sg_singleton:
-			sg_singleton.call("set_interactive", true)
-			if player:
-				sg_singleton.call("set_player_position", player.global_position)
+			sg_singleton.call("set_interactive", false)
 
 	# 2. ALL 4 PolyHaven 3D Fern Variants across valley & outskirts
 	var fern_tints := [
@@ -2211,7 +2282,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.50 or h > 47.0: continue
 			var sc := rng.randf_range(0.95, 1.95)
 			fern_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 10, true))
+		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 18, true))
 
 	# 3. Diverse Meadow Flora (valley + outskirt meadows)
 	for fl_name: String in ["flower_gazania_a_LOD0", "flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0"]:
@@ -2235,7 +2306,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(0.65, 1.18)
 				fl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if fl_tfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 10, true))
+			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 18, true))
 
 	var wild_specs := [
 		["BlueLupine", 0, Color(0.32, 0.40, 0.95), 135, 6, Vector2(0.85, 1.45)],
@@ -2265,7 +2336,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(sr.x, sr.y)
 				wtfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if wtfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 10, true))
+			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 18, true))
 
 	# 4. 7 Varied Grass Clump Species + PolyHaven Moss Clusters out to edges
 	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_large_a_LOD0", "grass_medium_01_small_a_LOD0"]:
@@ -2284,7 +2355,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.42 or h > 47.0: continue
 			var sc := rng.randf_range(1.6, 3.2)
 			cl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 10, true))
+		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 18, true))
 
 	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 1400], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 1500]]:
 		var eg_name := str(extra_g[0])
@@ -2301,7 +2372,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var sc := rng.randf_range(0.85, 1.55)
 			eg_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if eg_tfs.size() > 0:
-			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 10, true))
+			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 18, true))
 
 	var moss_mesh := _build_mesh_reg(func():
 		var mr := _extract_merged_mesh("res://assets/models/moss_01/moss_01.gltf")
@@ -2326,7 +2397,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := norm_m * rng.randf_range(0.75, 1.45)
 				moss_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.02, wz)))
 		if moss_tfs.size() > 0:
-			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 10, true))
+			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 18, true))
 
 	# 5. Floating Lake Water Lilies & Organic Marsh Reed Clusters
 	var lily_pad := CylinderMesh.new(); lily_pad.top_radius = 0.42; lily_pad.bottom_radius = 0.42; lily_pad.height = 0.03; lily_pad.radial_segments = 9
@@ -2354,6 +2425,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	algae_mat.set_shader_parameter("wind_speed", 1.25)
 	algae_mat.set_shader_parameter("wind_strength", 0.15)
 	algae_mat.set_shader_parameter("is_grass_blade", true)
+	algae_mat.set_meta("fol_group", "flora")
 	_foliage_mats.append(algae_mat)
 
 	var algae_tfs: Array[Transform3D] = []
@@ -2412,6 +2484,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 	reed_mat.set_shader_parameter("color_tip", Color(0.45, 0.38, 0.16))
 	reed_mat.set_shader_parameter("is_grass_blade", false)
 	reed_mat.set_shader_parameter("is_cattail_reed", true)
+	reed_mat.set_meta("fol_group", "reed")
 	_foliage_mats.append(reed_mat)
 
 	var reed_tfs: Array[Transform3D] = []
@@ -2473,7 +2546,7 @@ func _populate_mm(mm_inst: MultiMeshInstance3D, mesh: Mesh, mat: Material, trans
 	return mm_inst
 
 
-func _wrap_mesh_interactive(mesh: ArrayMesh, tint: Color, bend_radius: float, bend_strength: float, wind_strength: float, force_cutoff: float) -> void:
+func _wrap_mesh_interactive(mesh: ArrayMesh, tint: Color, bend_radius: float, bend_strength: float, wind_strength: float, force_cutoff: float, fol_group: String = "flora") -> void:
 	if mesh == null:
 		return
 	var plant_shader := load("res://shaders/interactive_plant.gdshader") as Shader
@@ -2515,6 +2588,7 @@ func _wrap_mesh_interactive(mesh: ArrayMesh, tint: Color, bend_radius: float, be
 		sh_mat.set_shader_parameter("bend_radius", bend_radius)
 		sh_mat.set_shader_parameter("bend_strength", bend_strength)
 		sh_mat.set_shader_parameter("wind_strength", wind_strength)
+		sh_mat.set_meta("fol_group", fol_group)
 		mesh.surface_set_material(s, sh_mat)
 		_foliage_mats.append(sh_mat)
 
@@ -2553,6 +2627,7 @@ func _make_grass_variety_mesh(tint_col: Color, blade_h: float, style: int) -> Ar
 		sm.set_shader_parameter("bend_radius", 2.0)
 		sm.set_shader_parameter("bend_strength", 0.72)
 		sm.set_shader_parameter("wind_strength", 0.22)
+		sm.set_meta("fol_group", "flora")
 		m.surface_set_material(0, sm)
 		_foliage_mats.append(sm)
 	return m
@@ -2637,6 +2712,7 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		stem_m.set_shader_parameter("bend_radius", 2.0)
 		stem_m.set_shader_parameter("bend_strength", 0.72)
 		stem_m.set_shader_parameter("wind_strength", 0.16)
+		stem_m.set_meta("fol_group", "flora")
 		mesh.surface_set_material(0, stem_m)
 		_foliage_mats.append(stem_m)
 
@@ -2649,9 +2725,33 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		bloom_m.set_shader_parameter("bend_strength", 0.74)
 		bloom_m.set_shader_parameter("wind_strength", 0.16)
 		bloom_m.set_shader_parameter("sss_strength", 0.65)
+		bloom_m.set_meta("fol_group", "flora")
 		mesh.surface_set_material(1, bloom_m)
 		_foliage_mats.append(bloom_m)
 	return mesh
+
+
+func _apply_ratio_to_mm_list(mm_list: Array, ratio: float, vis_end: float, fade_margin: float = -1.0, vis_begin: float = 0.0) -> void:
+	var acc := 0.0
+	for mm_item in mm_list:
+		var mm_node := mm_item as MultiMeshInstance3D
+		if mm_node and mm_node.multimesh:
+			var tot: int = mm_node.multimesh.instance_count
+			var keep := 0
+			if ratio >= 0.999:
+				keep = tot
+			elif ratio <= 0.001:
+				keep = 0
+			else:
+				acc += float(tot) * ratio
+				keep = clampi(int(floor(acc)), 0, tot)
+				acc -= float(keep)
+			mm_node.multimesh.visible_instance_count = keep
+			mm_node.visibility_range_begin = vis_begin
+			mm_node.visibility_range_end = vis_end
+			if fade_margin >= 0.0:
+				mm_node.visibility_range_end_margin = fade_margin
+				mm_node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _apply_graphics_settings() -> void:
@@ -2663,89 +2763,96 @@ func _apply_graphics_settings() -> void:
 	var shadow_tier := clampi(int(ConfigManager.graphics.get("shadows", 1)), 0, 4)
 	var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
 
-	var grass_ratio := clampf(fol_density / 1.15, 0.35, 1.0)
-	var tree_ratio := clampf(tree_density / 1.15, 0.38, 1.0)
+	var fol_t := clampf((fol_density - 0.40) / 1.20, 0.0, 1.0)
+	var grass_ratio := clampf((fol_density - 0.10) / 1.45, 0.16, 1.0)
+	var bush_ratio := clampf((fol_density - 0.18) / 1.40, 0.10, 1.0)
+	var tree_ratio := clampf(tree_density / 1.48, 0.24, 1.0)
 	var lod_t := clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0)
-	var tree_lod0_end := lerpf(34.0, 62.0, lod_t) * dist_scale
-	var tree_lod1_end := lerpf(70.0, 128.0, lod_t) * dist_scale
-	var tree_far_end := 260.0 * dist_scale
+	var fol_dist_k := lerpf(0.72, 1.15, fol_t)
+	var grass_dist := maxf(18.0, lerpf(32.0, 84.0, lod_t) * dist_scale * fol_dist_k)
+	var flora_dist := maxf(16.0, lerpf(26.0, 72.0, lod_t) * dist_scale * fol_dist_k)
+	var bush_dist := maxf(18.0, lerpf(26.0, 76.0, lod_t) * dist_scale * fol_dist_k)
+	var tree_lod0_end := maxf(32.0, lerpf(46.0, 125.0, lod_t) * dist_scale)
+	var tree_lod1_end := maxf(68.0, lerpf(92.0, 270.0, lod_t) * dist_scale)
+	var tree_far_end := maxf(140.0, 265.0 * dist_scale)
 
+	for mat: ShaderMaterial in _foliage_mats:
+		if not is_instance_valid(mat):
+			continue
+		var fg := str(mat.get_meta("fol_group", ""))
+		match fg:
+			"grass":
+				mat.set_shader_parameter("max_draw_dist", grass_dist)
+				mat.set_shader_parameter("fade_span", maxf(grass_dist * 0.22, 6.0))
+			"flora":
+				mat.set_shader_parameter("max_draw_dist", flora_dist)
+				mat.set_shader_parameter("fade_span", maxf(flora_dist * 0.22, 5.0))
+			"bush":
+				mat.set_shader_parameter("max_draw_dist", bush_dist)
+				mat.set_shader_parameter("fade_span", maxf(bush_dist * 0.22, 6.0))
+			"reed":
+				var reed_dist := flora_dist + 20.0
+				mat.set_shader_parameter("max_draw_dist", reed_dist)
+				mat.set_shader_parameter("fade_span", 10.0)
+
+	_apply_ratio_to_mm_list(_simple_grass_chunks, grass_ratio, grass_dist + 24.0)
 	for sg in _simple_grass_chunks:
-		if sg and sg.multimesh:
-			sg.multimesh.visible_instance_count = mini(
-				sg.multimesh.instance_count,
-				int(round(float(sg.multimesh.instance_count) * grass_ratio))
-			)
+		if sg:
 			sg.set("optimization_by_distance", false)
-			sg.visibility_range_begin = 0.0
-			sg.visibility_range_end = lerpf(48.0, 76.0, lod_t) * dist_scale
 
-	var flora_dist := lerpf(40.0, 68.0, lod_t) * dist_scale
 	for mm_list in [_fern_mms, _flower_mms, _grass_clump_mms]:
-		for mm_node in mm_list:
-			if mm_node and mm_node.multimesh:
-				mm_node.multimesh.visible_instance_count = mini(
-					mm_node.multimesh.instance_count,
-					int(round(float(mm_node.multimesh.instance_count) * grass_ratio))
-				)
-				mm_node.visibility_range_end = flora_dist
-				mm_node.visibility_range_end_margin = 5.0
-				mm_node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		_apply_ratio_to_mm_list(mm_list, grass_ratio, flora_dist + 22.0, 5.0)
 
+	_apply_ratio_to_mm_list(_bush_mms, bush_ratio, bush_dist + 22.0, 6.0)
 	for mm_node in _bush_mms:
-		if mm_node and mm_node.multimesh:
-			mm_node.multimesh.visible_instance_count = mini(
-				mm_node.multimesh.instance_count,
-				int(round(float(mm_node.multimesh.instance_count) * clampf(grass_ratio + 0.14, 0.35, 1.0)))
-			)
-			mm_node.visibility_range_end = 78.0 * dist_scale
-			mm_node.visibility_range_end_margin = 6.0
-			mm_node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if mm_node:
 			mm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	for tm_node in _tree_mms:
-		if tm_node and tm_node.multimesh:
-			tm_node.multimesh.visible_instance_count = mini(
-				tm_node.multimesh.instance_count,
-				int(round(float(tm_node.multimesh.instance_count) * tree_ratio))
-			)
-			tm_node.visibility_range_begin = 0.0
-			tm_node.visibility_range_end = tree_lod0_end
-			tm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if is_instance_valid(_reed_mm) and _reed_mm.multimesh:
+		_reed_mm.multimesh.visible_instance_count = mini(_reed_mm.multimesh.instance_count, maxi(1, int(round(float(_reed_mm.multimesh.instance_count) * grass_ratio))))
+		_reed_mm.visibility_range_end = flora_dist + 38.0
 
-	for tm_sh in _tree_shadow_mms:
-		if tm_sh and tm_sh.multimesh:
-			tm_sh.multimesh.visible_instance_count = mini(
-				tm_sh.multimesh.instance_count,
-				int(round(float(tm_sh.multimesh.instance_count) * tree_ratio))
-			)
+	var tree_acc := 0.0
+	var spr_enabled := tree_lod1_end < tree_far_end - 10.0
+	for ti: int in range(_tree_mms.size()):
+		var tm_node := _tree_mms[ti]
+		if tm_node == null or tm_node.multimesh == null:
+			continue
+		var tot := tm_node.multimesh.instance_count
+		var keep := 0
+		if tree_ratio >= 0.999:
+			keep = tot
+		else:
+			tree_acc += float(tot) * tree_ratio
+			keep = clampi(int(floor(tree_acc)), 0, tot)
+			tree_acc -= float(keep)
+		tm_node.multimesh.visible_instance_count = keep
+		tm_node.visibility_range_begin = 0.0
+		tm_node.visibility_range_end = tree_lod0_end
+		tm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if ti < _tree_shadow_mms.size() and is_instance_valid(_tree_shadow_mms[ti]) and _tree_shadow_mms[ti].multimesh:
+			var tm_sh := _tree_shadow_mms[ti]
+			tm_sh.multimesh.visible_instance_count = mini(keep, tm_sh.multimesh.instance_count)
 			tm_sh.visibility_range_begin = 0.0
 			tm_sh.visibility_range_end = tree_lod1_end
 			tm_sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if shadow_tier >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	for tm_lod1 in _tree_lod1_mms:
-		if tm_lod1 and tm_lod1.multimesh:
-			tm_lod1.multimesh.visible_instance_count = mini(
-				tm_lod1.multimesh.instance_count,
-				int(round(float(tm_lod1.multimesh.instance_count) * tree_ratio))
-			)
+		if ti < _tree_lod1_mms.size() and is_instance_valid(_tree_lod1_mms[ti]) and _tree_lod1_mms[ti].multimesh:
+			var tm_lod1 := _tree_lod1_mms[ti]
+			tm_lod1.multimesh.visible_instance_count = mini(keep, tm_lod1.multimesh.instance_count)
 			tm_lod1.visibility_range_begin = maxf(0.0, tree_lod0_end - 2.0)
 			tm_lod1.visibility_range_end = tree_lod1_end
 			tm_lod1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	for tm_spr in _tree_sprite_mms:
-		if tm_spr and tm_spr.multimesh:
-			tm_spr.multimesh.visible_instance_count = mini(
-				tm_spr.multimesh.instance_count,
-				int(round(float(tm_spr.multimesh.instance_count) * tree_ratio))
-			)
+		if ti < _tree_sprite_mms.size() and is_instance_valid(_tree_sprite_mms[ti]) and _tree_sprite_mms[ti].multimesh:
+			var tm_spr := _tree_sprite_mms[ti]
+			tm_spr.multimesh.visible_instance_count = mini(keep, tm_spr.multimesh.instance_count) if spr_enabled else 0
+			tm_spr.visible = spr_enabled
 			tm_spr.visibility_range_begin = maxf(0.0, tree_lod1_end - 2.0)
 			tm_spr.visibility_range_end = tree_far_end
 			tm_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	for rm_node in _rock_mms:
 		if rm_node:
-			rm_node.visibility_range_end = 78.0 * dist_scale
+			rm_node.visibility_range_end = lerpf(48.0, 115.0, lod_t) * dist_scale
 			rm_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow_tier >= 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	if terrain:

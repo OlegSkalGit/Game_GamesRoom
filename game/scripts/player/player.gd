@@ -575,9 +575,8 @@ func _physics_process(delta: float) -> void:
 		global_position.x = clampf(global_position.x, -bound_clamp, bound_clamp)
 		global_position.z = clampf(global_position.z, -bound_clamp, bound_clamp)
 
-	var sg_singleton := get_node_or_null("/root/SimpleGrass")
-	if sg_singleton and not deep_underground:
-		sg_singleton.call("set_player_position", global_position)
+	if not deep_underground:
+		RenderingServer.global_shader_parameter_set(&"sgt_player_position", global_position)
 
 	# Footsteps & surface awareness (carpet / parquet-stone / water / forest grass)
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
