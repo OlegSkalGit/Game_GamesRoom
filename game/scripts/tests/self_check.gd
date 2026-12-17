@@ -1462,7 +1462,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 		if not _check(not world.labyrinth.is_tile_open(35, res_tz), "Labyrinth carved corridor/ceiling into stairwell tile (35, %d)!" % res_tz): return
 	if not _check(world.labyrinth.get_node_or_null("LabyrinthOccluder") is OccluderInstance3D, "BasementLabyrinth ArrayOccluder3D missing"): return
 	if not _check(not world.labyrinth.visible, "BasementLabyrinth must NOT render while player is upstairs/outdoors"): return
-	if not _check(world.labyrinth.get_teleports().size() == 18 and world.labyrinth.get_monsters_count() >= 28 and world.labyrinth.get_clues_total() >= 36 and world.labyrinth._curios.size() >= 20 and world.labyrinth.get_fun_props_count() >= 10, "Labyrinth expanded monsters/clues/teleports/curios/attractions missing (tp=%d mon=%d clues=%d cur=%d fun=%d)" % [world.labyrinth.get_teleports().size(), world.labyrinth.get_monsters_count(), world.labyrinth.get_clues_total(), world.labyrinth._curios.size(), world.labyrinth.get_fun_props_count()]): return
+	if not _check(world.labyrinth.get_teleports().size() == 18 and world.labyrinth.get_monsters_count() >= 84 and world.labyrinth.get_clues_total() >= 36 and world.labyrinth._curios.size() >= 20 and world.labyrinth.get_fun_props_count() >= 10, "Labyrinth expanded monsters/clues/teleports/curios/attractions missing (tp=%d mon=%d clues=%d cur=%d fun=%d)" % [world.labyrinth.get_teleports().size(), world.labyrinth.get_monsters_count(), world.labyrinth.get_clues_total(), world.labyrinth._curios.size(), world.labyrinth.get_fun_props_count()]): return
 	# Verify jumping clears floor teleport trap whereas low walk triggers it one-way
 	var floor_tp: Dictionary = {}
 	for tp_item: Dictionary in world.labyrinth.get_teleports():

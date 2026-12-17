@@ -1816,8 +1816,8 @@ func _spawn_monsters() -> void:
 	_shuffle_with_rng(near_cells, rng)
 	_shuffle_with_rng(far_cells, rng)
 	var chosen: Array[Vector2i] = []
-	chosen.append_array(near_cells.slice(0, 9))
-	chosen.append_array(far_cells.slice(0, 30 - chosen.size()))
+	chosen.append_array(near_cells.slice(0, 27))
+	chosen.append_array(far_cells.slice(0, 90 - chosen.size()))
 
 	var stalker_skin := PbrMat.make("monster_stalker", Color(0.85, 0.82, 0.95), Vector3.ONE, 0.82, 0.0, true)
 	var crawler_skin := PbrMat.make("monster_crawler", Color(0.95, 0.86, 0.86), Vector3.ONE, 0.78, 0.0, true)
