@@ -1221,15 +1221,53 @@ func _build_casino_centerpiece() -> void:
 	var fr_mi := MeshInstance3D.new(); fr_mi.mesh = felt_ring; fr_mi.material_override = gold_line; fr_mi.position = Vector3(0, 0.985, 0)
 	table_root.add_child(fr_mi)
 
-	var bowl := CylinderMesh.new(); bowl.top_radius = 0.66; bowl.bottom_radius = 0.74; bowl.height = 0.14; bowl.radial_segments = 24; bowl.rings = 1
+	var bowl := CylinderMesh.new(); bowl.top_radius = 0.678; bowl.bottom_radius = 0.75; bowl.height = 0.14; bowl.radial_segments = 32; bowl.rings = 1
 	var bowl_mi := MeshInstance3D.new(); bowl_mi.mesh = bowl; bowl_mi.material_override = walnut_mat; bowl_mi.position = Vector3(0, 1.03, 0)
 	table_root.add_child(bowl_mi)
+
+	var track_prof := [
+		Vector2(0.554, 1.098), Vector2(0.554, 1.132), Vector2(0.618, 1.164),
+		Vector2(0.630, 1.174), Vector2(0.636, 1.192), Vector2(0.642, 1.202),
+		Vector2(0.664, 1.202), Vector2(0.674, 1.164), Vector2(0.678, 1.098),
+		Vector2(0.554, 1.098)
+	]
+	var bt_st := SurfaceTool.new()
+	bt_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const BT_SEGS: int = 48
+	for bi: int in range(BT_SEGS):
+		var a0 := float(bi) / float(BT_SEGS) * TAU
+		var a1 := float(bi + 1) / float(BT_SEGS) * TAU
+		var c0 := cos(a0); var s0 := sin(a0)
+		var c1 := cos(a1); var s1 := sin(a1)
+		var u0 := float(bi) / float(BT_SEGS) * 4.0
+		var u1 := float(bi + 1) / float(BT_SEGS) * 4.0
+		for pi: int in range(track_prof.size() - 1):
+			var p0: Vector2 = track_prof[pi]
+			var p1: Vector2 = track_prof[pi + 1]
+			var v0 := float(pi) / float(track_prof.size() - 1) * 2.0
+			var v1 := float(pi + 1) / float(track_prof.size() - 1) * 2.0
+			var a := Vector3(c0 * p0.x, p0.y, s0 * p0.x)
+			var b := Vector3(c0 * p1.x, p1.y, s0 * p1.x)
+			var c := Vector3(c1 * p0.x, p0.y, s1 * p0.x)
+			var d := Vector3(c1 * p1.x, p1.y, s1 * p1.x)
+			bt_st.set_uv(Vector2(u0, v0)); bt_st.add_vertex(a)
+			bt_st.set_uv(Vector2(u0, v1)); bt_st.add_vertex(b)
+			bt_st.set_uv(Vector2(u1, v0)); bt_st.add_vertex(c)
+			bt_st.set_uv(Vector2(u0, v1)); bt_st.add_vertex(b)
+			bt_st.set_uv(Vector2(u1, v1)); bt_st.add_vertex(d)
+			bt_st.set_uv(Vector2(u1, v0)); bt_st.add_vertex(c)
+	bt_st.generate_normals()
+	bt_st.generate_tangents()
+	var bowl_track_mi := MeshInstance3D.new()
+	bowl_track_mi.mesh = bt_st.commit()
+	bowl_track_mi.material_override = walnut_mat
+	table_root.add_child(bowl_track_mi)
 
 	_roulette_wheel = Node3D.new()
 	_roulette_wheel.position = Vector3(0, 1.11, 0)
 	table_root.add_child(_roulette_wheel)
 
-	var disk := CylinderMesh.new(); disk.top_radius = 0.56; disk.bottom_radius = 0.56; disk.height = 0.04; disk.radial_segments = 24; disk.rings = 1
+	var disk := CylinderMesh.new(); disk.top_radius = 0.55; disk.bottom_radius = 0.55; disk.height = 0.04; disk.radial_segments = 32; disk.rings = 1
 	var disk_mi := MeshInstance3D.new(); disk_mi.mesh = disk; disk_mi.material_override = bronze_mat
 	_roulette_wheel.add_child(disk_mi)
 
@@ -1244,7 +1282,7 @@ func _build_casino_centerpiece() -> void:
 	_roulette_wheel.add_child(dial_vp)
 
 	var dial_quad := QuadMesh.new()
-	dial_quad.size = Vector2(1.10, 1.10)
+	dial_quad.size = Vector2(1.09, 1.09)
 	var dial_mat := StandardMaterial3D.new()
 	dial_mat.albedo_texture = dial_vp.get_texture()
 	dial_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -1259,20 +1297,19 @@ func _build_casino_centerpiece() -> void:
 	dial_mi.rotation_degrees.x = -90.0
 	_roulette_wheel.add_child(dial_mi)
 
-	var fret_mesh := BoxMesh.new(); fret_mesh.size = Vector3(0.145, 0.016, 0.005)
+	var fret_mesh := BoxMesh.new(); fret_mesh.size = Vector3(0.140, 0.016, 0.005)
 	for p_idx in range(37):
 		var fa := (float(p_idx) - 0.5) * TAU / 37.0
 		var fmi := MeshInstance3D.new(); fmi.mesh = fret_mesh; fmi.material_override = bronze_mat
-		fmi.position = Vector3(cos(fa) * 0.43, 0.027, sin(fa) * 0.43)
+		fmi.position = Vector3(cos(fa) * 0.420, 0.027, sin(fa) * 0.420)
 		fmi.rotation.y = -fa
 		_roulette_wheel.add_child(fmi)
 
-	var stud_mesh := BoxMesh.new(); stud_mesh.size = Vector3(0.036, 0.018, 0.024)
+	var stud_mesh := BoxMesh.new(); stud_mesh.size = Vector3(0.036, 0.016, 0.024)
 	for d_idx in range(8):
 		var da := float(d_idx) * TAU / 8.0
 		var dmi := MeshInstance3D.new(); dmi.mesh = stud_mesh; dmi.material_override = bronze_mat
-		dmi.position = Vector3(cos(da) * 0.615, 1.105, sin(da) * 0.615)
-		dmi.rotation.y = -da
+		dmi.transform = Transform3D(Basis(Vector3.UP, -da) * Basis(Vector3.BACK, 0.476), Vector3(cos(da) * 0.585, 1.154, sin(da) * 0.585))
 		table_root.add_child(dmi)
 
 	for k in range(4):
@@ -1290,7 +1327,7 @@ func _build_casino_centerpiece() -> void:
 	_roulette_ball.name = "RouletteBall"
 	_roulette_ball.mesh = ball_mesh
 	_roulette_ball.material_override = _mat(Color(0.97, 0.95, 0.88), 0.14, 0.05)
-	_roulette_ball.position = Vector3(0.43, 1.152, 0.0)
+	_roulette_ball.position = Vector3(0.43, 1.151, 0.0)
 	table_root.add_child(_roulette_ball)
 
 	_roulette_chips_root = Node3D.new()
@@ -2012,7 +2049,7 @@ func start_roulette_spin() -> int:
 	_roulette_target_num = int(EURO_WHEEL[_roulette_target_idx])
 	_roulette_spinning = true
 	_roulette_spin_t = 0.0
-	_roulette_boost = 7.2
+	_roulette_boost = 0.0
 	_roulette_last_tick_step = -1
 	_roulette_last_tick_t = -1.0
 	AudioSfx.play_slot_spin()
@@ -2069,7 +2106,7 @@ func apply_save_state(st: Dictionary) -> void:
 		_roulette_wheel.rotation.y = float(st.get("wheel_yaw", 0.0))
 		if _roulette_ball and _roulette_table:
 			var pa := float(_roulette_target_idx) * TAU / 37.0
-			_roulette_ball.position = _roulette_table.to_local(_roulette_wheel.to_global(Vector3(cos(pa) * 0.43, 0.042, sin(pa) * 0.43)))
+			_roulette_ball.position = _roulette_wheel.transform * Vector3(cos(pa) * 0.43, 0.041, sin(pa) * 0.43)
 	for sl: Dictionary in _searchlights:
 		var t_node: Node3D = sl["turret"]
 		if is_instance_valid(t_node):
@@ -2084,38 +2121,45 @@ func _process(delta: float) -> void:
 		if _roulette_spinning:
 			_roulette_spin_t += delta
 			var u := clampf(_roulette_spin_t / _roulette_spin_dur, 0.0, 1.0)
-			var w_speed := 0.55 + lerpf(7.2, 0.0, pow(u, 0.75))
+			var w_speed := 0.55
+			if u < 0.07:
+				w_speed = lerpf(0.55, 3.85, smoothstep(0.0, 0.07, u))
+			else:
+				var decel_u := (u - 0.07) / 0.93
+				w_speed = lerpf(3.85, 0.55, 1.0 - pow(1.0 - decel_u, 1.85))
 			_roulette_wheel.rotate_y(delta * w_speed)
 			var pa := float(_roulette_target_idx) * TAU / 37.0
-			var b_u := minf(_roulette_spin_t / (_roulette_spin_dur * 0.80), 1.0)
-			var rel_ang := pa + pow(1.0 - b_u, 1.95) * (9.0 * TAU)
-			var b_rad := 0.43
-			var b_y := 0.042
-			if b_u < 0.65:
-				var rim_u := b_u / 0.65
-				b_rad = lerpf(0.605, 0.562, rim_u)
-				b_y = lerpf(0.052, 0.048, rim_u)
+			var b_u := minf(_roulette_spin_t / (_roulette_spin_dur * 0.86), 1.0)
+			var rel_ang := pa - pow(1.0 - b_u, 2.1) * (5.0 * TAU)
+			var b_rad := 0.430
+			var b_y := 0.041
+			if b_u < 0.58:
+				var track_u := b_u / 0.58
+				b_rad = lerpf(0.612, 0.576, track_u * track_u)
+				var apron_y := lerpf(1.132, 1.164, clampf((b_rad - 0.556) / 0.062, 0.0, 1.0))
+				b_y = (apron_y + 0.020) - 1.11
 			elif b_u < 1.0:
-				var drop_u := (b_u - 0.65) / 0.35
-				b_rad = lerpf(0.562, 0.43, drop_u)
-				b_y = lerpf(0.048, 0.042, drop_u) + absf(sin(drop_u * PI * 3.0)) * (1.0 - drop_u) * 0.028
+				var drop_u := (b_u - 0.58) / 0.42
+				b_rad = lerpf(0.576, 0.430, 1.0 - pow(1.0 - drop_u, 1.75))
+				b_y = lerpf(0.052, 0.041, drop_u) + absf(sin(drop_u * PI * 3.0)) * (1.0 - drop_u) * 0.022
 			if b_u < 0.99:
 				var tick_step := int(floor(rel_ang / (TAU / 37.0)))
-				if tick_step != _roulette_last_tick_step and (_roulette_spin_t - _roulette_last_tick_t) >= 0.058:
+				if tick_step != _roulette_last_tick_step and (_roulette_spin_t - _roulette_last_tick_t) >= 0.055:
 					_roulette_last_tick_step = tick_step
 					_roulette_last_tick_t = _roulette_spin_t
 					AudioSfx.play_ui_click()
 			if _roulette_ball and _roulette_table:
-				_roulette_ball.position = _roulette_table.to_local(_roulette_wheel.to_global(Vector3(cos(rel_ang) * b_rad, b_y, sin(rel_ang) * b_rad)))
+				_roulette_ball.position = _roulette_wheel.transform * Vector3(cos(rel_ang) * b_rad, b_y, sin(rel_ang) * b_rad)
 			if _roulette_spin_t >= _roulette_spin_dur:
 				_roulette_spinning = false
+				_roulette_boost = 0.0
 				roulette_spin_finished.emit(_roulette_target_num)
 		else:
 			_roulette_boost = maxf(0.0, _roulette_boost - delta * 3.8)
 			_roulette_wheel.rotate_y(delta * (0.55 + _roulette_boost))
 			if _roulette_ball and _roulette_table:
 				var pa := float(_roulette_target_idx) * TAU / 37.0
-				_roulette_ball.position = _roulette_table.to_local(_roulette_wheel.to_global(Vector3(cos(pa) * 0.43, 0.042, sin(pa) * 0.43)))
+				_roulette_ball.position = _roulette_wheel.transform * Vector3(cos(pa) * 0.430, 0.041, sin(pa) * 0.430)
 
 	for si: int in range(_slot_levers.size()):
 		if _slot_pulls[si] > 0.0:
@@ -2899,9 +2943,10 @@ class RouletteWheelDrawer extends Control:
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var outer_r := minf(size.x, size.y) * 0.49
-		var rim_r := outer_r * 0.94
-		var inner_r := outer_r * 0.58
+		var outer_r := minf(size.x, size.y) * 0.495
+		var rim_r := outer_r * 0.96
+		var pocket_outer_r := outer_r * 0.835
+		var inner_r := outer_r * 0.57
 		draw_circle(c, outer_r, Color(0.46, 0.34, 0.14))
 		var half_w := PI / 37.0
 		var f := ConfigManager.get_ui_font()
@@ -2920,12 +2965,13 @@ class RouletteWheelDrawer extends Control:
 		for p_idx in range(37):
 			var pa := float(p_idx) * TAU / 37.0
 			var n := int(ORDER[p_idx])
-			var num_p := c + Vector2(cos(pa), sin(pa)) * (rim_r * 0.87)
+			var num_p := c + Vector2(cos(pa), sin(pa)) * lerpf(pocket_outer_r, rim_r, 0.52)
 			draw_set_transform(num_p, pa + PI * 0.5)
-			draw_string(f, Vector2(-14, 5), str(n), HORIZONTAL_ALIGNMENT_CENTER, 28, 14, Color.WHITE)
+			draw_string(f, Vector2(-14, 5), str(n), HORIZONTAL_ALIGNMENT_CENTER, 28, 13, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0)
 		draw_circle(c, inner_r, Color(0.28, 0.14, 0.08))
 		draw_arc(c, inner_r, 0.0, TAU, 64, Color(0.88, 0.72, 0.28), 3.0)
+		draw_arc(c, pocket_outer_r, 0.0, TAU, 64, Color(0.88, 0.72, 0.28), 2.2)
 		draw_arc(c, rim_r, 0.0, TAU, 64, Color(0.88, 0.72, 0.28), 3.0)
 		draw_circle(c, inner_r * 0.72, Color(0.56, 0.42, 0.18))
 

@@ -63,18 +63,18 @@ func _build_track_frames() -> void:
 	frames.clear()
 
 	# 2 Double Spirals (2.25 stacked turns each = 810 deg corkscrew climb & corkscrew descent!)
-	var spiral1 := _sample_spiral_helix(Vector3(126.0, 12.0, 134.0), Vector3(0.0, 0.0, 1.0), -1.0, 2.25, 42.0, 34.0, 54.0, 168)
+	var spiral1 := _sample_spiral_helix(Vector3(126.0, 12.0, 134.0), Vector3(0.0, 0.0, 1.0), -1.0, 2.25, 42.0, 34.0, 54.0, 336)
 	var end_s1: Vector3 = spiral1[spiral1.size() - 1]
 	var dir_s1 := Vector3(1.0, 0.0, 0.0)
 
-	var spiral2 := _sample_spiral_helix(Vector3(-164.0, 58.0, -174.0), Vector3(-1.0, 0.0, 0.0), -1.0, 2.25, 40.0, 32.0, 18.0, 168)
+	var spiral2 := _sample_spiral_helix(Vector3(-176.0, 58.0, -212.0), Vector3(-1.0, 0.0, 0.0), -1.0, 2.25, 40.0, 32.0, 18.0, 336)
 	var end_s2: Vector3 = spiral2[spiral2.size() - 1]
 	var dir_s2 := Vector3(0.0, 0.0, 1.0)
 
 	# 4 Clothoid 360-degree Vertical Loops placed around perimeter ridges & valleys
 	var loop1 := _sample_clothoid_loop(Vector3(232.0, 22.0, -24.0), Vector3(0.0, 0.0, -1.0), 14.0, -16.0, 64)
 	var end_l1: Vector3 = loop1[loop1.size() - 1]["pos"]
-	var loop2 := _sample_clothoid_loop(Vector3(38.0, 24.0, -234.0), Vector3(-1.0, 0.0, 0.0), 14.0, -16.0, 64)
+	var loop2 := _sample_clothoid_loop(Vector3(76.0, 24.0, -234.0), Vector3(-1.0, 0.0, 0.0), 14.0, -16.0, 64)
 	var end_l2: Vector3 = loop2[loop2.size() - 1]["pos"]
 	var loop3 := _sample_clothoid_loop(Vector3(-234.0, 20.0, -32.0), Vector3(0.0, 0.0, 1.0), 14.5, -16.0, 64)
 	var end_l3: Vector3 = loop3[loop3.size() - 1]["pos"]
@@ -85,41 +85,46 @@ func _build_track_frames() -> void:
 	var sec0_pts: Array[Vector3] = [
 		Vector3(-16.0, 6.3, 72.0),
 		Vector3(18.0, 6.3, 72.0),
-		Vector3(62.0, 13.0, 92.0),
-		Vector3(114.0, 11.0, 110.0),
+		Vector3(64.0, 12.5, 76.0),
+		Vector3(106.0, 12.0, 90.0),
+		Vector3(124.0, 12.0, 112.0),
 		Vector3(126.0, 12.0, 134.0)
 	]
 	var sec1_pts: Array[Vector3] = [
 		end_s1,
-		Vector3(198.0, 56.0, 168.0),      # Smooth straight exit from Double Spiral 1
-		Vector3(228.0, 62.0, 148.0),      # Steep East climb peak 1
-		Vector3(234.0, 18.0, 92.0),       # 44m plunge into East canyon
-		Vector3(234.0, 64.0, 38.0),       # 46m Eagle Peak steep climb
-		Vector3(232.0, 22.0, -24.0)       # Rapid dive into Loop 1
+		Vector3(198.0, 56.5, 161.0),      # Keep left turn curving smoothly from Double Spiral 1 (no flat roll oscillation)
+		Vector3(224.0, 60.0, 138.0),      # Wide sweeping SE corner onto East ridge (y>=60!)
+		Vector3(234.0, 48.0, 106.0),      # Smooth crest entry
+		Vector3(234.0, 22.0, 64.0),       # East canyon dip
+		Vector3(234.0, 60.0, 20.0),       # Eagle Peak climb (y=60!)
+		Vector3(232.0, 22.0, -24.0)       # Smooth dive into Loop 1
 	]
 	var sec2_pts: Array[Vector3] = [
 		end_l1,
 		Vector3(216.0, 52.0, -96.0),      # Steep NE climb
 		Vector3(198.0, 20.0, -184.0),     # Fast drop into NE curve
-		Vector3(132.0, 36.0, -228.0),
-		Vector3(68.0, 24.0, -234.0),
-		Vector3(38.0, 24.0, -234.0)
+		Vector3(144.0, 34.0, -228.0),
+		Vector3(104.0, 24.5, -234.0),
+		Vector3(76.0, 24.0, -234.0)
 	]
 	var sec3_pts: Array[Vector3] = [
 		end_l2,
-		Vector3(end_l2.x - 18.0, 25.5, end_l2.z),
-		Vector3(-6.0, 28.0, -212.0),       # Straight approach entry aligned with jump chute
+		Vector3(end_l2.x - 16.0, 24.8, end_l2.z),
+		Vector3(0.0, 27.6, -212.5),        # Nearly straight 40m glide from z=-218 onto jump lane
+		Vector3(-12.0, 28.5, -212.0),      # Straight approach entry aligned with jump chute
 		Vector3(-24.0, 39.0, -212.0),      # Straight ramp incline along -X
 		Vector3(-36.0, 41.5, -212.0),      # Tabletop Boost Jump Crest (level-straight along -X!)
 		Vector3(-74.0, 30.0, -212.0),      # Straight downslope landing zone
 		Vector3(-96.0, 30.0, -212.0),      # Straight landing runout holding exact z=-212
-		Vector3(-118.0, 30.0, -212.0),     # Extended straight landing bay through max Nitro range
-		Vector3(-144.0, 52.0, -186.0),     # Climb to NW Spiral 2 top
-		Vector3(-164.0, 58.0, -174.0)
+		Vector3(-116.0, 30.0, -212.0),     # Extended straight landing bay through max Nitro range
+		Vector3(-148.0, 45.0, -212.0),     # Smooth collinear climb straight into NW Spiral 2!
+		Vector3(-176.0, 58.0, -212.0)
 	]
 	var sec4_pts: Array[Vector3] = [
 		end_s2,
-		Vector3(-232.0, 46.0, -92.0),     # West cliff climb after NW Spiral 2
+		Vector3(end_s2.x - 2.0, 20.0, end_s2.z + 24.0), # Gentle upward transition out of Spiral 2 bottom
+		Vector3(-220.0, 36.0, -112.0),     # Gradual West climb without steep ramp snap
+		Vector3(-233.0, 34.0, -72.0),      # West ridge sweep toward Loop 3
 		Vector3(-234.0, 20.0, -32.0)
 	]
 	var sec5_pts: Array[Vector3] = [
@@ -132,11 +137,15 @@ func _build_track_frames() -> void:
 	]
 	var sec6_pts: Array[Vector3] = [
 		end_l4,
-		Vector3(34.0, 28.0, 202.0),
-		Vector3(46.0, 32.0, 160.0),
-		Vector3(-28.0, 30.0, 134.0),      # Elevated panoramic return bridge
-		Vector3(-102.0, 12.0, 114.0),     # Fast sweep down to valley floor
-		Vector3(-84.0, 6.8, 76.0),
+		Vector3(end_l4.x + 22.0, 20.8, end_l4.z),
+		Vector3(56.0, 28.0, 198.0),       # Smooth sweeping curve straight out of Loop 4 exit (z~208)
+		Vector3(70.0, 32.0, 170.0),       # Wide East turn
+		Vector3(44.0, 32.0, 144.0),       # Broad entry onto elevated return bridge
+		Vector3(-30.0, 28.0, 134.0),      # Elevated panoramic return bridge
+		Vector3(-76.0, 18.0, 118.0),      # Smooth descent toward valley floor
+		Vector3(-106.0, 11.0, 100.0),     # Wide sweeping West arc (no tight hairpin!)
+		Vector3(-108.0, 8.2, 82.0),
+		Vector3(-84.0, 6.6, 73.0),
 		Vector3(-52.0, 6.3, 72.0),        # Straight Starting Grid approach
 		Vector3(-16.0, 6.3, 72.0)
 	]
@@ -169,15 +178,38 @@ func _build_track_frames() -> void:
 		for ri: int in range(r_pts.size() - 1):
 			var p: Vector3 = r_pts[ri]
 			var flat_grid := (p.x > -58.0 and p.x < 22.0 and absf(p.z - 72.0) < 6.0)
-			var flat_jump := (p.x <= -4.0 and p.x >= -122.0 and absf(p.z - (-212.0)) < 5.0)
+			var flat_jump := (p.x <= -10.0 and p.x >= -120.0 and absf(p.z - (-212.0)) < 5.0)
 			var crest_boost := (p.x <= -32.0 and p.x >= -39.0 and absf(p.z - (-212.0)) < 5.0)
 			raw_frames.append({"pos": p, "is_loop": false, "loop_u": 0.0, "is_flat": flat_grid or flat_jump, "is_crest": crest_boost})
 		var l_pts: Array = sec["loop"]
 		for li: int in range(maxi(l_pts.size() - 1, 0)):
 			raw_frames.append(l_pts[li])
 
-	# Compute smooth track tangents and automatic curvature-based bank angle
 	var n: int = raw_frames.size()
+
+	# Relax curvature spikes along non-loop, non-flat track segments while preserving endpoints/ramps cleanly
+	for _s_pass: int in range(8):
+		var npos := PackedVector3Array()
+		npos.resize(n)
+		for i: int in range(n):
+			var rf: Dictionary = raw_frames[i]
+			var p: Vector3 = rf["pos"]
+			var prev_f: Dictionary = raw_frames[(i - 1 + n) % n]
+			var next_f: Dictionary = raw_frames[(i + 1) % n]
+			var p2_f: Dictionary = raw_frames[(i - 2 + n) % n]
+			var n2_f: Dictionary = raw_frames[(i + 2) % n]
+			var near_loop := bool(rf["is_loop"]) or bool(prev_f["is_loop"]) or bool(next_f["is_loop"]) or bool(p2_f["is_loop"]) or bool(n2_f["is_loop"])
+			var near_flat := bool(rf.get("is_flat", false)) or bool(prev_f.get("is_flat", false)) or bool(next_f.get("is_flat", false))
+			# Keep spiral entries/exits & start/finish seams pinned too
+			var near_pit := (absf(p.z - 72.0) < 3.0 and p.x >= -24.0 and p.x <= 6.0)
+			if near_loop or near_flat or near_pit:
+				npos[i] = p
+			else:
+				npos[i] = (prev_f["pos"] as Vector3) * 0.22 + p * 0.56 + (next_f["pos"] as Vector3) * 0.22
+		for i: int in range(n):
+			raw_frames[i]["pos"] = npos[i]
+
+	# Compute smooth track tangents and automatic curvature-based bank angle
 	var banks: PackedFloat32Array = PackedFloat32Array()
 	banks.resize(n)
 
@@ -202,7 +234,7 @@ func _build_track_frames() -> void:
 		banks[i] = clampf(atan(kappa * 42.0), -deg_to_rad(40.0), deg_to_rad(40.0))
 
 	# Multi-pass Gaussian smoothing on bank angles so every curve leans smoothly BEFORE & THROUGH apex
-	for _pass: int in range(10):
+	for _pass: int in range(14):
 		var nb := PackedFloat32Array()
 		nb.resize(n)
 		for i: int in range(n):
@@ -296,23 +328,41 @@ func _sample_hermite_road(ctrl_pts: Array[Vector3], entry_tan: Vector3, exit_tan
 		else:
 			var d_prev := ctrl_pts[i].distance_to(ctrl_pts[i - 1])
 			var d_next := ctrl_pts[i].distance_to(ctrl_pts[i + 1])
-			var d := minf(d_prev, d_next) * 0.85 + 0.15 * 0.5 * (d_prev + d_next)
-			tans.append((ctrl_pts[i + 1] - ctrl_pts[i - 1]).normalized() * maxf(d * 0.68, 3.5))
-	var out: Array[Vector3] = []
+			var d := 0.5 * (d_prev + d_next)
+			tans.append((ctrl_pts[i + 1] - ctrl_pts[i - 1]).normalized() * maxf(d * 0.78, 3.5))
+	var dense: Array[Vector3] = []
 	for i: int in range(n - 1):
 		var p0 := ctrl_pts[i]
 		var p1 := ctrl_pts[i + 1]
 		var m0 := tans[i]
 		var m1 := tans[i + 1]
 		var seg_d := p0.distance_to(p1)
-		var steps := maxi(5, int(round(seg_d / step_m)))
+		var steps := maxi(10, int(round(seg_d / 0.35)))
 		for s: int in range(steps):
 			var t := float(s) / float(steps)
 			var t2 := t * t
 			var t3 := t2 * t
 			var p := (2.0 * t3 - 3.0 * t2 + 1.0) * p0 + (t3 - 2.0 * t2 + t) * m0 + (-2.0 * t3 + 3.0 * t2) * p1 + (t3 - t2) * m1
-			out.append(p)
-	out.append(ctrl_pts[n - 1])
+			dense.append(p)
+	dense.append(ctrl_pts[n - 1])
+	# Resample by uniform arc length step_m so turns never bunch up or kink at knot boundaries
+	var cum := PackedFloat32Array()
+	cum.resize(dense.size())
+	cum[0] = 0.0
+	for k: int in range(1, dense.size()):
+		cum[k] = cum[k - 1] + dense[k - 1].distance_to(dense[k])
+	var total_d := cum[dense.size() - 1]
+	var out_steps := maxi(4, int(round(total_d / step_m)))
+	var out: Array[Vector3] = [dense[0]]
+	var cur_k := 0
+	for u_i: int in range(1, out_steps):
+		var target_s := total_d * float(u_i) / float(out_steps)
+		while cur_k + 1 < dense.size() - 1 and cum[cur_k + 1] < target_s:
+			cur_k += 1
+		var span := maxf(cum[cur_k + 1] - cum[cur_k], 0.0001)
+		var frac := clampf((target_s - cum[cur_k]) / span, 0.0, 1.0)
+		out.append(dense[cur_k].lerp(dense[cur_k + 1], frac))
+	out.append(dense[dense.size() - 1])
 	return out
 
 
@@ -562,25 +612,28 @@ func _build_track_geometry_and_collision() -> void:
 			var fwd_a := (a["fwd"] as Vector3).normalized()
 			var cap_basis := Basis(ra_u, ua, -fwd_a).orthonormalized()
 			var tilt_sin := Vector2(ua.x, ua.z).length()
+			var slope_sin := absf(fwd_a.y)
 			var uy := maxf(ua.y, 0.35)
 			var hw := float(a["width"]) * 0.5
 			var placed_under := false
+			var target_center_h := minf(0.84, 1.18 - 0.62 * tilt_sin)
 			for lat: float in [0.0, -2.5, 2.5, -3.5, 3.5]:
-				if absf(lat) > hw - 1.15:
+				if absf(lat) > hw - 1.35:
 					continue
 				var p_deck := pa + ra_u * lat
 				var col_xz := Vector2(p_deck.x, p_deck.z)
 				var gh := _query_terrain_height(col_xz.x, col_xz.y)
-				var top_y := p_deck.y - (0.20 + 0.62 * tilt_sin) / uy
-				if top_y <= gh + 0.9:
+				var top_y := p_deck.y - target_center_h / uy
+				if top_y <= gh + 0.85:
 					continue
-				if _can_place_pillar(col_xz, top_y, gh, i, false):
+				var cap_pos := p_deck - ua * 1.12
+				var cap_sz := Vector3(2.0, 0.68, 1.35)
+				var cap_tf := Transform3D(cap_basis, cap_pos)
+				if _can_place_pillar(col_xz, top_y, gh, i, false) and _can_place_box_3d(cap_tf, cap_sz, i):
 					var p_h := maxf(top_y - gh + 2.6, 2.2)
 					pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(col_xz.x, top_y - p_h * 0.5, col_xz.y)))
-					var cap_pos := p_deck - ua * 0.68
-					var cap_sz := Vector3(2.1, 1.04, 1.8)
-					cap_tfs.append(Transform3D(cap_basis.scaled(cap_sz), cap_pos))
-					cap_col_boxes.append({"tf": Transform3D(cap_basis, cap_pos), "sz": cap_sz})
+					cap_tfs.append(Transform3D(cap_basis.scaled_local(cap_sz), cap_pos))
+					cap_col_boxes.append({"tf": cap_tf, "sz": cap_sz})
 					_pillar_positions.append({"xz": col_xz, "top_y": top_y, "bot_y": gh, "idx": i, "outrigger": false, "lat": lat})
 					placed_under = true
 					break
@@ -593,37 +646,40 @@ func _build_track_geometry_and_collision() -> void:
 				var c_R := Vector2(p_R.x, p_R.z)
 				var gh_L := _query_terrain_height(c_L.x, c_L.y)
 				var gh_R := _query_terrain_height(c_R.x, c_R.y)
-				var top_L := p_L.y - (0.26 + 0.62 * tilt_sin) / uy
-				var top_R := p_R.y - (0.26 + 0.62 * tilt_sin) / uy
+				var top_L := p_L.y - target_center_h / uy
+				var top_R := p_R.y - target_center_h / uy
 				var ok_L := top_L > gh_L + 1.0 and _can_place_pillar(c_L, top_L, gh_L, i, true)
 				var ok_R := top_R > gh_R + 1.0 and _can_place_pillar(c_R, top_R, gh_R, i, true)
-				if ok_L and ok_R and _can_place_beam(pa, ra_u, ua, -out_lat, out_lat, i):
-					for leg_i in range(2):
-						var l_xz := c_L if leg_i == 0 else c_R
-						var l_top := top_L if leg_i == 0 else top_R
-						var l_gh := gh_L if leg_i == 0 else gh_R
-						var p_h := maxf(l_top - l_gh + 2.6, 2.2)
-						pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(l_xz.x, l_top - p_h * 0.5, l_xz.y)))
-						_pillar_positions.append({"xz": l_xz, "top_y": l_top, "bot_y": l_gh, "idx": i, "outrigger": true, "lat": -out_lat if leg_i == 0 else out_lat})
-					var beam_pos := pa - ua * 0.72
-					var beam_sz := Vector3((out_lat + 0.9) * 2.0, 1.04, 1.75)
-					cap_tfs.append(Transform3D(cap_basis.scaled(beam_sz), beam_pos))
-					cap_col_boxes.append({"tf": Transform3D(cap_basis, beam_pos), "sz": beam_sz})
+				if ok_L and ok_R:
+					var beam_pos := pa - ua * 1.12
+					var beam_sz := Vector3((out_lat + 0.85) * 2.0, 0.68, 1.35)
+					var beam_tf := Transform3D(cap_basis, beam_pos)
+					if _can_place_box_3d(beam_tf, beam_sz, i):
+						for leg_i in range(2):
+							var l_xz := c_L if leg_i == 0 else c_R
+							var l_top := top_L if leg_i == 0 else top_R
+							var l_gh := gh_L if leg_i == 0 else gh_R
+							var p_h := maxf(l_top - l_gh + 2.6, 2.2)
+							pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(l_xz.x, l_top - p_h * 0.5, l_xz.y)))
+							_pillar_positions.append({"xz": l_xz, "top_y": l_top, "bot_y": l_gh, "idx": i, "outrigger": true, "lat": -out_lat if leg_i == 0 else out_lat})
+						cap_tfs.append(Transform3D(cap_basis.scaled_local(beam_sz), beam_pos))
+						cap_col_boxes.append({"tf": beam_tf, "sz": beam_sz})
 				elif ok_L != ok_R:
 					var side := -1.0 if ok_L else 1.0
 					var l_xz := c_L if ok_L else c_R
 					var l_top := top_L if ok_L else top_R
 					var l_gh := gh_L if ok_L else gh_R
-					var b_lat_end := side * (out_lat + 0.9)
+					var b_lat_end := side * (out_lat + 0.85)
 					var b_lat_in := -side * 2.4
-					if _can_place_beam(pa, ra_u, ua, minf(b_lat_end, b_lat_in), maxf(b_lat_end, b_lat_in), i):
+					var beam_pos := pa + ra_u * ((b_lat_end + b_lat_in) * 0.5) - ua * 1.12
+					var beam_sz := Vector3(absf(b_lat_end - b_lat_in), 0.68, 1.35)
+					var beam_tf := Transform3D(cap_basis, beam_pos)
+					if _can_place_box_3d(beam_tf, beam_sz, i):
 						var p_h := maxf(l_top - l_gh + 2.6, 2.2)
 						pillar_tfs.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, p_h, 1.0)), Vector3(l_xz.x, l_top - p_h * 0.5, l_xz.y)))
 						_pillar_positions.append({"xz": l_xz, "top_y": l_top, "bot_y": l_gh, "idx": i, "outrigger": true, "lat": side * out_lat})
-						var beam_pos := pa + ra_u * ((b_lat_end + b_lat_in) * 0.5) - ua * 0.72
-						var beam_sz := Vector3(absf(b_lat_end - b_lat_in), 1.04, 1.75)
-						cap_tfs.append(Transform3D(cap_basis.scaled(beam_sz), beam_pos))
-						cap_col_boxes.append({"tf": Transform3D(cap_basis, beam_pos), "sz": beam_sz})
+						cap_tfs.append(Transform3D(cap_basis.scaled_local(beam_sz), beam_pos))
+						cap_col_boxes.append({"tf": beam_tf, "sz": beam_sz})
 
 		if bool(a["is_loop"]) and i % 28 == 14:
 			lamp_positions.append(pa + ua * 4.0)
@@ -698,39 +754,62 @@ func _can_place_pillar(col_xz: Vector2, top_y: float, ground_h: float, own_idx: 
 		return false
 	if col_xz.y >= 10.0 and col_xz.y <= 70.0 and absf(col_xz.x) < 26.0:
 		return false
+	var bot_y := minf(top_y - maxf(top_y - ground_h + 2.6, 2.2), ground_h)
 	var n := frames.size()
 	var own_s := float(frames[own_idx]["s"])
 	for j: int in range(n):
 		var sj := float(frames[j]["s"])
 		var arc_d := minf(absf(sj - own_s), maxf(total_length - absf(sj - own_s), 0.0))
-		if not is_outrigger and arc_d < 15.0:
-			continue
 		var qf: Dictionary = frames[j]
 		var qp: Vector3 = qf["pos"]
-		var q_clear := float(qf["width"]) * 0.5 + 2.5
+		var hw := float(qf["width"]) * 0.5
+		if arc_d < 8.0:
+			# On own local deck segment, reject if pillar rim reaches within 32cm of top asphalt surface
+			var dx_own := Vector2(qp.x - col_xz.x, qp.z - col_xz.y).length()
+			if dx_own < hw + 1.0:
+				var qup := qf["up"] as Vector3
+				var max_cos := 0.65 * Vector2(qup.x, qup.z).length()
+				var rim_up := (Vector3(col_xz.x, top_y, col_xz.y) - qp).dot(qup) + max_cos
+				if rim_up > -0.32:
+					return false
+			continue
+		var q_clear := hw + (2.5 if not is_outrigger else 1.85)
 		if Vector2(qp.x - col_xz.x, qp.z - col_xz.y).length() < q_clear:
-			if qp.y <= top_y + 1.8 and qp.y >= ground_h - 1.5:
+			if bot_y <= qp.y + 6.0 and top_y >= qp.y - 1.6:
 				return false
 	return true
 
 
-func _can_place_beam(pa: Vector3, ra_u: Vector3, ua: Vector3, lat_a: float, lat_b: float, own_idx: int) -> bool:
+func _can_place_box_3d(box_tf: Transform3D, box_sz: Vector3, own_idx: int) -> bool:
 	var n := frames.size()
 	var own_s := float(frames[own_idx]["s"])
-	for k in range(5):
-		var pt := pa + ra_u * lerpf(lat_a, lat_b, float(k) / 4.0) - ua * 0.72
-		var p_xz := Vector2(pt.x, pt.z)
-		for j: int in range(n):
-			var sj := float(frames[j]["s"])
-			var arc_d := minf(absf(sj - own_s), maxf(total_length - absf(sj - own_s), 0.0))
-			if arc_d < 15.0:
-				continue
-			var qf: Dictionary = frames[j]
-			var qp: Vector3 = qf["pos"]
-			var q_clear := float(qf["width"]) * 0.5 + 2.0
-			if Vector2(qp.x - p_xz.x, qp.z - p_xz.y).length() < q_clear:
-				if qp.y <= pt.y + 1.8 and qp.y >= pt.y - 1.4:
-					return false
+	var half := box_sz * 0.5
+	var nx := clampi(int(ceilf(box_sz.x / 1.5)), 2, 9)
+	for ix in range(nx + 1):
+		var lx := lerpf(-half.x, half.x, float(ix) / float(nx))
+		for iy: float in [-1.0, 1.0]:
+			for iz: float in [-1.0, 1.0]:
+				var wp: Vector3 = box_tf * Vector3(lx, iy * half.y, iz * half.z)
+				for j: int in range(n):
+					var qf: Dictionary = frames[j]
+					var qp: Vector3 = qf["pos"]
+					if wp.distance_squared_to(qp) > 100.0:
+						continue
+					var sj := float(qf["s"])
+					var arc_d := minf(absf(sj - own_s), maxf(total_length - absf(sj - own_s), 0.0))
+					var df := wp - qp
+					var rx := absf(df.dot(qf["right"] as Vector3))
+					var fx := absf(df.dot(qf["fwd"] as Vector3))
+					var ux := df.dot(qf["up"] as Vector3)
+					var hw := float(qf["width"]) * 0.5 + 0.35
+					if arc_d < 8.0:
+						# Own local segment: NEVER poke into/above underside concrete (-0.76..+3.5)
+						if rx <= hw and fx <= 1.8 and ux > -0.76 and ux < 3.5:
+							return false
+					else:
+						# Any other turn/tier: reject if touching deck, barrier wall, or airspace!
+						if rx <= hw + 0.45 and fx <= 1.8 and ux > -1.05 and ux < 3.6:
+							return false
 	return true
 
 
