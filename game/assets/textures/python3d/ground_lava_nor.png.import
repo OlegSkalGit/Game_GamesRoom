@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dc42t6cq7tkt1"
 path.s3tc="res://.godot/imported/ground_lava_nor.png-2b1ed71795cddaa20738f70722a89c1d.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_lava_nor.png-2b1ed71795cddaa20738f70722a89c1d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_lava_nor.png"
-dest_files=["res://.godot/imported/ground_lava_nor.png-2b1ed71795cddaa20738f70722a89c1d.s3tc.ctex", "res://.godot/imported/ground_lava_nor.png-2b1ed71795cddaa20738f70722a89c1d.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_lava_nor.png-2b1ed71795cddaa20738f70722a89c1d.s3tc.ctex"]
 
 [params]
 

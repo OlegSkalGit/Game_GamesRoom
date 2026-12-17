@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0mx35045wv77"
 path.s3tc="res://.godot/imported/nor.png-a65c0626db4950406b9ddbeb16f9ccc8.s3tc.ctex"
-path.etc2="res://.godot/imported/nor.png-a65c0626db4950406b9ddbeb16f9ccc8.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/f1_carbon/nor.png"
-dest_files=["res://.godot/imported/nor.png-a65c0626db4950406b9ddbeb16f9ccc8.s3tc.ctex", "res://.godot/imported/nor.png-a65c0626db4950406b9ddbeb16f9ccc8.etc2.ctex"]
+dest_files=["res://.godot/imported/nor.png-a65c0626db4950406b9ddbeb16f9ccc8.s3tc.ctex"]
 
 [params]
 

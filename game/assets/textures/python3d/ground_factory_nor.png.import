@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0ymy8clkmn4q"
 path.s3tc="res://.godot/imported/ground_factory_nor.png-6e1a04e16d3dcda78923c1e0beac5fb9.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_factory_nor.png-6e1a04e16d3dcda78923c1e0beac5fb9.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_factory_nor.png"
-dest_files=["res://.godot/imported/ground_factory_nor.png-6e1a04e16d3dcda78923c1e0beac5fb9.s3tc.ctex", "res://.godot/imported/ground_factory_nor.png-6e1a04e16d3dcda78923c1e0beac5fb9.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_factory_nor.png-6e1a04e16d3dcda78923c1e0beac5fb9.s3tc.ctex"]
 
 [params]
 

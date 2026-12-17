@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bf7ffesbg6n2u"
 path.s3tc="res://.godot/imported/diff.png-413534f0910f7a6e099019dced3597ad.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-413534f0910f7a6e099019dced3597ad.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/chessboard_inlay/diff.png"
-dest_files=["res://.godot/imported/diff.png-413534f0910f7a6e099019dced3597ad.s3tc.ctex", "res://.godot/imported/diff.png-413534f0910f7a6e099019dced3597ad.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-413534f0910f7a6e099019dced3597ad.s3tc.ctex"]
 
 [params]
 

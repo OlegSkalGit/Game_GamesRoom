@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs3cuj7qx6dj8"
 path.s3tc="res://.godot/imported/rough.png-c8ba2cf4a96f99cf00e11adf454c66ba.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-c8ba2cf4a96f99cf00e11adf454c66ba.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/coat_horse/rough.png"
-dest_files=["res://.godot/imported/rough.png-c8ba2cf4a96f99cf00e11adf454c66ba.s3tc.ctex", "res://.godot/imported/rough.png-c8ba2cf4a96f99cf00e11adf454c66ba.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-c8ba2cf4a96f99cf00e11adf454c66ba.s3tc.ctex"]
 
 [params]
 

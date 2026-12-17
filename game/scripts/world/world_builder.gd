@@ -688,9 +688,12 @@ func _ensure_t3d_image_tex(tex: Texture2D, mem_key: String = "", target_sz: int 
 
 
 func _pack_polyhaven_terrain_pair(folder: String) -> Array[Texture2D]:
-	var diff_tex := load("res://assets/textures/pbr/%s/diff.jpg" % folder) as Texture2D
-	var nor_tex := load("res://assets/textures/pbr/%s/nor.jpg" % folder) as Texture2D
-	var rgh_tex := load("res://assets/textures/pbr/%s/rough.jpg" % folder) as Texture2D
+	var p_base := "res://assets/textures/pbr/%s" % folder
+	if not ResourceLoader.exists(p_base + "/diff.jpg") or not ResourceLoader.exists(p_base + "/nor.jpg") or not ResourceLoader.exists(p_base + "/rough.jpg"):
+		return []
+	var diff_tex := load(p_base + "/diff.jpg") as Texture2D
+	var nor_tex := load(p_base + "/nor.jpg") as Texture2D
+	var rgh_tex := load(p_base + "/rough.jpg") as Texture2D
 	if diff_tex == null or nor_tex == null or rgh_tex == null:
 		return []
 
@@ -765,7 +768,7 @@ func _build_terrain3d(player: Node3D) -> void:
 
 	var assets := Terrain3DAssets.new()
 	var has_2k_t3d := ResourceLoader.exists("res://assets/textures/terrain_2k/meadow_alb_ht.png") and ResourceLoader.exists("res://assets/textures/terrain_2k/cliff_alb_ht.png")
-	var t3d_sz := 2048 if has_2k_t3d else 1024
+	var t3d_sz := 1024
 	var floor_pair: Array[Texture2D] = []
 	var sand_pair: Array[Texture2D] = []
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://mikn0kj502eh"
 path.s3tc="res://.godot/imported/diff.png-676bd9f56e127e4010856527b0dd5806.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-676bd9f56e127e4010856527b0dd5806.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/monster_stalker/diff.png"
-dest_files=["res://.godot/imported/diff.png-676bd9f56e127e4010856527b0dd5806.s3tc.ctex", "res://.godot/imported/diff.png-676bd9f56e127e4010856527b0dd5806.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-676bd9f56e127e4010856527b0dd5806.s3tc.ctex"]
 
 [params]
 

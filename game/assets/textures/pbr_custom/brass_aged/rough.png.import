@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://tdigv1ggwy6j"
 path.s3tc="res://.godot/imported/rough.png-0a0f63a6213563acdd39770bf440f2c3.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-0a0f63a6213563acdd39770bf440f2c3.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/brass_aged/rough.png"
-dest_files=["res://.godot/imported/rough.png-0a0f63a6213563acdd39770bf440f2c3.s3tc.ctex", "res://.godot/imported/rough.png-0a0f63a6213563acdd39770bf440f2c3.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-0a0f63a6213563acdd39770bf440f2c3.s3tc.ctex"]
 
 [params]
 

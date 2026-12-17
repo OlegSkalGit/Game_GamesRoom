@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cwvbnilxshm6g"
 path.s3tc="res://.godot/imported/moss_01_diff.png-990764e914e7074b570febb1cdbc31a4.s3tc.ctex"
-path.etc2="res://.godot/imported/moss_01_diff.png-990764e914e7074b570febb1cdbc31a4.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/moss_01_diff.png"
-dest_files=["res://.godot/imported/moss_01_diff.png-990764e914e7074b570febb1cdbc31a4.s3tc.ctex", "res://.godot/imported/moss_01_diff.png-990764e914e7074b570febb1cdbc31a4.etc2.ctex"]
+dest_files=["res://.godot/imported/moss_01_diff.png-990764e914e7074b570febb1cdbc31a4.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://4dodeefkn0gx"
 path.s3tc="res://.godot/imported/diff.png-383b4d0bd5d0de99a4dc84434fad4c09.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-383b4d0bd5d0de99a4dc84434fad4c09.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/weathered_bone/diff.png"
-dest_files=["res://.godot/imported/diff.png-383b4d0bd5d0de99a4dc84434fad4c09.s3tc.ctex", "res://.godot/imported/diff.png-383b4d0bd5d0de99a4dc84434fad4c09.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-383b4d0bd5d0de99a4dc84434fad4c09.s3tc.ctex"]
 
 [params]
 

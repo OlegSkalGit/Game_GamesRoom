@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfphn3s0yb1a0"
 path.s3tc="res://.godot/imported/diff.png-e7d4cc9c64bba663ce9e516e2494e883.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-e7d4cc9c64bba663ce9e516e2494e883.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/f1_livery/diff.png"
-dest_files=["res://.godot/imported/diff.png-e7d4cc9c64bba663ce9e516e2494e883.s3tc.ctex", "res://.godot/imported/diff.png-e7d4cc9c64bba663ce9e516e2494e883.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-e7d4cc9c64bba663ce9e516e2494e883.s3tc.ctex"]
 
 [params]
 

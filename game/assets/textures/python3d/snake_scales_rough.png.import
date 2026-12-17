@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bvn6qf6gjtkmr"
 path.s3tc="res://.godot/imported/snake_scales_rough.png-95aeecfa95c0d47208ab8fc60f6f5d56.s3tc.ctex"
-path.etc2="res://.godot/imported/snake_scales_rough.png-95aeecfa95c0d47208ab8fc60f6f5d56.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/snake_scales_rough.png"
-dest_files=["res://.godot/imported/snake_scales_rough.png-95aeecfa95c0d47208ab8fc60f6f5d56.s3tc.ctex", "res://.godot/imported/snake_scales_rough.png-95aeecfa95c0d47208ab8fc60f6f5d56.etc2.ctex"]
+dest_files=["res://.godot/imported/snake_scales_rough.png-95aeecfa95c0d47208ab8fc60f6f5d56.s3tc.ctex"]
 
 [params]
 

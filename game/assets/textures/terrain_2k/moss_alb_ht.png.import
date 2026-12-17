@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d25gpwushdam"
 path.s3tc="res://.godot/imported/moss_alb_ht.png-0a91577bb56beda2ac401c5516c18ec5.s3tc.ctex"
-path.etc2="res://.godot/imported/moss_alb_ht.png-0a91577bb56beda2ac401c5516c18ec5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/terrain_2k/moss_alb_ht.png"
-dest_files=["res://.godot/imported/moss_alb_ht.png-0a91577bb56beda2ac401c5516c18ec5.s3tc.ctex", "res://.godot/imported/moss_alb_ht.png-0a91577bb56beda2ac401c5516c18ec5.etc2.ctex"]
+dest_files=["res://.godot/imported/moss_alb_ht.png-0a91577bb56beda2ac401c5516c18ec5.s3tc.ctex"]
 
 [params]
 

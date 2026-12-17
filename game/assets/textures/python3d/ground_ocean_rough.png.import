@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://20qjr3bq1yb8"
 path.s3tc="res://.godot/imported/ground_ocean_rough.png-993f8ae7e99923dc226a79aab47f64fd.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_ocean_rough.png-993f8ae7e99923dc226a79aab47f64fd.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_ocean_rough.png"
-dest_files=["res://.godot/imported/ground_ocean_rough.png-993f8ae7e99923dc226a79aab47f64fd.s3tc.ctex", "res://.godot/imported/ground_ocean_rough.png-993f8ae7e99923dc226a79aab47f64fd.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_ocean_rough.png-993f8ae7e99923dc226a79aab47f64fd.s3tc.ctex"]
 
 [params]
 

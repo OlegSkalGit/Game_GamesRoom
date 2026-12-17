@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b4pcbyb7s408l"
 path.s3tc="res://.godot/imported/fish_gold_scale_nor.jpg-a2c205cd943dedca756f4f38e49b7a0a.s3tc.ctex"
-path.etc2="res://.godot/imported/fish_gold_scale_nor.jpg-a2c205cd943dedca756f4f38e49b7a0a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/fish/fish_gold_scale_nor.jpg"
-dest_files=["res://.godot/imported/fish_gold_scale_nor.jpg-a2c205cd943dedca756f4f38e49b7a0a.s3tc.ctex", "res://.godot/imported/fish_gold_scale_nor.jpg-a2c205cd943dedca756f4f38e49b7a0a.etc2.ctex"]
+dest_files=["res://.godot/imported/fish_gold_scale_nor.jpg-a2c205cd943dedca756f4f38e49b7a0a.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bi1iicqlaqsrx"
 path.s3tc="res://.godot/imported/diff.png-35af8f1ec180e4051548d6f6ff4fede0.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-35af8f1ec180e4051548d6f6ff4fede0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/lava_basalt/diff.png"
-dest_files=["res://.godot/imported/diff.png-35af8f1ec180e4051548d6f6ff4fede0.s3tc.ctex", "res://.godot/imported/diff.png-35af8f1ec180e4051548d6f6ff4fede0.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-35af8f1ec180e4051548d6f6ff4fede0.s3tc.ctex"]
 
 [params]
 

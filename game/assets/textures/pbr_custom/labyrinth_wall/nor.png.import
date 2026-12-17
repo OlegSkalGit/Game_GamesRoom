@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://df32q5l1o2t3c"
 path.s3tc="res://.godot/imported/nor.png-e2efd2013bac2efbec80f828a5595979.s3tc.ctex"
-path.etc2="res://.godot/imported/nor.png-e2efd2013bac2efbec80f828a5595979.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/labyrinth_wall/nor.png"
-dest_files=["res://.godot/imported/nor.png-e2efd2013bac2efbec80f828a5595979.s3tc.ctex", "res://.godot/imported/nor.png-e2efd2013bac2efbec80f828a5595979.etc2.ctex"]
+dest_files=["res://.godot/imported/nor.png-e2efd2013bac2efbec80f828a5595979.s3tc.ctex"]
 
 [params]
 

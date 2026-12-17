@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dhus10q1v4ffr"
 path.s3tc="res://.godot/imported/diff.png-f5ef3638d7fba6867f7a1461a70f4663.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-f5ef3638d7fba6867f7a1461a70f4663.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/crystal_gem/diff.png"
-dest_files=["res://.godot/imported/diff.png-f5ef3638d7fba6867f7a1461a70f4663.s3tc.ctex", "res://.godot/imported/diff.png-f5ef3638d7fba6867f7a1461a70f4663.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-f5ef3638d7fba6867f7a1461a70f4663.s3tc.ctex"]
 
 [params]
 

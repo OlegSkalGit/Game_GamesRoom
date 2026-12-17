@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://brkuihdymv3u7"
 path.s3tc="res://.godot/imported/nor.png-3373660b34ecdeff4f402f9d67a354d4.s3tc.ctex"
-path.etc2="res://.godot/imported/nor.png-3373660b34ecdeff4f402f9d67a354d4.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/shoe_sole_rubber/nor.png"
-dest_files=["res://.godot/imported/nor.png-3373660b34ecdeff4f402f9d67a354d4.s3tc.ctex", "res://.godot/imported/nor.png-3373660b34ecdeff4f402f9d67a354d4.etc2.ctex"]
+dest_files=["res://.godot/imported/nor.png-3373660b34ecdeff4f402f9d67a354d4.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dneu2mydfvy6s"
 path.s3tc="res://.godot/imported/enemy_scales.png-8e27265a0a62009b05198b4d6aef50aa.s3tc.ctex"
-path.etc2="res://.godot/imported/enemy_scales.png-8e27265a0a62009b05198b4d6aef50aa.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/enemy_scales.png"
-dest_files=["res://.godot/imported/enemy_scales.png-8e27265a0a62009b05198b4d6aef50aa.s3tc.ctex", "res://.godot/imported/enemy_scales.png-8e27265a0a62009b05198b4d6aef50aa.etc2.ctex"]
+dest_files=["res://.godot/imported/enemy_scales.png-8e27265a0a62009b05198b4d6aef50aa.s3tc.ctex"]
 
 [params]
 

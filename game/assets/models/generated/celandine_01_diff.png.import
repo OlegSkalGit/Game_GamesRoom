@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://60wsmpfxkjs8"
 path.s3tc="res://.godot/imported/celandine_01_diff.png-b55eec2f3f9b3268ffd65dd3c81da010.s3tc.ctex"
-path.etc2="res://.godot/imported/celandine_01_diff.png-b55eec2f3f9b3268ffd65dd3c81da010.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/celandine_01_diff.png"
-dest_files=["res://.godot/imported/celandine_01_diff.png-b55eec2f3f9b3268ffd65dd3c81da010.s3tc.ctex", "res://.godot/imported/celandine_01_diff.png-b55eec2f3f9b3268ffd65dd3c81da010.etc2.ctex"]
+dest_files=["res://.godot/imported/celandine_01_diff.png-b55eec2f3f9b3268ffd65dd3c81da010.s3tc.ctex"]
 
 [params]
 

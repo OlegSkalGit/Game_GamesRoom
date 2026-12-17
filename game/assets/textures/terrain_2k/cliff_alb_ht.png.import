@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://n3keo70xk2tq"
 path.s3tc="res://.godot/imported/cliff_alb_ht.png-c34793bd02be760b86d2f3e2889cc2cc.s3tc.ctex"
-path.etc2="res://.godot/imported/cliff_alb_ht.png-c34793bd02be760b86d2f3e2889cc2cc.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/terrain_2k/cliff_alb_ht.png"
-dest_files=["res://.godot/imported/cliff_alb_ht.png-c34793bd02be760b86d2f3e2889cc2cc.s3tc.ctex", "res://.godot/imported/cliff_alb_ht.png-c34793bd02be760b86d2f3e2889cc2cc.etc2.ctex"]
+dest_files=["res://.godot/imported/cliff_alb_ht.png-c34793bd02be760b86d2f3e2889cc2cc.s3tc.ctex"]
 
 [params]
 

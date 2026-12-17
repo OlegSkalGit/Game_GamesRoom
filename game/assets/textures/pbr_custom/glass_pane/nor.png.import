@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://rejbi11wqa5q"
 path.s3tc="res://.godot/imported/nor.png-d14a2f24c710c853c2fc02f9429483d0.s3tc.ctex"
-path.etc2="res://.godot/imported/nor.png-d14a2f24c710c853c2fc02f9429483d0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/glass_pane/nor.png"
-dest_files=["res://.godot/imported/nor.png-d14a2f24c710c853c2fc02f9429483d0.s3tc.ctex", "res://.godot/imported/nor.png-d14a2f24c710c853c2fc02f9429483d0.etc2.ctex"]
+dest_files=["res://.godot/imported/nor.png-d14a2f24c710c853c2fc02f9429483d0.s3tc.ctex"]
 
 [params]
 

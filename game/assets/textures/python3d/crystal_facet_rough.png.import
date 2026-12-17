@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bqetxxi3cppk"
 path.s3tc="res://.godot/imported/crystal_facet_rough.png-ea4701777debfc79b31c092a7dcb10f5.s3tc.ctex"
-path.etc2="res://.godot/imported/crystal_facet_rough.png-ea4701777debfc79b31c092a7dcb10f5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/crystal_facet_rough.png"
-dest_files=["res://.godot/imported/crystal_facet_rough.png-ea4701777debfc79b31c092a7dcb10f5.s3tc.ctex", "res://.godot/imported/crystal_facet_rough.png-ea4701777debfc79b31c092a7dcb10f5.etc2.ctex"]
+dest_files=["res://.godot/imported/crystal_facet_rough.png-ea4701777debfc79b31c092a7dcb10f5.s3tc.ctex"]
 
 [params]
 

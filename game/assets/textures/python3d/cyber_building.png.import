@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://e1pslv8tbf1q"
 path.s3tc="res://.godot/imported/cyber_building.png-bae5d7b07d692c7c67f2bfb1f3027e65.s3tc.ctex"
-path.etc2="res://.godot/imported/cyber_building.png-bae5d7b07d692c7c67f2bfb1f3027e65.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/cyber_building.png"
-dest_files=["res://.godot/imported/cyber_building.png-bae5d7b07d692c7c67f2bfb1f3027e65.s3tc.ctex", "res://.godot/imported/cyber_building.png-bae5d7b07d692c7c67f2bfb1f3027e65.etc2.ctex"]
+dest_files=["res://.godot/imported/cyber_building.png-bae5d7b07d692c7c67f2bfb1f3027e65.s3tc.ctex"]
 
 [params]
 

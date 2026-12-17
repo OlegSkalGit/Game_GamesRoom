@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://77dsxgljgyow"
 path.s3tc="res://.godot/imported/meadow_alb_ht.png-73c5f8b1e9add9ba3775cfe6ab100ca8.s3tc.ctex"
-path.etc2="res://.godot/imported/meadow_alb_ht.png-73c5f8b1e9add9ba3775cfe6ab100ca8.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/terrain_2k/meadow_alb_ht.png"
-dest_files=["res://.godot/imported/meadow_alb_ht.png-73c5f8b1e9add9ba3775cfe6ab100ca8.s3tc.ctex", "res://.godot/imported/meadow_alb_ht.png-73c5f8b1e9add9ba3775cfe6ab100ca8.etc2.ctex"]
+dest_files=["res://.godot/imported/meadow_alb_ht.png-73c5f8b1e9add9ba3775cfe6ab100ca8.s3tc.ctex"]
 
 [params]
 

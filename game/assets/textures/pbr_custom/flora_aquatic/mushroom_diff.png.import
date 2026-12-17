@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://6jxcf3nf2ctl"
 path.s3tc="res://.godot/imported/mushroom_diff.png-e7477f893147ef689bf219eeecc2ec90.s3tc.ctex"
-path.etc2="res://.godot/imported/mushroom_diff.png-e7477f893147ef689bf219eeecc2ec90.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/flora_aquatic/mushroom_diff.png"
-dest_files=["res://.godot/imported/mushroom_diff.png-e7477f893147ef689bf219eeecc2ec90.s3tc.ctex", "res://.godot/imported/mushroom_diff.png-e7477f893147ef689bf219eeecc2ec90.etc2.ctex"]
+dest_files=["res://.godot/imported/mushroom_diff.png-e7477f893147ef689bf219eeecc2ec90.s3tc.ctex"]
 
 [params]
 

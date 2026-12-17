@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c2kh4evxmqor7"
 path.s3tc="res://.godot/imported/ForestCloverTurf_leaf_clover_diff.png-30c06a7cb278b44e469454a92a23a6a0.s3tc.ctex"
-path.etc2="res://.godot/imported/ForestCloverTurf_leaf_clover_diff.png-30c06a7cb278b44e469454a92a23a6a0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/ForestCloverTurf_leaf_clover_diff.png"
-dest_files=["res://.godot/imported/ForestCloverTurf_leaf_clover_diff.png-30c06a7cb278b44e469454a92a23a6a0.s3tc.ctex", "res://.godot/imported/ForestCloverTurf_leaf_clover_diff.png-30c06a7cb278b44e469454a92a23a6a0.etc2.ctex"]
+dest_files=["res://.godot/imported/ForestCloverTurf_leaf_clover_diff.png-30c06a7cb278b44e469454a92a23a6a0.s3tc.ctex"]
 
 [params]
 

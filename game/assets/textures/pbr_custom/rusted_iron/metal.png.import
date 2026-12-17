@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfjfgnbrgrkoi"
 path.s3tc="res://.godot/imported/metal.png-26eb570c36d189511bc31d607f4fed25.s3tc.ctex"
-path.etc2="res://.godot/imported/metal.png-26eb570c36d189511bc31d607f4fed25.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/rusted_iron/metal.png"
-dest_files=["res://.godot/imported/metal.png-26eb570c36d189511bc31d607f4fed25.s3tc.ctex", "res://.godot/imported/metal.png-26eb570c36d189511bc31d607f4fed25.etc2.ctex"]
+dest_files=["res://.godot/imported/metal.png-26eb570c36d189511bc31d607f4fed25.s3tc.ctex"]
 
 [params]
 

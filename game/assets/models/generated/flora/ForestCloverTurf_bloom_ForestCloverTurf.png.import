@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://be5xvnbb1w568"
 path.s3tc="res://.godot/imported/ForestCloverTurf_bloom_ForestCloverTurf.png-14131f6f90e5df4f9071613b43ef9a9a.s3tc.ctex"
-path.etc2="res://.godot/imported/ForestCloverTurf_bloom_ForestCloverTurf.png-14131f6f90e5df4f9071613b43ef9a9a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/ForestCloverTurf_bloom_ForestCloverTurf.png"
-dest_files=["res://.godot/imported/ForestCloverTurf_bloom_ForestCloverTurf.png-14131f6f90e5df4f9071613b43ef9a9a.s3tc.ctex", "res://.godot/imported/ForestCloverTurf_bloom_ForestCloverTurf.png-14131f6f90e5df4f9071613b43ef9a9a.etc2.ctex"]
+dest_files=["res://.godot/imported/ForestCloverTurf_bloom_ForestCloverTurf.png-14131f6f90e5df4f9071613b43ef9a9a.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dw7fn3nrk728j"
 path.s3tc="res://.godot/imported/nor.png-fc6542b9b86b546e982270886af119f1.s3tc.ctex"
-path.etc2="res://.godot/imported/nor.png-fc6542b9b86b546e982270886af119f1.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/lava_basalt/nor.png"
-dest_files=["res://.godot/imported/nor.png-fc6542b9b86b546e982270886af119f1.s3tc.ctex", "res://.godot/imported/nor.png-fc6542b9b86b546e982270886af119f1.etc2.ctex"]
+dest_files=["res://.godot/imported/nor.png-fc6542b9b86b546e982270886af119f1.s3tc.ctex"]
 
 [params]
 

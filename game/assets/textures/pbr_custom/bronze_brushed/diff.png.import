@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cniads6wn485o"
 path.s3tc="res://.godot/imported/diff.png-72822284ebb2c72a22324982281b1dc5.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-72822284ebb2c72a22324982281b1dc5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/bronze_brushed/diff.png"
-dest_files=["res://.godot/imported/diff.png-72822284ebb2c72a22324982281b1dc5.s3tc.ctex", "res://.godot/imported/diff.png-72822284ebb2c72a22324982281b1dc5.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-72822284ebb2c72a22324982281b1dc5.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cpcpnd6nijthe"
 path.s3tc="res://.godot/imported/ground_quantum.png-bc5f87634c8748214b2aa8a8f5d6999c.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_quantum.png-bc5f87634c8748214b2aa8a8f5d6999c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_quantum.png"
-dest_files=["res://.godot/imported/ground_quantum.png-bc5f87634c8748214b2aa8a8f5d6999c.s3tc.ctex", "res://.godot/imported/ground_quantum.png-bc5f87634c8748214b2aa8a8f5d6999c.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_quantum.png-bc5f87634c8748214b2aa8a8f5d6999c.s3tc.ctex"]
 
 [params]
 

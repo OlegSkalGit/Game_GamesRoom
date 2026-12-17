@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://hwqlq2g7vg2r"
 path.s3tc="res://.godot/imported/boulder_01_rough.png-4727928be561aa34d563f4e58f748727.s3tc.ctex"
-path.etc2="res://.godot/imported/boulder_01_rough.png-4727928be561aa34d563f4e58f748727.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/boulder_01_rough.png"
-dest_files=["res://.godot/imported/boulder_01_rough.png-4727928be561aa34d563f4e58f748727.s3tc.ctex", "res://.godot/imported/boulder_01_rough.png-4727928be561aa34d563f4e58f748727.etc2.ctex"]
+dest_files=["res://.godot/imported/boulder_01_rough.png-4727928be561aa34d563f4e58f748727.s3tc.ctex"]
 
 [params]
 

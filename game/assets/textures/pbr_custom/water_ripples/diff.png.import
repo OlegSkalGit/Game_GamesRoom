@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cylcplguf4o3p"
 path.s3tc="res://.godot/imported/diff.png-c10ae480b7111c6d312c38d0bace665f.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-c10ae480b7111c6d312c38d0bace665f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/water_ripples/diff.png"
-dest_files=["res://.godot/imported/diff.png-c10ae480b7111c6d312c38d0bace665f.s3tc.ctex", "res://.godot/imported/diff.png-c10ae480b7111c6d312c38d0bace665f.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-c10ae480b7111c6d312c38d0bace665f.s3tc.ctex"]
 
 [params]
 

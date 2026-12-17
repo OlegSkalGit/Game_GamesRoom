@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cn863wjwg751a"
 path.s3tc="res://.godot/imported/magma_rock_rough.png-17ff165794316031e3f39d0666cb1dae.s3tc.ctex"
-path.etc2="res://.godot/imported/magma_rock_rough.png-17ff165794316031e3f39d0666cb1dae.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/magma_rock_rough.png"
-dest_files=["res://.godot/imported/magma_rock_rough.png-17ff165794316031e3f39d0666cb1dae.s3tc.ctex", "res://.godot/imported/magma_rock_rough.png-17ff165794316031e3f39d0666cb1dae.etc2.ctex"]
+dest_files=["res://.godot/imported/magma_rock_rough.png-17ff165794316031e3f39d0666cb1dae.s3tc.ctex"]
 
 [params]
 

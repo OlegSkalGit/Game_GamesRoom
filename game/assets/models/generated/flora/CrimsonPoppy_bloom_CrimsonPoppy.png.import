@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://xs5r4gqqvewu"
 path.s3tc="res://.godot/imported/CrimsonPoppy_bloom_CrimsonPoppy.png-0b1f2f7fb0f95b87d80124eb12aa4549.s3tc.ctex"
-path.etc2="res://.godot/imported/CrimsonPoppy_bloom_CrimsonPoppy.png-0b1f2f7fb0f95b87d80124eb12aa4549.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/CrimsonPoppy_bloom_CrimsonPoppy.png"
-dest_files=["res://.godot/imported/CrimsonPoppy_bloom_CrimsonPoppy.png-0b1f2f7fb0f95b87d80124eb12aa4549.s3tc.ctex", "res://.godot/imported/CrimsonPoppy_bloom_CrimsonPoppy.png-0b1f2f7fb0f95b87d80124eb12aa4549.etc2.ctex"]
+dest_files=["res://.godot/imported/CrimsonPoppy_bloom_CrimsonPoppy.png-0b1f2f7fb0f95b87d80124eb12aa4549.s3tc.ctex"]
 
 [params]
 

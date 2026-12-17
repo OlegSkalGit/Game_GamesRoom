@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bhdcl2x7cyi7p"
 path.s3tc="res://.godot/imported/BlueForgetMeNot_bloom_BlueForgetMeNot.png-d7cac00c20f90e03101178edf39ae838.s3tc.ctex"
-path.etc2="res://.godot/imported/BlueForgetMeNot_bloom_BlueForgetMeNot.png-d7cac00c20f90e03101178edf39ae838.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/BlueForgetMeNot_bloom_BlueForgetMeNot.png"
-dest_files=["res://.godot/imported/BlueForgetMeNot_bloom_BlueForgetMeNot.png-d7cac00c20f90e03101178edf39ae838.s3tc.ctex", "res://.godot/imported/BlueForgetMeNot_bloom_BlueForgetMeNot.png-d7cac00c20f90e03101178edf39ae838.etc2.ctex"]
+dest_files=["res://.godot/imported/BlueForgetMeNot_bloom_BlueForgetMeNot.png-d7cac00c20f90e03101178edf39ae838.s3tc.ctex"]
 
 [params]
 

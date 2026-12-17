@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgvxl7ff5wvwo"
 path.s3tc="res://.godot/imported/periwinkle_plant_diff.jpg-2a6bfba47d00a4e84a9c71038d7de7cf.s3tc.ctex"
-path.etc2="res://.godot/imported/periwinkle_plant_diff.jpg-2a6bfba47d00a4e84a9c71038d7de7cf.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/periwinkle_plant_diff.jpg"
-dest_files=["res://.godot/imported/periwinkle_plant_diff.jpg-2a6bfba47d00a4e84a9c71038d7de7cf.s3tc.ctex", "res://.godot/imported/periwinkle_plant_diff.jpg-2a6bfba47d00a4e84a9c71038d7de7cf.etc2.ctex"]
+dest_files=["res://.godot/imported/periwinkle_plant_diff.jpg-2a6bfba47d00a4e84a9c71038d7de7cf.s3tc.ctex"]
 
 [params]
 

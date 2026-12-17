@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwmsxa3j2ncdl"
 path.s3tc="res://.godot/imported/diff.png-97072ac49eebfafcce9ad3eceefb6679.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-97072ac49eebfafcce9ad3eceefb6679.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/glass_pane/diff.png"
-dest_files=["res://.godot/imported/diff.png-97072ac49eebfafcce9ad3eceefb6679.s3tc.ctex", "res://.godot/imported/diff.png-97072ac49eebfafcce9ad3eceefb6679.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-97072ac49eebfafcce9ad3eceefb6679.s3tc.ctex"]
 
 [params]
 

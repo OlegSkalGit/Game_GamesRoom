@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://s61ibg3wvmxu"
 path.s3tc="res://.godot/imported/diff.png-b1e5ff17f6ad887d4e085731d208bdbb.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-b1e5ff17f6ad887d4e085731d208bdbb.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/monster_crawler/diff.png"
-dest_files=["res://.godot/imported/diff.png-b1e5ff17f6ad887d4e085731d208bdbb.s3tc.ctex", "res://.godot/imported/diff.png-b1e5ff17f6ad887d4e085731d208bdbb.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-b1e5ff17f6ad887d4e085731d208bdbb.s3tc.ctex"]
 
 [params]
 

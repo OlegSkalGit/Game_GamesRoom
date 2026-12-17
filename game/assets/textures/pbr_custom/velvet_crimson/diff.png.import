@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b2o0lmhc6atd7"
 path.s3tc="res://.godot/imported/diff.png-f88c2299c63849fa06ee09f0c4962c6b.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-f88c2299c63849fa06ee09f0c4962c6b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/velvet_crimson/diff.png"
-dest_files=["res://.godot/imported/diff.png-f88c2299c63849fa06ee09f0c4962c6b.s3tc.ctex", "res://.godot/imported/diff.png-f88c2299c63849fa06ee09f0c4962c6b.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-f88c2299c63849fa06ee09f0c4962c6b.s3tc.ctex"]
 
 [params]
 

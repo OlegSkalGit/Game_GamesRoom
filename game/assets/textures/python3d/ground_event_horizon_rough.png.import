@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bdka8q8v0chfi"
 path.s3tc="res://.godot/imported/ground_event_horizon_rough.png-ba297033e90ccd25a641680e6a9bc7a7.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_event_horizon_rough.png-ba297033e90ccd25a641680e6a9bc7a7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_event_horizon_rough.png"
-dest_files=["res://.godot/imported/ground_event_horizon_rough.png-ba297033e90ccd25a641680e6a9bc7a7.s3tc.ctex", "res://.godot/imported/ground_event_horizon_rough.png-ba297033e90ccd25a641680e6a9bc7a7.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_event_horizon_rough.png-ba297033e90ccd25a641680e6a9bc7a7.s3tc.ctex"]
 
 [params]
 

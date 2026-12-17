@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b10cv5hwvhvkb"
 path.s3tc="res://.godot/imported/ground_desert.png-4fbff1f42287a70f4314b3897fa728e3.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_desert.png-4fbff1f42287a70f4314b3897fa728e3.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_desert.png"
-dest_files=["res://.godot/imported/ground_desert.png-4fbff1f42287a70f4314b3897fa728e3.s3tc.ctex", "res://.godot/imported/ground_desert.png-4fbff1f42287a70f4314b3897fa728e3.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_desert.png-4fbff1f42287a70f4314b3897fa728e3.s3tc.ctex"]
 
 [params]
 

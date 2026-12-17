@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cphx0yx50c1ch"
 path.s3tc="res://.godot/imported/forest_mushroom_petal_diff.png-bdbc770a50a03458f26f42a4e63fc501.s3tc.ctex"
-path.etc2="res://.godot/imported/forest_mushroom_petal_diff.png-bdbc770a50a03458f26f42a4e63fc501.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/forest_mushroom_petal_diff.png"
-dest_files=["res://.godot/imported/forest_mushroom_petal_diff.png-bdbc770a50a03458f26f42a4e63fc501.s3tc.ctex", "res://.godot/imported/forest_mushroom_petal_diff.png-bdbc770a50a03458f26f42a4e63fc501.etc2.ctex"]
+dest_files=["res://.godot/imported/forest_mushroom_petal_diff.png-bdbc770a50a03458f26f42a4e63fc501.s3tc.ctex"]
 
 [params]
 

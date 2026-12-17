@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bfsbwijwsqvsl"
 path.s3tc="res://.godot/imported/ground_jungle_rough.png-3e97d0e51e959665622435e9af07f8d2.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_jungle_rough.png-3e97d0e51e959665622435e9af07f8d2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_jungle_rough.png"
-dest_files=["res://.godot/imported/ground_jungle_rough.png-3e97d0e51e959665622435e9af07f8d2.s3tc.ctex", "res://.godot/imported/ground_jungle_rough.png-3e97d0e51e959665622435e9af07f8d2.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_jungle_rough.png-3e97d0e51e959665622435e9af07f8d2.s3tc.ctex"]
 
 [params]
 

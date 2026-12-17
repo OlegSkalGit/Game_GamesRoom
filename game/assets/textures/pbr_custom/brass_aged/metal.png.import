@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://hm0c5jjvq2lj"
 path.s3tc="res://.godot/imported/metal.png-8aee857b19dab98034d520e43a535106.s3tc.ctex"
-path.etc2="res://.godot/imported/metal.png-8aee857b19dab98034d520e43a535106.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/brass_aged/metal.png"
-dest_files=["res://.godot/imported/metal.png-8aee857b19dab98034d520e43a535106.s3tc.ctex", "res://.godot/imported/metal.png-8aee857b19dab98034d520e43a535106.etc2.ctex"]
+dest_files=["res://.godot/imported/metal.png-8aee857b19dab98034d520e43a535106.s3tc.ctex"]
 
 [params]
 

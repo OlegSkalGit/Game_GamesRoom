@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://nk52f8kqq6ti"
 path.s3tc="res://.godot/imported/diff.png-b0308b0640f227e4d855f624ee7f2232.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-b0308b0640f227e4d855f624ee7f2232.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/f1_carbon/diff.png"
-dest_files=["res://.godot/imported/diff.png-b0308b0640f227e4d855f624ee7f2232.s3tc.ctex", "res://.godot/imported/diff.png-b0308b0640f227e4d855f624ee7f2232.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-b0308b0640f227e4d855f624ee7f2232.s3tc.ctex"]
 
 [params]
 

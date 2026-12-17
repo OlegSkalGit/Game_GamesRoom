@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bxi0eoiuy1vlq"
 path.s3tc="res://.godot/imported/bark.png-6b039f85f6e0d6c2920189b22bebf66a.s3tc.ctex"
-path.etc2="res://.godot/imported/bark.png-6b039f85f6e0d6c2920189b22bebf66a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/bark.png"
-dest_files=["res://.godot/imported/bark.png-6b039f85f6e0d6c2920189b22bebf66a.s3tc.ctex", "res://.godot/imported/bark.png-6b039f85f6e0d6c2920189b22bebf66a.etc2.ctex"]
+dest_files=["res://.godot/imported/bark.png-6b039f85f6e0d6c2920189b22bebf66a.s3tc.ctex"]
 
 [params]
 

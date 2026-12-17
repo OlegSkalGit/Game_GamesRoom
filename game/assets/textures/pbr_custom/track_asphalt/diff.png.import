@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cix1h8j1y0k64"
 path.s3tc="res://.godot/imported/diff.png-8cda54be2f24d27d933f2687a2b4e9ac.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-8cda54be2f24d27d933f2687a2b4e9ac.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/track_asphalt/diff.png"
-dest_files=["res://.godot/imported/diff.png-8cda54be2f24d27d933f2687a2b4e9ac.s3tc.ctex", "res://.godot/imported/diff.png-8cda54be2f24d27d933f2687a2b4e9ac.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-8cda54be2f24d27d933f2687a2b4e9ac.s3tc.ctex"]
 
 [params]
 

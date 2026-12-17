@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://uk044y4ipm0d"
 path.s3tc="res://.godot/imported/grass_medium_01_nor.jpg-6afb58bda6ac65919f606b58708d5389.s3tc.ctex"
-path.etc2="res://.godot/imported/grass_medium_01_nor.jpg-6afb58bda6ac65919f606b58708d5389.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/grass_medium_01_nor.jpg"
-dest_files=["res://.godot/imported/grass_medium_01_nor.jpg-6afb58bda6ac65919f606b58708d5389.s3tc.ctex", "res://.godot/imported/grass_medium_01_nor.jpg-6afb58bda6ac65919f606b58708d5389.etc2.ctex"]
+dest_files=["res://.godot/imported/grass_medium_01_nor.jpg-6afb58bda6ac65919f606b58708d5389.s3tc.ctex"]
 
 [params]
 

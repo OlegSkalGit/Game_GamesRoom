@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cojcwa1eng2r6"
 path.s3tc="res://.godot/imported/diff.png-6adfc6b786efed7314da06179385e101.s3tc.ctex"
-path.etc2="res://.godot/imported/diff.png-6adfc6b786efed7314da06179385e101.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/rusted_iron/diff.png"
-dest_files=["res://.godot/imported/diff.png-6adfc6b786efed7314da06179385e101.s3tc.ctex", "res://.godot/imported/diff.png-6adfc6b786efed7314da06179385e101.etc2.ctex"]
+dest_files=["res://.godot/imported/diff.png-6adfc6b786efed7314da06179385e101.s3tc.ctex"]
 
 [params]
 

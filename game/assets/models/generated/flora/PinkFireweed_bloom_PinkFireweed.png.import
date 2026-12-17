@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://duumpyme1j6st"
 path.s3tc="res://.godot/imported/PinkFireweed_bloom_PinkFireweed.png-06d26ef24b0c1a45cd8e347a0a72f439.s3tc.ctex"
-path.etc2="res://.godot/imported/PinkFireweed_bloom_PinkFireweed.png-06d26ef24b0c1a45cd8e347a0a72f439.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/PinkFireweed_bloom_PinkFireweed.png"
-dest_files=["res://.godot/imported/PinkFireweed_bloom_PinkFireweed.png-06d26ef24b0c1a45cd8e347a0a72f439.s3tc.ctex", "res://.godot/imported/PinkFireweed_bloom_PinkFireweed.png-06d26ef24b0c1a45cd8e347a0a72f439.etc2.ctex"]
+dest_files=["res://.godot/imported/PinkFireweed_bloom_PinkFireweed.png-06d26ef24b0c1a45cd8e347a0a72f439.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bo8ewcco5c6b5"
 path.s3tc="res://.godot/imported/metal.png-ba2b99ff6ec84ec3c19d57f3989342d5.s3tc.ctex"
-path.etc2="res://.godot/imported/metal.png-ba2b99ff6ec84ec3c19d57f3989342d5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/bronze_brushed/metal.png"
-dest_files=["res://.godot/imported/metal.png-ba2b99ff6ec84ec3c19d57f3989342d5.s3tc.ctex", "res://.godot/imported/metal.png-ba2b99ff6ec84ec3c19d57f3989342d5.etc2.ctex"]
+dest_files=["res://.godot/imported/metal.png-ba2b99ff6ec84ec3c19d57f3989342d5.s3tc.ctex"]
 
 [params]
 

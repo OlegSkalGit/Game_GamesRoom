@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfuut6330xaoi"
 path.s3tc="res://.godot/imported/ground_city.png-1d63eabc42a9d689da52f33f5656ce84.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_city.png-1d63eabc42a9d689da52f33f5656ce84.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_city.png"
-dest_files=["res://.godot/imported/ground_city.png-1d63eabc42a9d689da52f33f5656ce84.s3tc.ctex", "res://.godot/imported/ground_city.png-1d63eabc42a9d689da52f33f5656ce84.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_city.png-1d63eabc42a9d689da52f33f5656ce84.s3tc.ctex"]
 
 [params]
 

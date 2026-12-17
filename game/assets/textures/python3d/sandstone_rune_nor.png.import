@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0ki7mtlt1x6f"
 path.s3tc="res://.godot/imported/sandstone_rune_nor.png-074b19c0f85e480f0c3c25f1b5b4ec23.s3tc.ctex"
-path.etc2="res://.godot/imported/sandstone_rune_nor.png-074b19c0f85e480f0c3c25f1b5b4ec23.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/sandstone_rune_nor.png"
-dest_files=["res://.godot/imported/sandstone_rune_nor.png-074b19c0f85e480f0c3c25f1b5b4ec23.s3tc.ctex", "res://.godot/imported/sandstone_rune_nor.png-074b19c0f85e480f0c3c25f1b5b4ec23.etc2.ctex"]
+dest_files=["res://.godot/imported/sandstone_rune_nor.png-074b19c0f85e480f0c3c25f1b5b4ec23.s3tc.ctex"]
 
 [params]
 

@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://crs28qkssg0g"
 path.s3tc="res://.godot/imported/rough.png-865d1954296279a0aab2f9b3c6046f52.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-865d1954296279a0aab2f9b3c6046f52.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/shoe_sole_rubber/rough.png"
-dest_files=["res://.godot/imported/rough.png-865d1954296279a0aab2f9b3c6046f52.s3tc.ctex", "res://.godot/imported/rough.png-865d1954296279a0aab2f9b3c6046f52.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-865d1954296279a0aab2f9b3c6046f52.s3tc.ctex"]
 
 [params]
 

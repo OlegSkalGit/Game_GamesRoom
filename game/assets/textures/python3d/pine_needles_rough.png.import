@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c5summ5x32yv3"
 path.s3tc="res://.godot/imported/pine_needles_rough.png-546f0c399b67dec45a216653571d04b2.s3tc.ctex"
-path.etc2="res://.godot/imported/pine_needles_rough.png-546f0c399b67dec45a216653571d04b2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/pine_needles_rough.png"
-dest_files=["res://.godot/imported/pine_needles_rough.png-546f0c399b67dec45a216653571d04b2.s3tc.ctex", "res://.godot/imported/pine_needles_rough.png-546f0c399b67dec45a216653571d04b2.etc2.ctex"]
+dest_files=["res://.godot/imported/pine_needles_rough.png-546f0c399b67dec45a216653571d04b2.s3tc.ctex"]
 
 [params]
 

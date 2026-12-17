@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cde8rw0bqah7q"
 path.s3tc="res://.godot/imported/rough.png-91a46ed98a3a42190a3604e152ba879a.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-91a46ed98a3a42190a3604e152ba879a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/lava_basalt/rough.png"
-dest_files=["res://.godot/imported/rough.png-91a46ed98a3a42190a3604e152ba879a.s3tc.ctex", "res://.godot/imported/rough.png-91a46ed98a3a42190a3604e152ba879a.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-91a46ed98a3a42190a3604e152ba879a.s3tc.ctex"]
 
 [params]
 

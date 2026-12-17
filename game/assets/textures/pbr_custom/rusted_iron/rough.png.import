@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://7wixsegoqjap"
 path.s3tc="res://.godot/imported/rough.png-54ab41221405a4dbb275ac28f119ec3c.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-54ab41221405a4dbb275ac28f119ec3c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/rusted_iron/rough.png"
-dest_files=["res://.godot/imported/rough.png-54ab41221405a4dbb275ac28f119ec3c.s3tc.ctex", "res://.godot/imported/rough.png-54ab41221405a4dbb275ac28f119ec3c.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-54ab41221405a4dbb275ac28f119ec3c.s3tc.ctex"]
 
 [params]
 

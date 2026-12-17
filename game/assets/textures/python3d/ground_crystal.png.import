@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://o2wvuxhyvy6e"
 path.s3tc="res://.godot/imported/ground_crystal.png-feced956534aa7c748342f7f0d87e257.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_crystal.png-feced956534aa7c748342f7f0d87e257.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_crystal.png"
-dest_files=["res://.godot/imported/ground_crystal.png-feced956534aa7c748342f7f0d87e257.s3tc.ctex", "res://.godot/imported/ground_crystal.png-feced956534aa7c748342f7f0d87e257.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_crystal.png-feced956534aa7c748342f7f0d87e257.s3tc.ctex"]
 
 [params]
 

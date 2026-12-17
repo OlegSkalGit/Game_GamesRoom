@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://gqto034tm3id"
 path.s3tc="res://.godot/imported/cattail_reed_reed_stem_diff.png-e52de8043478427f0a2fc967ac74997a.s3tc.ctex"
-path.etc2="res://.godot/imported/cattail_reed_reed_stem_diff.png-e52de8043478427f0a2fc967ac74997a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/cattail_reed_reed_stem_diff.png"
-dest_files=["res://.godot/imported/cattail_reed_reed_stem_diff.png-e52de8043478427f0a2fc967ac74997a.s3tc.ctex", "res://.godot/imported/cattail_reed_reed_stem_diff.png-e52de8043478427f0a2fc967ac74997a.etc2.ctex"]
+dest_files=["res://.godot/imported/cattail_reed_reed_stem_diff.png-e52de8043478427f0a2fc967ac74997a.s3tc.ctex"]
 
 [params]
 

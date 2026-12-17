@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://2itbjtki2ay4"
 path.s3tc="res://.godot/imported/ground_dungeon_nor.png-81e873829614fcf01b96c9f9a8743b1d.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_dungeon_nor.png-81e873829614fcf01b96c9f9a8743b1d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_dungeon_nor.png"
-dest_files=["res://.godot/imported/ground_dungeon_nor.png-81e873829614fcf01b96c9f9a8743b1d.s3tc.ctex", "res://.godot/imported/ground_dungeon_nor.png-81e873829614fcf01b96c9f9a8743b1d.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_dungeon_nor.png-81e873829614fcf01b96c9f9a8743b1d.s3tc.ctex"]
 
 [params]
 

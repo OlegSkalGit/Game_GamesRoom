@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bqqmgkl7va87b"
 path.s3tc="res://.godot/imported/iron_chain_rough.png-c0dbdd24bd50f25e0527aaf25b6e8729.s3tc.ctex"
-path.etc2="res://.godot/imported/iron_chain_rough.png-c0dbdd24bd50f25e0527aaf25b6e8729.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/labyrinth/iron_chain_rough.png"
-dest_files=["res://.godot/imported/iron_chain_rough.png-c0dbdd24bd50f25e0527aaf25b6e8729.s3tc.ctex", "res://.godot/imported/iron_chain_rough.png-c0dbdd24bd50f25e0527aaf25b6e8729.etc2.ctex"]
+dest_files=["res://.godot/imported/iron_chain_rough.png-c0dbdd24bd50f25e0527aaf25b6e8729.s3tc.ctex"]
 
 [params]
 

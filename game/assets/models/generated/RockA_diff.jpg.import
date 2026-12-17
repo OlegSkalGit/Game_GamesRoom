@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dtyk2lyh5damy"
 path.s3tc="res://.godot/imported/RockA_diff.jpg-d0d4947b5ee16ff9b85f2093d2e32526.s3tc.ctex"
-path.etc2="res://.godot/imported/RockA_diff.jpg-d0d4947b5ee16ff9b85f2093d2e32526.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/RockA_diff.jpg"
-dest_files=["res://.godot/imported/RockA_diff.jpg-d0d4947b5ee16ff9b85f2093d2e32526.s3tc.ctex", "res://.godot/imported/RockA_diff.jpg-d0d4947b5ee16ff9b85f2093d2e32526.etc2.ctex"]
+dest_files=["res://.godot/imported/RockA_diff.jpg-d0d4947b5ee16ff9b85f2093d2e32526.s3tc.ctex"]
 
 [params]
 

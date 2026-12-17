@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://djft1e2tenew5"
 path.s3tc="res://.godot/imported/ground_ocean_nor.png-e1bd341fe06aceec02a99e7ba1c4ae74.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_ocean_nor.png-e1bd341fe06aceec02a99e7ba1c4ae74.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_ocean_nor.png"
-dest_files=["res://.godot/imported/ground_ocean_nor.png-e1bd341fe06aceec02a99e7ba1c4ae74.s3tc.ctex", "res://.godot/imported/ground_ocean_nor.png-e1bd341fe06aceec02a99e7ba1c4ae74.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_ocean_nor.png-e1bd341fe06aceec02a99e7ba1c4ae74.s3tc.ctex"]
 
 [params]
 

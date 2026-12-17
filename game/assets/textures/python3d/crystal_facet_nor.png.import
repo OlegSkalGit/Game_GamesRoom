@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dgyvlj6fycrwn"
 path.s3tc="res://.godot/imported/crystal_facet_nor.png-a3d79932b7fe33176825262e4e7ef9d1.s3tc.ctex"
-path.etc2="res://.godot/imported/crystal_facet_nor.png-a3d79932b7fe33176825262e4e7ef9d1.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/crystal_facet_nor.png"
-dest_files=["res://.godot/imported/crystal_facet_nor.png-a3d79932b7fe33176825262e4e7ef9d1.s3tc.ctex", "res://.godot/imported/crystal_facet_nor.png-a3d79932b7fe33176825262e4e7ef9d1.etc2.ctex"]
+dest_files=["res://.godot/imported/crystal_facet_nor.png-a3d79932b7fe33176825262e4e7ef9d1.s3tc.ctex"]
 
 [params]
 

@@ -1,9 +1,9 @@
 [gd_resource type="StandardMaterial3D" format=3 uid="uid://b7l8vw0qq0s25"]
 
-[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/diff.jpg" id="1_diff"]
-[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/nor.jpg" id="2_nor"]
-[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/rough.jpg" id="3_rgh"]
-[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_brown/ao.jpg" id="4_ao"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_pine/diff.jpg" id="1_diff"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_pine/nor.jpg" id="2_nor"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_pine/rough.jpg" id="3_rgh"]
+[ext_resource type="Texture2D" path="res://assets/textures/pbr/bark_pine/ao.jpg" id="4_ao"]
 
 [resource]
 albedo_texture = ExtResource("1_diff")

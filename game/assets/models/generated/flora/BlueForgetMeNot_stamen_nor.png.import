@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bp6hrhs1mkvy5"
 path.s3tc="res://.godot/imported/BlueForgetMeNot_stamen_nor.png-dc415dfd5118c0a5ad91ce92c92c8a22.s3tc.ctex"
-path.etc2="res://.godot/imported/BlueForgetMeNot_stamen_nor.png-dc415dfd5118c0a5ad91ce92c92c8a22.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/BlueForgetMeNot_stamen_nor.png"
-dest_files=["res://.godot/imported/BlueForgetMeNot_stamen_nor.png-dc415dfd5118c0a5ad91ce92c92c8a22.s3tc.ctex", "res://.godot/imported/BlueForgetMeNot_stamen_nor.png-dc415dfd5118c0a5ad91ce92c92c8a22.etc2.ctex"]
+dest_files=["res://.godot/imported/BlueForgetMeNot_stamen_nor.png-dc415dfd5118c0a5ad91ce92c92c8a22.s3tc.ctex"]
 
 [params]
 

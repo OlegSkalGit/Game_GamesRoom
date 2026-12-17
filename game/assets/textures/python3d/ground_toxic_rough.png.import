@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://duyhnfu57cxa8"
 path.s3tc="res://.godot/imported/ground_toxic_rough.png-0a3928e962eda4c3a74b783344f27a32.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_toxic_rough.png-0a3928e962eda4c3a74b783344f27a32.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_toxic_rough.png"
-dest_files=["res://.godot/imported/ground_toxic_rough.png-0a3928e962eda4c3a74b783344f27a32.s3tc.ctex", "res://.godot/imported/ground_toxic_rough.png-0a3928e962eda4c3a74b783344f27a32.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_toxic_rough.png-0a3928e962eda4c3a74b783344f27a32.s3tc.ctex"]
 
 [params]
 

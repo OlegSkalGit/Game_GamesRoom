@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://nr4yc11vvvnp"
 path.s3tc="res://.godot/imported/rough.png-070b3b31a67f67b8033d102acc3bfb61.s3tc.ctex"
-path.etc2="res://.godot/imported/rough.png-070b3b31a67f67b8033d102acc3bfb61.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/pbr_custom/monster_crawler/rough.png"
-dest_files=["res://.godot/imported/rough.png-070b3b31a67f67b8033d102acc3bfb61.s3tc.ctex", "res://.godot/imported/rough.png-070b3b31a67f67b8033d102acc3bfb61.etc2.ctex"]
+dest_files=["res://.godot/imported/rough.png-070b3b31a67f67b8033d102acc3bfb61.s3tc.ctex"]
 
 [params]
 

@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b1cpw57esnxay"
 path.s3tc="res://.godot/imported/BlueForgetMeNot_stem_diff.png-bc8d8cccf586f0c69dd9f93b6ef39301.s3tc.ctex"
-path.etc2="res://.godot/imported/BlueForgetMeNot_stem_diff.png-bc8d8cccf586f0c69dd9f93b6ef39301.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/BlueForgetMeNot_stem_diff.png"
-dest_files=["res://.godot/imported/BlueForgetMeNot_stem_diff.png-bc8d8cccf586f0c69dd9f93b6ef39301.s3tc.ctex", "res://.godot/imported/BlueForgetMeNot_stem_diff.png-bc8d8cccf586f0c69dd9f93b6ef39301.etc2.ctex"]
+dest_files=["res://.godot/imported/BlueForgetMeNot_stem_diff.png-bc8d8cccf586f0c69dd9f93b6ef39301.s3tc.ctex"]
 
 [params]
 

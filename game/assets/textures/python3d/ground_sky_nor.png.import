@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://opctupx2sus1"
 path.s3tc="res://.godot/imported/ground_sky_nor.png-c4a0c1f56b62693bb5fd00d15ef18317.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_sky_nor.png-c4a0c1f56b62693bb5fd00d15ef18317.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_sky_nor.png"
-dest_files=["res://.godot/imported/ground_sky_nor.png-c4a0c1f56b62693bb5fd00d15ef18317.s3tc.ctex", "res://.godot/imported/ground_sky_nor.png-c4a0c1f56b62693bb5fd00d15ef18317.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_sky_nor.png-c4a0c1f56b62693bb5fd00d15ef18317.s3tc.ctex"]
 
 [params]
 

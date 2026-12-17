@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckrflybo5tdwk"
 path.bptc="res://.godot/imported/branchlet_03.png-c1729a6220e019b466a817ec5298f033.bptc.ctex"
-path.astc="res://.godot/imported/branchlet_03.png-c1729a6220e019b466a817ec5298f033.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://addons/cosmo_tree_gen/textures/branchlet_03.png"
-dest_files=["res://.godot/imported/branchlet_03.png-c1729a6220e019b466a817ec5298f033.bptc.ctex", "res://.godot/imported/branchlet_03.png-c1729a6220e019b466a817ec5298f033.astc.ctex"]
+dest_files=["res://.godot/imported/branchlet_03.png-c1729a6220e019b466a817ec5298f033.bptc.ctex"]
 
 [params]
 

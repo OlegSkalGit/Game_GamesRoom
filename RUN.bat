@@ -302,48 +302,35 @@ exit /b 0
 :FETCH_ALL_ASSETS
 set "ASSET_CHECK=0"
 for %%F in (
-    "textures\terrain\ground037_alb_ht.png"
     "textures\terrain\rock023_nrm_rgh.png"
-    "models\RockA.glb"
-    "models\RockC.glb"
-    "textures\pbr\forrest_ground_01\diff.jpg"
-    "textures\pbr\forrest_ground_01\ao.jpg"
     "textures\pbr\denim_fabric\rough.jpg"
-    "textures\pbr\bark_brown\ao.jpg"
     "textures\pbr\bark_pine\diff.jpg"
     "textures\pbr\travertine\diff.jpg"
     "textures\pbr\rock_cliff\diff.jpg"
-    "textures\pbr\track_asphalt_base\diff.jpg"
-    "models\fern_02\fern_02.gltf"
-    "models\dead_tree_trunk\textures\dead_tree_trunk_arm_1k.jpg"
-    "models\shrub_01\shrub_01.gltf"
-    "models\shrub_01\textures\shrub_01_arm_1k.jpg"
-    "models\moss_01\moss_01.gltf"
     "models\animals\Fox.glb"
     "models\animals\animal_fox.glb"
 ) do (
     if not exist "%ASSETS_DIR%\%%~F" set "ASSET_CHECK=1"
 )
 if "%ASSET_CHECK%"=="0" goto :FETCH_VERIFY_FULL
-echo [Assets] Checking and downloading missing PBR textures, nature GLTFs, and animal GLBs...
+echo [Assets] Checking and downloading missing 1K PBR textures and animal GLBs...
 :FETCH_VERIFY_FULL
 
-for %%F in (ground037_alb_ht.png ground037_nrm_rgh.png rock023_alb_ht.png rock023_nrm_rgh.png) do (
+for %%F in (rock023_alb_ht.png rock023_nrm_rgh.png) do (
     call :FETCH "%T3D_RAW%/textures/%%F" "%ASSETS_DIR%\textures\terrain\%%F" || exit /b 1
 )
-for %%F in (RockA.glb RockB.glb RockC.glb) do (
-    call :FETCH "%T3D_RAW%/models/%%F" "%ASSETS_DIR%\models\%%F" || exit /b 1
-)
 
-for %%T in (forrest_ground_01 coast_sand_01 marble_01 wood_planks_dirt herringbone_parquet american_walnut_veneer painted_plaster_wall fabric_leather_02 denim_fabric) do (
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_diff_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\diff.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_nor_gl_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\nor.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_rough_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\rough.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/%%T/%%T_ao_2k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\ao.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_01/coast_sand_01_diff_1k.jpg" "%ASSETS_DIR%\textures\pbr\coast_sand_01\diff.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_01/coast_sand_01_nor_gl_1k.jpg" "%ASSETS_DIR%\textures\pbr\coast_sand_01\nor.jpg" || exit /b 1
+call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_01/coast_sand_01_rough_1k.jpg" "%ASSETS_DIR%\textures\pbr\coast_sand_01\rough.jpg" || exit /b 1
+for %%T in (marble_01 wood_planks_dirt herringbone_parquet american_walnut_veneer painted_plaster_wall denim_fabric) do (
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_diff_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\diff.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_nor_gl_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\nor.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_rough_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\rough.jpg" || exit /b 1
+    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/%%T/%%T_ao_1k.jpg" "%ASSETS_DIR%\textures\pbr\%%T\ao.jpg" || exit /b 1
 )
-call :FETCH_PH_ALIAS bark_brown bark_brown_01 2k || exit /b 1
-call :FETCH_PH_ALIAS bark_pine chinese_cedar_bark 2k || exit /b 1
-call :FETCH_PH_ALIAS bark_willow bark_willow 2k || exit /b 1
+call :FETCH_PH_ALIAS bark_pine chinese_cedar_bark 1k || exit /b 1
+call :FETCH_PH_ALIAS bark_willow bark_willow 1k || exit /b 1
 
 for %%A in (
     "Travertine009 travertine"
@@ -357,27 +344,8 @@ for %%A in (
     "Metal041A steel_clean"
     "Carpet016 carpet_rug"
     "Rock058 rock_cliff"
-    "Rock064 rock_mossy"
-    "Ground068 moss_ground"
-    "Asphalt033 track_asphalt_base"
 ) do (
     call :FETCH_ACG %%~A || exit /b 1
-)
-
-for %%M in (fern_02 flower_gazania grass_medium_01 boulder_01 dead_tree_trunk) do (
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/%%M/%%M_1k.gltf" "%ASSETS_DIR%\models\%%M\%%M.gltf" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/%%M/%%M.bin" "%ASSETS_DIR%\models\%%M\%%M.bin" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_diff_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_diff_1k.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_nor_gl_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_nor_gl_1k.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_arm_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_arm_1k.jpg" || exit /b 1
-)
-
-for %%M in (shrub_01 moss_01) do (
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/%%M/%%M_1k.gltf" "%ASSETS_DIR%\models\%%M\%%M.gltf" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/%%M/%%M.bin" "%ASSETS_DIR%\models\%%M\%%M.bin" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_diff_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_diff_1k.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_nor_gl_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_nor_gl_1k.jpg" || exit /b 1
-    call :FETCH "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/%%M/%%M_arm_1k.jpg" "%ASSETS_DIR%\models\%%M\textures\%%M_arm_1k.jpg" || exit /b 1
 )
 
 call :FETCH "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Fox/glTF-Binary/Fox.glb" "%ASSETS_DIR%\models\animals\Fox.glb" || exit /b 1
@@ -399,11 +367,11 @@ exit /b 0
 
 :FETCH_ACG
 if exist "%ASSETS_DIR%\textures\pbr\%~2\diff.jpg" if exist "%ASSETS_DIR%\textures\pbr\%~2\nor.jpg" if exist "%ASSETS_DIR%\textures\pbr\%~2\rough.jpg" exit /b 0
-echo   -^> %~1_2K-JPG.zip (%~2)
+echo   -^> %~1_1K-JPG.zip (%~2)
 if not exist "%TMP_DIR%" mkdir "%TMP_DIR%"
 if exist "%TMP_DIR%\acg_%~1" rmdir /s /q "%TMP_DIR%\acg_%~1"
 mkdir "%TMP_DIR%\acg_%~1"
-curl.exe -fsSL --retry 3 -A "GameSetup/1.0" "https://ambientcg.com/get?file=%~1_2K-JPG.zip" -o "%TMP_DIR%\acg_%~1.zip"
+curl.exe -fsSL --retry 3 -A "GameSetup/1.0" "https://ambientcg.com/get?file=%~1_1K-JPG.zip" -o "%TMP_DIR%\acg_%~1.zip"
 if errorlevel 1 (
     if exist "%TMP_DIR%\acg_%~1.zip" del /f /q "%TMP_DIR%\acg_%~1.zip"
     if exist "%TMP_DIR%\acg_%~1" rmdir /s /q "%TMP_DIR%\acg_%~1"

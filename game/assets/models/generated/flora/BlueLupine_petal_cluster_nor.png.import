@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b6vd7oaw6qiah"
 path.s3tc="res://.godot/imported/BlueLupine_petal_cluster_nor.png-b2a4f1723f5d3cec5cf25f41699cb72f.s3tc.ctex"
-path.etc2="res://.godot/imported/BlueLupine_petal_cluster_nor.png-b2a4f1723f5d3cec5cf25f41699cb72f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/BlueLupine_petal_cluster_nor.png"
-dest_files=["res://.godot/imported/BlueLupine_petal_cluster_nor.png-b2a4f1723f5d3cec5cf25f41699cb72f.s3tc.ctex", "res://.godot/imported/BlueLupine_petal_cluster_nor.png-b2a4f1723f5d3cec5cf25f41699cb72f.etc2.ctex"]
+dest_files=["res://.godot/imported/BlueLupine_petal_cluster_nor.png-b2a4f1723f5d3cec5cf25f41699cb72f.s3tc.ctex"]
 
 [params]
 

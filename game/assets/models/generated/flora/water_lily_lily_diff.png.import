@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8ds42waq3mnf"
 path.s3tc="res://.godot/imported/water_lily_lily_diff.png-b58683c9bfdf4ed66518c944426671e2.s3tc.ctex"
-path.etc2="res://.godot/imported/water_lily_lily_diff.png-b58683c9bfdf4ed66518c944426671e2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/water_lily_lily_diff.png"
-dest_files=["res://.godot/imported/water_lily_lily_diff.png-b58683c9bfdf4ed66518c944426671e2.s3tc.ctex", "res://.godot/imported/water_lily_lily_diff.png-b58683c9bfdf4ed66518c944426671e2.etc2.ctex"]
+dest_files=["res://.godot/imported/water_lily_lily_diff.png-b58683c9bfdf4ed66518c944426671e2.s3tc.ctex"]
 
 [params]
 

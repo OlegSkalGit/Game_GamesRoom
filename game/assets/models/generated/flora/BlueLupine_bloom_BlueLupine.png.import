@@ -4,9 +4,8 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ciaxlhdi71je1"
 path.s3tc="res://.godot/imported/BlueLupine_bloom_BlueLupine.png-cc206b31c8abf2f56e406242d59f410b.s3tc.ctex"
-path.etc2="res://.godot/imported/BlueLupine_bloom_BlueLupine.png-cc206b31c8abf2f56e406242d59f410b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -16,7 +15,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/generated/flora/BlueLupine_bloom_BlueLupine.png"
-dest_files=["res://.godot/imported/BlueLupine_bloom_BlueLupine.png-cc206b31c8abf2f56e406242d59f410b.s3tc.ctex", "res://.godot/imported/BlueLupine_bloom_BlueLupine.png-cc206b31c8abf2f56e406242d59f410b.etc2.ctex"]
+dest_files=["res://.godot/imported/BlueLupine_bloom_BlueLupine.png-cc206b31c8abf2f56e406242d59f410b.s3tc.ctex"]
 
 [params]
 

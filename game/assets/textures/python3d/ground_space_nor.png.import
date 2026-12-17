@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://daklnskpemkcm"
 path.s3tc="res://.godot/imported/ground_space_nor.png-8b0f38adc0cd85eb7995dd0c9167218f.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_space_nor.png-8b0f38adc0cd85eb7995dd0c9167218f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_space_nor.png"
-dest_files=["res://.godot/imported/ground_space_nor.png-8b0f38adc0cd85eb7995dd0c9167218f.s3tc.ctex", "res://.godot/imported/ground_space_nor.png-8b0f38adc0cd85eb7995dd0c9167218f.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_space_nor.png-8b0f38adc0cd85eb7995dd0c9167218f.s3tc.ctex"]
 
 [params]
 

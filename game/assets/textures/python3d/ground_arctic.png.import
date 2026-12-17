@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bkhd06rj2q4ht"
 path.s3tc="res://.godot/imported/ground_arctic.png-6a01ac170026564bae2a6e209494d355.s3tc.ctex"
-path.etc2="res://.godot/imported/ground_arctic.png-6a01ac170026564bae2a6e209494d355.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/python3d/ground_arctic.png"
-dest_files=["res://.godot/imported/ground_arctic.png-6a01ac170026564bae2a6e209494d355.s3tc.ctex", "res://.godot/imported/ground_arctic.png-6a01ac170026564bae2a6e209494d355.etc2.ctex"]
+dest_files=["res://.godot/imported/ground_arctic.png-6a01ac170026564bae2a6e209494d355.s3tc.ctex"]
 
 [params]
 

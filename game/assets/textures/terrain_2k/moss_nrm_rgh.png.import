@@ -4,16 +4,15 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c6yjlucf6juhu"
 path.s3tc="res://.godot/imported/moss_nrm_rgh.png-bfc22931669c4b2af50524d08f73453d.s3tc.ctex"
-path.etc2="res://.godot/imported/moss_nrm_rgh.png-bfc22931669c4b2af50524d08f73453d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/terrain_2k/moss_nrm_rgh.png"
-dest_files=["res://.godot/imported/moss_nrm_rgh.png-bfc22931669c4b2af50524d08f73453d.s3tc.ctex", "res://.godot/imported/moss_nrm_rgh.png-bfc22931669c4b2af50524d08f73453d.etc2.ctex"]
+dest_files=["res://.godot/imported/moss_nrm_rgh.png-bfc22931669c4b2af50524d08f73453d.s3tc.ctex"]
 
 [params]
 
