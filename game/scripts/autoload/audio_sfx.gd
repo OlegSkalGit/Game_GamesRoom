@@ -212,6 +212,12 @@ func play_step(surface: String) -> void:
 			play_tone(420.0, 0.09, "triangle", 980.0, 0.14, 0.25, 0.06)
 		"stone":
 			play_tone(210.0, 0.045, "noise", 120.0, 0.12)
+		"sand":
+			play_tone(145.0, 0.075, "noise", 85.0, 0.10)
+		"wood":
+			play_tone(175.0, 0.048, "triangle", 95.0, 0.13)
+		"crystal":
+			play_tone(980.0, 0.065, "sine", 1320.0, 0.11)
 		_:
 			play_tone(165.0, 0.055, "noise", 95.0, 0.12)
 

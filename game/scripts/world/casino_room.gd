@@ -14,8 +14,8 @@ const RED_NUMS: Array[int] = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27,
 
 # 34 completely unique games organized strictly by theme across House of Games:
 # Main Hall (7 Arcade/Shooters/Paddles), West Hall (5 Board Games), East Landing (1 Sports),
-# Basement Card Club (4 Card Games), Basement Tiles & Puzzles Hall (6 Tripods),
-# Basement Cellar (1 Logic) & Vault (1 Code Lock), Mansard Attic (9 Snakes, Falcon, Grid Logic & Words)
+# Basement Card Club (4 Card Games), Basement Tiles & Puzzles Hall (7 Tripods),
+# Basement Cellar (Sudoku & Code Lock), Retro Games Vault (Console Table), Mansard Attic (12 Tripods)
 const PAINTING_SPECS: Array[Dictionary] = [
 	# 1F Main Hall: Retro Arcade, Shooters & Ball-Paddle Sports
 	{"id": "mario", "title": "Стрибун", "pos": Vector3(-5.2, 2.75, -8.68), "yaw": 0.0},
@@ -58,9 +58,9 @@ const PAINTING_SPECS: Array[Dictionary] = [
 	{"id": "puzzle", "title": "Пазли", "pos": Vector3(-0.6, -2.28, -6.5), "yaw": 0.0, "easel": true},
 	{"id": "pipes", "title": "Потік", "pos": Vector3(-0.6, -2.28, 6.5), "yaw": PI, "easel": true},
 
-	# Basement Room 3 (Cellar Logic) & Room 4 (Bank Vault Code Lock)
-	{"id": "sudoku", "title": "Судоку", "pos": Vector3(-11.2, -2.28, -6.1), "yaw": -0.45, "easel": true},
-	{"id": "codelock", "title": "Кодозамок", "pos": Vector3(-11.2, -2.28, 6.1), "yaw": PI + 0.45, "easel": true},
+	# Basement Room 3 (Cellar Logic: Sudoku & Code Lock)
+	{"id": "sudoku", "title": "Судоку", "pos": Vector3(-10.1, -2.28, -6.1), "yaw": -0.35, "easel": true},
+	{"id": "codelock", "title": "Кодозамок", "pos": Vector3(-13.4, -2.28, -6.1), "yaw": 0.25, "easel": true},
 
 	# Mansard Gallery: Snakes & Flight (East), Grid Logic (Center), Memory & Word Games (West) (Floor Y=+6.80 -> Easel Y=+8.52)
 	{"id": "snake", "title": "Змійка", "pos": Vector3(12.6, 8.52, -4.6), "yaw": -0.22, "easel": true},
@@ -104,6 +104,16 @@ var _voxel_gi_baked: bool = false
 var _occluders: Array[OccluderInstance3D] = []
 var _preview_drawer_nodes: Array[Dictionary] = []
 var _painting_lamps: Array[OmniLight3D] = []
+var retro_console_node: Node3D
+var _vault_door_left: Node3D
+var _vault_door_right: Node3D
+var _vault_door_led_mats: Array[StandardMaterial3D] = []
+var _vault_door_lbl: Label3D
+var _vault_door_prompt_shape: CollisionShape3D
+var _vault_door_unlocked: bool = false
+var _vault_door_open_t: float = 0.0
+var _vault_played_cnt: int = 0
+var _vault_req_cnt: int = 23
 var _interior_lights_visible: bool = true
 var _searchlights: Array[Dictionary] = []
 var _searchlights_active: bool = false
@@ -164,6 +174,7 @@ func _refresh_language() -> void:
 		if dr and vp:
 			dr.queue_redraw()
 			vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_refresh_vault_door_ui()
 
 
 func _mat(col: Color, rough: float = 0.7, metal: float = 0.0, emission: Color = Color.BLACK, emit_e: float = 0.0) -> StandardMaterial3D:
@@ -738,7 +749,6 @@ func _build_basement_vault() -> void:
 	var vault_steel := _pbr_mat("steel_brushed", Color(0.78, 0.82, 0.86), Vector3(1.6, 1.6, 1.0), 0.85, 0.92)
 	var gold_mat := _pbr_mat("gold_polished", Color(1.0, 0.92, 0.76), Vector3(2.0, 2.0, 1.0), 0.75, 0.96)
 	gold_mat.emission_enabled = true; gold_mat.emission = Color(0.85, 0.65, 0.16); gold_mat.emission_energy_multiplier = 0.12
-	var sapphire_mat := _glass_pbr("crystal_gem", Color(0.22, 0.62, 1.0), Vector3(1.5, 1.5, 1.0), 0.60, 0.25, 0.95, Color(0.18, 0.62, 1.0), 1.35)
 	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.40, 0.27, 0.19), Vector3(0.50, 0.50, 0.50), 0.86, 0.04, true, 0.85)
 	var oak_mat := _pbr_mat("oak_wood", Color(0.78, 0.68, 0.58), Vector3(1.6, 1.6, 1.0), 0.88)
 	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
@@ -796,23 +806,12 @@ func _build_basement_vault() -> void:
 	_add_box_body(self, Vector3(0.50, 3.1, 0.20), Vector3(-6.8, -2.45, -5.85), dark_walnut, false)
 	_add_box_body(self, Vector3(0.50, 3.1, 0.20), Vector3(-6.8, -2.45, -2.45), dark_walnut, false)
 	_add_box_body(self, Vector3(0.52, 0.20, 3.65), Vector3(-6.8, -0.95, -4.15), bronze_mat, false)
-	# Secret Vault Heavy Steel Arch Frame + Open Vault Door (-6.8, +4.15)
-	_add_box_body(self, Vector3(0.54, 3.15, 0.28), Vector3(-6.8, -2.42, 2.45), vault_steel, false)
-	_add_box_body(self, Vector3(0.54, 3.15, 0.28), Vector3(-6.8, -2.42, 5.85), vault_steel, false)
-	_add_box_body(self, Vector3(0.56, 0.28, 3.70), Vector3(-6.8, -0.90, 4.15), vault_steel, false)
-	var vdoor_m := CylinderMesh.new(); vdoor_m.top_radius = 1.42; vdoor_m.bottom_radius = 1.42; vdoor_m.height = 0.24; vdoor_m.radial_segments = 24; vdoor_m.rings = 1
-	var vdoor_mi := MeshInstance3D.new(); vdoor_mi.mesh = vdoor_m; vdoor_mi.material_override = vault_steel
-	vdoor_mi.position = Vector3(-7.9, -2.50, 2.05); vdoor_mi.rotation = Vector3(PI * 0.5, 0.45, 0.0)
-	add_child(vdoor_mi)
+	# Retro Games Safe heavy steel frame + double sliding doors (-6.8, +4.15)
+	_build_vault_sliding_door(vault_steel, bronze_mat)
 
-	# Partition 3: Wine Cellar <-> Vault connecting doorway at Z=0.0 (X:-19.5..-6.8, archway X:-16..-13)
-	_add_box_body(self, Vector3(6.2, 3.8, 0.40), Vector3(-9.9, -2.1, 0.0), cellar_stone, true)
-	_add_box_body(self, Vector3(3.3, 3.8, 0.40), Vector3(-17.85, -2.1, 0.0), cellar_stone, true)
-	_add_box_body(self, Vector3(3.2, 0.9, 0.40), Vector3(-14.6, -0.75, 0.0), cellar_stone, true)
-	_add_occluder(Vector3(6.0, 3.6, 0.24), Vector3(-9.9, -2.1, 0.0))
-	_add_occluder(Vector3(3.1, 3.6, 0.24), Vector3(-17.85, -2.1, 0.0))
-	_add_box_body(self, Vector3(0.22, 3.1, 0.48), Vector3(-13.0, -2.45, 0.0), vault_steel, false)
-	_add_box_body(self, Vector3(0.22, 3.1, 0.48), Vector3(-16.2, -2.45, 0.0), vault_steel, false)
+	# Partition 3: Solid stone wall separating Wine Cellar and Retro Games Safe (no connecting doorway)
+	_add_box_body(self, Vector3(12.7, 3.8, 0.40), Vector3(-13.15, -2.1, 0.0), cellar_stone, true)
+	_add_occluder(Vector3(12.5, 3.6, 0.24), Vector3(-13.15, -2.1, 0.0))
 
 	# --- ROOM 1: CARD CLUB DETAILS (X:+5.2..+19.0) ---
 	_add_box_body(self, Vector3(5.6, 0.025, 7.6), Vector3(9.6, -3.99, 0.0), runner_mat, false)
@@ -925,15 +924,8 @@ func _build_basement_vault() -> void:
 	var vscs := CollisionShape3D.new(); var vsb := BoxShape3D.new(); vsb.size = Vector3(1.5, 2.0, 1.7); vscs.shape = vsb; vsafe.add_child(vscs)
 	vsafe.set_meta("interact_id", "vault_safe"); vsafe.set_meta("interact_title", "Відкрити Сейф Сховища")
 	add_child(vsafe)
-	# Relic #3: Royal Sapphire Diamond in Glass Display
-	_add_box_body(self, Vector3(0.9, 1.05, 0.9), Vector3(-14.0, -3.47, 3.8), vault_steel, true)
-	var sap_m := BoxMesh.new(); sap_m.size = Vector3(0.32, 0.32, 0.32)
-	var sap_mi := MeshInstance3D.new(); sap_mi.mesh = sap_m; sap_mi.material_override = sapphire_mat; sap_mi.position = Vector3(-14.0, -2.65, 3.8)
-	sap_mi.rotation = Vector3(0.6, 0.8, 0.4); add_child(sap_mi)
-	var r3 := StaticBody3D.new(); r3.collision_layer = 2; r3.collision_mask = 0; r3.position = Vector3(-14.0, -2.65, 3.8)
-	var r3cs := CollisionShape3D.new(); var r3b := BoxShape3D.new(); r3b.size = Vector3(1.2, 1.4, 1.2); r3cs.shape = r3b; r3.add_child(r3cs)
-	r3.set_meta("interact_id", "relic_sapphire"); r3.set_meta("interact_title", "Оглянути Артефакт #3: Королівський Сапфір")
-	add_child(r3)
+	# Retro Games Vault centerpiece: walnut table with a 3D retro console, cartridge, gamepads & CRT TV
+	_build_retro_console_table(dark_walnut, bronze_mat, gold_mat, vault_steel)
 
 	# --- QUEST BOARDS (Upstairs Lobby facing Main Hall + Basement Exhibition Hall) ---
 	for qb_idx: int in range(2):
@@ -1031,6 +1023,210 @@ func _build_basement_vault() -> void:
 	stair_l.omni_range = 13.0
 	stair_l.shadow_enabled = false
 	add_child(stair_l)
+
+
+func _build_vault_sliding_door(vault_steel: Material, bronze_mat: Material) -> void:
+	# Frame jambs, header & guide tracks spanning Z=2.45..5.85 at X=-6.8
+	_add_box_body(self, Vector3(0.54, 3.15, 0.28), Vector3(-6.8, -2.42, 2.45), vault_steel, false)
+	_add_box_body(self, Vector3(0.54, 3.15, 0.28), Vector3(-6.8, -2.42, 5.85), vault_steel, false)
+	_add_box_body(self, Vector3(0.56, 0.28, 3.70), Vector3(-6.8, -0.90, 4.15), vault_steel, false)
+	_add_box_body(self, Vector3(0.30, 0.05, 3.16), Vector3(-6.8, -1.06, 4.15), bronze_mat, false)
+	_add_box_body(self, Vector3(0.30, 0.03, 3.16), Vector3(-6.8, -3.985, 4.15), bronze_mat, false)
+
+	_vault_door_led_mats.clear()
+	for side_idx: int in range(2):
+		var dir_sign := -1.0 if side_idx == 0 else 1.0
+		var leaf := Node3D.new()
+		leaf.name = "VaultSlidingDoorLeft" if side_idx == 0 else "VaultSlidingDoorRight"
+		leaf.position = Vector3(-6.8, -2.51, 4.15 + dir_sign * 0.79)
+		add_child(leaf)
+
+		_add_box_body(leaf, Vector3(0.20, 2.94, 1.58), Vector3.ZERO, vault_steel, true)
+		_add_box_body(leaf, Vector3(0.24, 0.14, 1.56), Vector3(0.0, 0.72, 0.0), bronze_mat, false)
+		_add_box_body(leaf, Vector3(0.24, 0.14, 1.56), Vector3(0.0, -0.72, 0.0), bronze_mat, false)
+		_add_box_body(leaf, Vector3(0.24, 2.94, 0.09), Vector3(0.0, 0.0, -dir_sign * 0.75), bronze_mat, false)
+
+		var led_mat := _mat(Color(0.95, 0.18, 0.16), 0.25, 0.0, Color(0.95, 0.18, 0.16), 2.4)
+		_vault_door_led_mats.append(led_mat)
+		_add_box_body(leaf, Vector3(0.25, 0.09, 0.90), Vector3(0.0, 0.12, 0.0), led_mat, false)
+		# Heavy handle bar near the center seam on Exhibition Hall (+X) side
+		_add_box_body(leaf, Vector3(0.08, 0.56, 0.06), Vector3(0.14, -0.08, -dir_sign * 0.58), bronze_mat, false)
+
+		if side_idx == 0:
+			_vault_door_left = leaf
+		else:
+			_vault_door_right = leaf
+
+	# Status readout above the doorway facing the Exhibition Hall (+X)
+	_vault_door_lbl = Label3D.new()
+	_vault_door_lbl.font = ConfigManager.get_ui_font()
+	_vault_door_lbl.position = Vector3(-6.48, -0.58, 4.15)
+	_vault_door_lbl.rotation.y = PI * 0.5
+	_vault_door_lbl.pixel_size = 0.0040
+	_vault_door_lbl.font_size = 34
+	add_child(_vault_door_lbl)
+
+	# Layer-2 interaction target active while locked so pressing E explains the unlock requirement
+	var lock_sb := StaticBody3D.new()
+	lock_sb.name = "VaultDoorLockCollider"
+	lock_sb.collision_layer = 2
+	lock_sb.collision_mask = 0
+	lock_sb.position = Vector3(-6.64, -2.50, 4.15)
+	_vault_door_prompt_shape = CollisionShape3D.new()
+	var lbox := BoxShape3D.new()
+	lbox.size = Vector3(0.26, 2.90, 3.00)
+	_vault_door_prompt_shape.shape = lbox
+	lock_sb.add_child(_vault_door_prompt_shape)
+	lock_sb.set_meta("interact_id", "vault_door")
+	lock_sb.set_meta("interact_title", ConfigManager.t("prop_vault_door", "Двері сейфу"))
+	add_child(lock_sb)
+
+	_vault_door_open_t = 0.0
+	_vault_door_unlocked = false
+	_refresh_vault_door_ui()
+
+
+func _refresh_vault_door_ui() -> void:
+	var col := Color(0.22, 0.96, 0.44) if _vault_door_unlocked else Color(0.95, 0.20, 0.16)
+	for lm in _vault_door_led_mats:
+		lm.albedo_color = col
+		lm.emission = col
+	if _vault_door_prompt_shape:
+		_vault_door_prompt_shape.disabled = _vault_door_unlocked
+	if _vault_door_lbl:
+		if _vault_door_unlocked:
+			_vault_door_lbl.text = ConfigManager.t("sign_vault_unlocked", "🔓 СЕЙФ РЕТРО ІГОР")
+			_vault_door_lbl.modulate = Color(0.45, 0.98, 0.62)
+		else:
+			_vault_door_lbl.text = ConfigManager.t("sign_vault_locked", "🔒 СЕЙФ РЕТРО ІГОР (%d/%d)") % [_vault_played_cnt, _vault_req_cnt]
+			_vault_door_lbl.modulate = Color(1.0, 0.56, 0.36)
+
+
+func set_vault_door_progress(played: int, required: int, instant: bool = false) -> void:
+	_vault_played_cnt = played
+	_vault_req_cnt = required
+	_vault_door_unlocked = (played >= required)
+	if instant:
+		_vault_door_open_t = 1.0 if _vault_door_unlocked else 0.0
+		_apply_vault_door_positions()
+	_refresh_vault_door_ui()
+
+
+func _apply_vault_door_positions() -> void:
+	var u := clampf(_vault_door_open_t, 0.0, 1.0)
+	var ease_u := u * u * (3.0 - 2.0 * u)
+	if _vault_door_left:
+		_vault_door_left.position.z = lerpf(3.36, 1.76, ease_u)
+	if _vault_door_right:
+		_vault_door_right.position.z = lerpf(4.94, 6.54, ease_u)
+
+
+func _build_retro_console_table(dark_walnut: Material, bronze_mat: Material, gold_mat: Material, vault_steel: Material) -> void:
+	# Replaces Relic #3 in Room 4 (now Retro Games Safe); table faces East toward the sliding safe doors.
+	var station := Node3D.new()
+	station.name = "RetroConsoleStation"
+	station.position = Vector3(-13.4, -4.0, 4.4)
+	station.rotation.y = PI * 0.5
+	add_child(station)
+	retro_console_node = station
+
+	var shell_dark := _mat(Color(0.14, 0.15, 0.19), 0.42, 0.12)
+	var shell_mid := _mat(Color(0.24, 0.25, 0.30), 0.46, 0.10)
+	var pad_cream := _mat(Color(0.84, 0.80, 0.72), 0.50, 0.05)
+	var retro_red := _mat(Color(0.78, 0.16, 0.18), 0.38, 0.10)
+	var cart_gold := _mat(Color(0.92, 0.72, 0.16), 0.40, 0.15)
+	var led_green := _mat(Color(0.22, 0.96, 0.42), 0.25, 0.0, Color(0.22, 0.96, 0.42), 2.8)
+	var crt_glow := _mat(Color(0.08, 0.26, 0.38), 0.14, 0.10, Color(0.18, 0.72, 0.95), 1.05)
+	var cable_mat := _mat(Color(0.09, 0.09, 0.11), 0.75, 0.05)
+
+	# Solid walnut table (top surface at y = 0.82)
+	_add_box_body(station, Vector3(1.85, 0.08, 1.00), Vector3(0.0, 0.78, 0.0), dark_walnut, false)
+	_add_box_body(station, Vector3(1.89, 0.03, 1.04), Vector3(0.0, 0.755, 0.0), bronze_mat, false)
+	_add_box_body(station, Vector3(1.56, 0.10, 0.72), Vector3(0.0, 0.69, 0.0), dark_walnut, false)
+	for lx: float in [-0.80, 0.80]:
+		for lz: float in [-0.38, 0.38]:
+			_add_box_body(station, Vector3(0.09, 0.74, 0.09), Vector3(lx, 0.37, lz), dark_walnut, false)
+			_add_box_body(station, Vector3(0.11, 0.05, 0.11), Vector3(lx, 0.025, lz), bronze_mat, false)
+
+	# Floor blocker stays strictly below tabletop y=0.82 so standing eye ray hits the console layer-2 box.
+	var tbl_col := StaticBody3D.new()
+	tbl_col.collision_layer = 1
+	tbl_col.collision_mask = 0
+	var tbl_cs := CollisionShape3D.new()
+	var tbl_box := BoxShape3D.new()
+	tbl_box.size = Vector3(1.85, 0.80, 1.00)
+	tbl_cs.shape = tbl_box
+	tbl_cs.position = Vector3(0.0, 0.40, 0.0)
+	tbl_col.add_child(tbl_cs)
+	station.add_child(tbl_col)
+
+	# Retro game console resting on table (y = 0.82)
+	_add_box_body(station, Vector3(0.50, 0.07, 0.34), Vector3(0.0, 0.855, 0.15), shell_dark, false)
+	_add_box_body(station, Vector3(0.46, 0.05, 0.28), Vector3(0.0, 0.915, 0.13), shell_mid, false)
+	_add_box_body(station, Vector3(0.47, 0.022, 0.16), Vector3(0.0, 0.918, 0.19), retro_red, false)
+	# Cartridge slot + inserted retro cartridge
+	_add_box_body(station, Vector3(0.28, 0.02, 0.065), Vector3(0.0, 0.945, 0.08), cable_mat, false)
+	_add_box_body(station, Vector3(0.25, 0.15, 0.045), Vector3(0.0, 1.01, 0.08), cart_gold, false)
+	_add_box_body(station, Vector3(0.20, 0.08, 0.008), Vector3(0.0, 1.015, 0.105), retro_red, false)
+	# Power/Reset switches, LED & front controller ports
+	_add_box_body(station, Vector3(0.045, 0.022, 0.035), Vector3(-0.16, 0.948, 0.22), retro_red, false)
+	_add_box_body(station, Vector3(0.045, 0.022, 0.035), Vector3(-0.08, 0.948, 0.22), vault_steel, false)
+	_add_box_body(station, Vector3(0.028, 0.014, 0.016), Vector3(0.17, 0.943, 0.26), led_green, false)
+	for px: float in [-0.11, 0.11]:
+		_add_box_body(station, Vector3(0.06, 0.03, 0.018), Vector3(px, 0.86, 0.322), cable_mat, false)
+
+	# Two mini gamepads + cables flanking the console
+	for side: float in [-1.0, 1.0]:
+		var gx := side * 0.54
+		_add_box_body(station, Vector3(0.24, 0.028, 0.11), Vector3(gx, 0.834, 0.24), pad_cream, false)
+		_add_box_body(station, Vector3(0.21, 0.008, 0.085), Vector3(gx, 0.851, 0.24), shell_dark, false)
+		# D-pad cross & two red buttons
+		_add_box_body(station, Vector3(0.05, 0.010, 0.018), Vector3(gx - 0.065, 0.858, 0.242), cable_mat, false)
+		_add_box_body(station, Vector3(0.018, 0.010, 0.05), Vector3(gx - 0.065, 0.858, 0.242), cable_mat, false)
+		_add_box_body(station, Vector3(0.022, 0.012, 0.022), Vector3(gx + 0.045, 0.858, 0.248), retro_red, false)
+		_add_box_body(station, Vector3(0.022, 0.012, 0.022), Vector3(gx + 0.080, 0.858, 0.248), retro_red, false)
+		# Cable segment to front port
+		_add_box_body(station, Vector3(0.32, 0.010, 0.010), Vector3(side * 0.30, 0.828, 0.34), cable_mat, false)
+		_add_box_body(station, Vector3(0.010, 0.010, 0.09), Vector3(gx - side * 0.08, 0.828, 0.295), cable_mat, false)
+
+	# Compact retro CRT TV behind the console
+	_add_box_body(station, Vector3(0.86, 0.62, 0.42), Vector3(0.0, 1.13, -0.26), shell_dark, false)
+	_add_box_body(station, Vector3(0.88, 0.04, 0.44), Vector3(0.0, 1.43, -0.26), bronze_mat, false)
+	_add_box_body(station, Vector3(0.68, 0.48, 0.02), Vector3(-0.04, 1.14, -0.046), crt_glow, false)
+	# Dials & speaker slit on right bezel
+	_add_box_body(station, Vector3(0.07, 0.22, 0.02), Vector3(0.36, 1.07, -0.046), shell_mid, false)
+	_add_box_body(station, Vector3(0.045, 0.045, 0.03), Vector3(0.36, 1.29, -0.042), gold_mat, false)
+	_add_box_body(station, Vector3(0.045, 0.045, 0.03), Vector3(0.36, 1.22, -0.042), gold_mat, false)
+	# V-antenna on top
+	for side: float in [-1.0, 1.0]:
+		var ant := Node3D.new()
+		ant.position = Vector3(side * 0.06, 1.45, -0.26)
+		ant.rotation.z = -side * 0.48
+		_add_box_body(ant, Vector3(0.014, 0.26, 0.014), Vector3(0.0, 0.13, 0.0), vault_steel, false)
+		station.add_child(ant)
+
+	var glow_l := OmniLight3D.new()
+	glow_l.position = Vector3(0.0, 1.72, 0.36)
+	glow_l.light_color = Color(0.62, 0.90, 1.0)
+	glow_l.light_energy = 1.15
+	glow_l.omni_range = 3.4
+	glow_l.shadow_enabled = false
+	station.add_child(glow_l)
+
+	# Interactive hit volume covering console, gamepads & CRT screen
+	var con_sb := StaticBody3D.new()
+	con_sb.name = "RetroConsoleCollider"
+	con_sb.collision_layer = 2
+	con_sb.collision_mask = 0
+	con_sb.position = Vector3(0.0, 1.20, 0.04)
+	var con_cs := CollisionShape3D.new()
+	var con_box := BoxShape3D.new()
+	con_box.size = Vector3(1.62, 0.80, 0.92)
+	con_cs.shape = con_box
+	con_sb.add_child(con_cs)
+	con_sb.set_meta("interact_id", "retro_console")
+	con_sb.set_meta("interact_title", ConfigManager.t("prop_retro_console", "Сховище ретро ігор"))
+	station.add_child(con_sb)
 
 
 func _build_mansard() -> void:
@@ -2117,6 +2313,10 @@ func apply_save_state(st: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	var target_open := 1.0 if _vault_door_unlocked else 0.0
+	if not is_equal_approx(_vault_door_open_t, target_open):
+		_vault_door_open_t = move_toward(_vault_door_open_t, target_open, delta * 0.85)
+		_apply_vault_door_positions()
 	if _roulette_wheel:
 		if _roulette_spinning:
 			_roulette_spin_t += delta

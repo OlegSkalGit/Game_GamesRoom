@@ -20,7 +20,6 @@ set "TERRAIN3D_URL=https://github.com/TokisanGames/Terrain3D/releases/download/v
 set "SKY3D_URL=https://github.com/TokisanGames/Sky3D/releases/download/v2.1.0/Sky3D_v2.1.0.zip"
 set "SGT_URL=https://github.com/IcterusGames/SimpleGrassTextured/archive/refs/tags/v2.1.1.zip"
 set "COSMO_URL=https://github.com/FrogCosmonaut/cosmo_tree_gen/archive/refs/tags/v1.1.1.zip"
-set "T3D_RAW=https://raw.githubusercontent.com/TokisanGames/Terrain3D/main/project/demo/assets"
 
 set "NEED_REPO=0"
 set "NEED_IMPORT=0"
@@ -52,6 +51,22 @@ for %%F in (
     "scripts\ui\roulette_overlay.gd"
     "scripts\ui\games_map_overlay.gd"
     "scripts\world\minigame_altar_builder.gd"
+    "scripts\world\pbr_mat.gd"
+    "scripts\world\asteroid_realm.gd"
+    "scripts\world\desert_math.gd"
+    "scripts\world\desert_hub_base.gd"
+    "scripts\world\desert_hub_manager.gd"
+    "scripts\world\hubs\hub_south_dunadrome.gd"
+    "scripts\world\hubs\hub_east_pyramid.gd"
+    "scripts\world\hubs\hub_north_canyon.gd"
+    "scripts\world\hubs\hub_west_ufo.gd"
+    "scripts\world\hubs\hub_se_oasis.gd"
+    "scripts\world\hubs\hub_sw_corsairs.gd"
+    "scripts\world\hubs\hub_ne_winds.gd"
+    "scripts\world\hubs\hub_nw_glass.gd"
+    "scripts\player\desert_buggy.gd"
+    "scripts\player\desert_horse.gd"
+    "scripts\ui\retro_console_overlay.gd"
     "scripts\minigames\minigame_base.gd"
     "scripts\minigames\minigame_host.gd"
     "scripts\minigames\games\game_python3d.gd"
@@ -79,6 +94,13 @@ for %%F in (
     "shaders\minigame_reveal.gdshader"
     "shaders\painting_canvas.gdshader"
     "shaders\searchlight_beam.gdshader"
+    "shaders\desert_terrain.gdshader"
+    "shaders\desert_water_shore.gdshader"
+    "addons\libretro_emu\plugin.cfg"
+    "addons\libretro_emu\bin\libretro_emu.windows.x86_64.dll"
+    "addons\libretro_emu\cores\blastem_libretro.dll"
+    "addons\libretro_emu\cores\fceumm_libretro.dll"
+    "addons\libretro_emu\cores\mesen_libretro.dll"
     "assets\textures\python3d\ground_quantum.png"
     "assets\textures\terrain_2k\meadow_alb_ht.png"
     "assets\textures\pbr_custom\track_asphalt\diff.png"
@@ -223,7 +245,7 @@ set "REPO_SRC="
 for /d %%D in ("%TMP_DIR%\repo\*") do if not defined REPO_SRC set "REPO_SRC=%%~fD"
 if not defined REPO_SRC exit /b 1
 if not exist "%GAME_DIR%" mkdir "%GAME_DIR%"
-robocopy "%REPO_SRC%\game" "%GAME_DIR%" /E /XC /XN /XO /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%REPO_SRC%\game" "%GAME_DIR%" /E /XF config.cfg savegame.cfg minigame_states.cfg /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 exit /b 1
 if not exist "%ROOT%README.md" if exist "%REPO_SRC%\README.md" copy /y "%REPO_SRC%\README.md" "%ROOT%README.md" >nul
 if not exist "%ROOT%.gitignore" if exist "%REPO_SRC%\.gitignore" copy /y "%REPO_SRC%\.gitignore" "%ROOT%.gitignore" >nul
@@ -303,7 +325,6 @@ exit /b 0
 :FETCH_ALL_ASSETS
 set "ASSET_CHECK=0"
 for %%F in (
-    "textures\terrain\rock023_nrm_rgh.png"
     "textures\pbr\denim_fabric\rough.jpg"
     "textures\pbr\bark_pine\diff.jpg"
     "textures\pbr\travertine\diff.jpg"
@@ -316,10 +337,6 @@ for %%F in (
 if "%ASSET_CHECK%"=="0" goto :FETCH_VERIFY_FULL
 echo [Assets] Checking and downloading missing 1K PBR textures and animal GLBs...
 :FETCH_VERIFY_FULL
-
-for %%F in (rock023_alb_ht.png rock023_nrm_rgh.png) do (
-    call :FETCH "%T3D_RAW%/textures/%%F" "%ASSETS_DIR%\textures\terrain\%%F" || exit /b 1
-)
 
 call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_01/coast_sand_01_diff_1k.jpg" "%ASSETS_DIR%\textures\pbr\coast_sand_01\diff.jpg" || exit /b 1
 call :FETCH "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/coast_sand_01/coast_sand_01_nor_gl_1k.jpg" "%ASSETS_DIR%\textures\pbr\coast_sand_01\nor.jpg" || exit /b 1

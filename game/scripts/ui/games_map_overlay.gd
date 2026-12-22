@@ -55,9 +55,9 @@ const GAME_MAP_SPOTS: Dictionary = {
 	"zuma": {"floor": 1, "zone": "ex", "xz": Vector2(2.4, 4.0), "off": Vector2(0.4, 0.0), "col": Color(0.40, 0.82, 0.96)},
 	"pipes": {"floor": 1, "zone": "ex", "xz": Vector2(-0.6, 6.8), "off": Vector2(0.0, 0.2), "col": Color(0.40, 0.82, 0.96)},
 
-	# Basement Cellar & Secret Vault (2)
-	"sudoku": {"floor": 1, "zone": "cellar", "xz": Vector2(-11.2, -5.2), "off": Vector2(0.0, 0.0), "col": Color(0.95, 0.74, 0.36)},
-	"codelock": {"floor": 1, "zone": "vault", "xz": Vector2(-11.2, 5.2), "off": Vector2(0.0, 0.0), "col": Color(0.50, 0.92, 1.0)},
+	# Basement Cellar (Sudoku & Code Lock)
+	"sudoku": {"floor": 1, "zone": "cellar", "xz": Vector2(-10.1, -6.1), "off": Vector2(0.3, 0.2), "col": Color(0.95, 0.74, 0.36)},
+	"codelock": {"floor": 1, "zone": "cellar", "xz": Vector2(-13.4, -6.1), "off": Vector2(-2.2, 2.8), "col": Color(0.50, 0.92, 1.0)},
 
 	# Mansard Attic 12-Tripod Gallery (12)
 	"mahjong": {"floor": 2, "zone": "attic", "xz": Vector2(-15.5, -5.0), "off": Vector2(0.0, 0.0), "col": Color(0.36, 0.84, 0.98)},
@@ -140,7 +140,7 @@ static func _zone_label(zone: String) -> String:
 		"club": return ConfigManager.t("map_z2_club", "Підвал • Картковий клуб")
 		"ex": return ConfigManager.t("map_z2_ex", "Підвал • Зал пазлів")
 		"cellar": return ConfigManager.t("map_z2_cellar", "Підвал • Винний погріб")
-		"vault": return ConfigManager.t("map_z2_vault", "Підвал • Секретне сховище")
+		"vault": return ConfigManager.t("map_z2_vault", "Підвал • Сейф ретро ігор")
 		_: return ConfigManager.t("map_z3_attic", "Мансарда • Галерея триног")
 
 
@@ -405,7 +405,7 @@ func _draw_basement_blueprint(plan: Rect2, f: Font) -> void:
 	draw_line(c0, c1, Color(0.10, 0.16, 0.14), 4.0)
 
 	draw_string(f, wine_r.position + Vector2(6, 14), ConfigManager.t("map_z2_cellar_s", "Погріб"), HORIZONTAL_ALIGNMENT_LEFT, wine_r.size.x - 10, 9, Color(0.92, 0.72, 0.42))
-	draw_string(f, vault_r.position + Vector2(6, 14), ConfigManager.t("map_z2_vault_s", "Сейф / Сховище"), HORIZONTAL_ALIGNMENT_LEFT, vault_r.size.x - 10, 9, Color(0.55, 0.90, 1.0))
+	draw_string(f, vault_r.position + Vector2(6, 14), ConfigManager.t("map_z2_vault_s", "Сейф ретро"), HORIZONTAL_ALIGNMENT_LEFT, vault_r.size.x - 10, 9, Color(0.55, 0.90, 1.0))
 
 	# Abyss Labyrinth tunnel entrance (X 12.6..16.5, Z -7.5..-2.2)
 	var lab_r := _draw_room_box(plan, b, 12.6, -7.2, 16.6, -2.0, Color(0.22, 0.08, 0.08), Color(0.96, 0.34, 0.24))

@@ -1,0 +1,178 @@
+extends DesertHubBase
+
+## Hub 8 (NW): Glass Desert & Solar Mirror Labyrinth (Seal of Mirage)
+## Meridian-ringed Solar Observatory Dome, octagonal brass-framed Mirror Labyrinth,
+## faceted fulgurite crystal spires in varied cyan/violet/amber/magenta tints,
+## 4 spectral prism portals, 5 singing Musical Crystals, and glowing storm shards.
+
+var _prisms_ok: Array[bool] = [false, false, false, false]
+var _prism_beams: Array[MeshInstance3D] = []
+var _song_target: Array[int] = [0, 2, 1, 4, 3]
+var _song_prog: int = 0
+var _song_done: bool = false
+var _storm_found: Dictionary = {}
+
+
+func _build_proxy() -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_proxy_cyl(st, Vector3(-1510, 40, -1510), 16.0, 22.0, 34.0, Color(0.62, 0.36, 0.90), 12)
+	for i in range(7):
+		var a := float(i) * TAU / 7.0
+		_add_proxy_cyl(st, Vector3(-1380 + cos(a) * 140.0, 30.0, -1380 + sin(a) * 140.0), 0.8, 3.8, 28.0, Color(0.45, 0.78, 0.96), 5)
+	_commit_proxy(st)
+
+
+func _build_architecture() -> void:
+	var glass := PbrMat.make_shared("glass_pane", Color(0.54, 0.74, 0.96, 0.44), Vector3(2, 2, 1), 0.08, 0.35)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var obsidian := PbrMat.make_shared("lava_basalt", Color(0.24, 0.24, 0.32), Vector3(2, 2, 1), 0.28, 0.22)
+	var marble := PbrMat.make_shared("marble_01", Color(0.76, 0.74, 0.86), Vector3(2, 2, 1), 0.34, 0.10)
+	var bronze := PbrMat.make_shared("bronze_brushed", Color(0.92, 0.74, 0.36), Vector3.ONE, 0.24, 0.92)
+
+	# Solar Observatory Dome with dark basalt plinth & bronze meridian arch rings
+	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
+	var obs := Node3D.new(); obs.name = "SolarObservatory"; obs.position = Vector3(-1510.0, oy, -1510.0)
+	_active_root.add_child(obs)
+	_add_mesh_part(obs, _cyl_mesh(21.0, 23.0, 4.0, 16), obsidian, Vector3(0.0, 1.0, 0.0), Vector3.ZERO, true)
+	_add_mesh_part(obs, _cyl_mesh(16.5, 19.5, 16.0, 16), marble, Vector3(0.0, 10.5, 0.0), Vector3.ZERO, true)
+	_add_mesh_part(obs, _torus_mesh(16.2, 17.3, 24, 8), bronze, Vector3(0.0, 18.8, 0.0))
+	_add_static_box_col(obs, Vector3(0.0, 9.5, 0.0), Vector3(32.0, 19.0, 32.0))
+	# Faceted bronze-ribbed observatory glass dome + 3 meridian rings
+	var dome := SphereMesh.new(); dome.radius = 16.0; dome.height = 17.5; dome.is_hemisphere = true; dome.radial_segments = 20; dome.rings = 10
+	_add_mesh_part(obs, dome, glass, Vector3(0.0, 18.8, 0.0))
+	for ri in range(3):
+		_add_mesh_part(obs, _torus_mesh(16.0, 16.65, 24, 8), bronze, Vector3(0.0, 18.8, 0.0), Vector3(90.0, float(ri) * 60.0, 0.0))
+	_add_mesh_part(obs, _flat_prism_mesh(1.2, 0.15, 7.5, 6), bronze, Vector3(0.0, 39.2, 0.0))
+	_add_beam(obs, Vector3(0.0, 24.0, 0.0), 175.0, 1.8, 5.8, Color(0.76, 0.56, 1.0), 0.30)
+	_add_light_anchor(Vector3(-1510.0, oy + 24.0, -1510.0), Color(0.72, 0.44, 1.0), 4.6, 42.0)
+
+	# Octagonal Brass-Framed Mirror Labyrinth (4 wide doorway gaps between glass walls)
+	var my := DesertMath.sample_desert_height(-1380.0, -1380.0)
+	var mz := Node3D.new(); mz.name = "MirrorLabyrinth"; mz.position = Vector3(-1380.0, my, -1380.0)
+	_active_root.add_child(mz)
+	for side_i in range(8):
+		var a := float(side_i) * TAU / 8.0 + PI / 8.0
+		var r := 48.0
+		var pos := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var wall := Node3D.new(); wall.position = pos; wall.rotation.y = -a + PI * 0.5; mz.add_child(wall)
+		var w_len := 24.0
+		_add_mesh_part(wall, _box_mesh(Vector3(w_len, 7.2, 0.55)), glass, Vector3(0.0, 4.0, 0.0))
+		_add_mesh_part(wall, _box_mesh(Vector3(w_len + 0.8, 0.65, 1.1)), bronze, Vector3(0.0, 0.35, 0.0))
+		_add_mesh_part(wall, _box_mesh(Vector3(w_len + 0.8, 0.55, 1.0)), bronze, Vector3(0.0, 7.7, 0.0))
+		for px: float in [-w_len * 0.5, w_len * 0.5]:
+			_add_mesh_part(wall, _flat_prism_mesh(0.58, 0.46, 8.8, 6), bronze, Vector3(px, 4.4, 0.0))
+		_add_static_box_col(wall, Vector3(0.0, 4.0, 0.0), Vector3(w_len, 8.0, 0.85))
+
+	# 4 Spectral Prism Switches with faceted crystal heads converging beams onto Observatory
+	var p_cols := [Color(1.0, 0.28, 0.32), Color(0.24, 0.92, 0.46), Color(0.20, 0.82, 1.0), Color(1.0, 0.78, 0.20)]
+	var p_pts: Array[Vector3] = [Vector3(-1348, my, -1348), Vector3(-1412, my, -1348), Vector3(-1348, my, -1412), Vector3(-1412, my, -1412)]
+	_prism_beams.clear()
+	for i in range(4):
+		var pm := StandardMaterial3D.new()
+		pm.albedo_color = p_cols[i]; pm.roughness = 0.14; pm.metallic = 0.22
+		pm.emission_enabled = true; pm.emission = p_cols[i]; pm.emission_energy_multiplier = 0.85
+		_add_mesh_part(_active_root, _cyl_mesh(1.1, 1.5, 1.8, 6), obsidian, p_pts[i] + Vector3(0.0, 0.9, 0.0))
+		_add_mesh_part(_active_root, _flat_prism_mesh(1.35, 0.12, 4.8, 6), pm, p_pts[i] + Vector3(0.0, 4.2, 0.0))
+		_add_interact_box(_active_root, p_pts[i] + Vector3(0.0, 2.2, 0.0), Vector3(3.4, 4.0, 3.4), "nw_prism_%d" % i, ConfigManager.t("d_nw_prism") % (i + 1))
+		var b_start := p_pts[i] + Vector3(0.0, 5.2, 0.0)
+		var b_end := Vector3(-1510.0, oy + 26.0, -1510.0)
+		var diff := b_end - b_start
+		var beam := _add_beam(_active_root, Vector3.ZERO, diff.length(), 0.45, 1.0, p_cols[i], 0.42)
+		beam.global_position = (b_start + b_end) * 0.5
+		beam.look_at_from_position((b_start + b_end) * 0.5, b_end, Vector3.UP)
+		beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		beam.visible = _prisms_ok[i]
+		_prism_beams.append(beam)
+
+
+func _build_props_mm() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 30808
+	var sp_tfs: Array[Transform3D] = []
+	var sp_cols: Array[Color] = []
+	var palette: Array[Color] = [
+		Color(0.24, 0.88, 1.0),
+		Color(0.72, 0.36, 1.0),
+		Color(1.0, 0.34, 0.72),
+		Color(1.0, 0.74, 0.24),
+		Color(0.42, 0.60, 1.0),
+	]
+	for i in range(46):
+		var a := rng.randf() * TAU
+		var rr := rng.randf_range(82.0, 290.0)
+		var px := -1380.0 + cos(a) * rr
+		var pz := -1380.0 + sin(a) * rr
+		var py := DesertMath.sample_desert_height(px, pz)
+		var sc_h := rng.randf_range(1.6, 5.4)
+		var sc_w := rng.randf_range(0.85, 1.85)
+		sp_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.26, 0.26), rng.randf() * TAU, rng.randf_range(-0.26, 0.26))).scaled(Vector3(sc_w, sc_h, sc_w)), Vector3(px, py + sc_h * 1.4, pz)))
+		sp_cols.append(palette[i % palette.size()])
+	var cryst_m := StandardMaterial3D.new()
+	cryst_m.vertex_color_use_as_albedo = true
+	cryst_m.roughness = 0.14; cryst_m.metallic = 0.28
+	cryst_m.emission_enabled = true; cryst_m.emission = Color(0.22, 0.16, 0.36); cryst_m.emission_energy_multiplier = 0.45
+	_populate_mm(_active_root, "GlassFulgurites", _flat_prism_mesh(1.15, 0.08, 3.8, 6), cryst_m, sp_tfs, 420.0, false, sp_cols)
+
+
+func _build_interactives() -> void:
+	# 5 Musical Singing Crystals (faceted hex prisms)
+	var s_cols := [Color(1, 0.3, 0.4), Color(1, 0.7, 0.2), Color(0.3, 0.95, 0.5), Color(0.25, 0.85, 1), Color(0.8, 0.4, 1)]
+	for si in range(5):
+		var sx := -1185.0 - float(si) * 8.0; var sz := -1185.0
+		var sy := DesertMath.sample_desert_height(sx, sz)
+		var sm := StandardMaterial3D.new(); sm.albedo_color = s_cols[si]; sm.roughness = 0.14; sm.metallic = 0.24
+		sm.emission_enabled = true; sm.emission = s_cols[si]; sm.emission_energy_multiplier = 0.75
+		_add_mesh_part(_active_root, _flat_prism_mesh(0.88, 0.12, 4.4, 6), sm, Vector3(sx, sy + 2.2, sz))
+		_add_interact_box(_active_root, Vector3(sx, sy + 2.0, sz), Vector3(2.4, 4.0, 2.4), "nw_song_%d" % si, ConfigManager.t("d_nw_song") % (si + 1))
+
+	# 6 Storm / Night glowing shards on beach
+	for gi in range(6):
+		var gx := -1560.0 - float(gi) * 18.0; var gz := -1560.0 + float(gi % 2) * 28.0
+		var gy := maxf(DesertMath.sample_desert_height(gx, gz), 0.6)
+		var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.28, 0.96, 1.0); gm.roughness = 0.12; gm.metallic = 0.25
+		gm.emission_enabled = true; gm.emission = Color(0.24, 0.90, 1.0); gm.emission_energy_multiplier = 0.9
+		_add_mesh_part(_active_root, _flat_prism_mesh(0.68, 0.08, 2.6, 5), gm, Vector3(gx, gy + 1.3, gz))
+		_add_interact_box(_active_root, Vector3(gx, gy + 1.4, gz), Vector3(2.4, 3.0, 2.4), "nw_storm_%d" % gi, ConfigManager.t("d_nw_storm"))
+
+	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
+	_add_interact_box(_active_root, Vector3(-1510.0, oy + 2.2, -1486.0), Vector3(4.5, 4.0, 4.5), "nw_obs_seal", ConfigManager.t("d_nw_obs_seal"))
+	_add_altar(Vector3(-1140.0, DesertMath.sample_desert_height(-1140.0, -1140.0), -1140.0), "desert_altar_2048", ConfigManager.t("d_alt_2048"), Color(0.78, 0.44, 1.0))
+	_add_altar(Vector3(-1140.0, DesertMath.sample_desert_height(-1140.0, -1160.0), -1160.0), "desert_altar_hexa", ConfigManager.t("d_alt_hexa"), Color(0.32, 0.92, 1.0))
+	_add_altar(Vector3(-1160.0, DesertMath.sample_desert_height(-1160.0, -1140.0), -1140.0), "desert_altar_zuma", ConfigManager.t("d_alt_zuma"), Color(1.0, 0.56, 0.24))
+	_add_altar(Vector3(-1160.0, DesertMath.sample_desert_height(-1160.0, -1160.0), -1160.0), "desert_altar_memory", ConfigManager.t("d_alt_memory"), Color(0.45, 0.96, 0.56))
+
+
+func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
+	var base := super.handle_interact(prop_id, player, quests)
+	if not base.is_empty(): return base
+	if prop_id.begins_with("nw_prism_"):
+		var idx := int(prop_id.substr(9))
+		if idx >= 0 and idx < 4:
+			_prisms_ok[idx] = true
+			if idx < _prism_beams.size(): _prism_beams[idx].visible = true
+			AudioSfx.play_powerup()
+			var cnt := (1 if _prisms_ok[0] else 0) + (1 if _prisms_ok[1] else 0) + (1 if _prisms_ok[2] else 0) + (1 if _prisms_ok[3] else 0)
+			return {"chips": 40, "toast": ConfigManager.t("d_nw_prism_ok") % cnt}
+	elif prop_id.begins_with("nw_song_"):
+		var idx := int(prop_id.substr(8))
+		AudioSfx.play_tone(330.0 + float(idx) * 110.0, 0.22, "sine", 330.0 + float(idx) * 110.0, 0.25)
+		if _song_done: return {"toast": ConfigManager.t("d_nw_song_done")}
+		if idx == _song_target[_song_prog]:
+			_song_prog += 1
+			if _song_prog >= _song_target.size():
+				_song_done = true
+				AudioSfx.play_fanfare()
+				return {"chips": 120, "toast": ConfigManager.t("d_nw_song_win")}
+			return {"toast": ConfigManager.t("d_nw_song_note") % _song_prog}
+		_song_prog = 0
+		return {"toast": ConfigManager.t("d_nw_song_bad")}
+	elif prop_id.begins_with("nw_storm_"):
+		if _storm_found.has(prop_id): return {"toast": ConfigManager.t("d_nw_storm_done")}
+		_storm_found[prop_id] = true
+		AudioSfx.play_coin()
+		return {"chips": 50, "toast": ConfigManager.t("d_nw_storm_ok") % _storm_found.size()}
+	elif prop_id == "nw_obs_seal":
+		if _seal_claimed: return {"toast": ConfigManager.t("d_nw_seal_done")}
+		var cnt := (1 if _prisms_ok[0] else 0) + (1 if _prisms_ok[1] else 0) + (1 if _prisms_ok[2] else 0) + (1 if _prisms_ok[3] else 0)
+		if cnt < 4: return {"toast": ConfigManager.t("d_nw_prism_need") % cnt}
+		if claim_seal(quests): return {}
+	return {}

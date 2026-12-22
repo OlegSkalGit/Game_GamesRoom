@@ -5,6 +5,7 @@ signal state_changed
 signal quest_event(msg: String, is_complete: bool)
 
 var chips: int = 0
+var played_games: Dictionary = {} # game_id -> true
 var quests: Array[Dictionary] = [
 	{
 		"id": "explorer_basement",
@@ -18,9 +19,9 @@ var quests: Array[Dictionary] = [
 	{
 		"id": "relic_hunter",
 		"title": "Мисливець за Реліквіями",
-		"desc": "Огляньте Кубок, Винну Амфору та Сапфір у залах підвалу",
+		"desc": "Огляньте Кубок і Винну Амфору в залах підвалу",
 		"reward": 250,
-		"targets": ["relic_cup", "relic_amphora", "relic_sapphire"],
+		"targets": ["relic_cup", "relic_amphora"],
 		"done_steps": {},
 		"completed": false
 	},
@@ -77,6 +78,53 @@ var quests: Array[Dictionary] = [
 		"targets": ["sky_visit_5", "sky_hoop", "sky_bell", "sky_beacon"],
 		"done_steps": {},
 		"completed": false
+	},
+	{
+		"id": "desert_s", "title": "Дюна-Дром і Білий Солончак",
+		"desc": "Виграйте ралі або досягніть 42 м/с на солончаку та здобудьте Печатку Швидкості",
+		"reward": 450, "targets": ["seal_speed"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_e", "title": "Піраміда Фортуни",
+		"desc": "Наведіть 3 сонячні обеліски, відкрийте Гробницю та здобудьте Печатку Сонця",
+		"reward": 550, "targets": ["seal_sun"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_n", "title": "Каньйон Червоних Мес",
+		"desc": "Полагодьте вагонетку, проїдьте в Кришталевий Грот та здобудьте Печатку Надр",
+		"reward": 500, "targets": ["seal_earth"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_w", "title": "Кратер НЛО «Зона-777»",
+		"desc": "Зберіть 5 енерго-ядер, наведіть 3 радари та здобудьте Печатку Гравітації",
+		"reward": 550, "targets": ["seal_gravity"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_se", "title": "Оаза «Тропічний Міраж»",
+		"desc": "Полагодьте лінзу Маяка, запаліть 3 жаровні та здобудьте Печатку Припливу",
+		"reward": 500, "targets": ["seal_tide"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_sw", "title": "Бухта Корсарів",
+		"desc": "Зберіть 4 частини карти, пробийте Грот гарматою та здобудьте Печатку Шторму",
+		"reward": 550, "targets": ["seal_storm"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_ne", "title": "Хребет Вітрів",
+		"desc": "Пролетіть крізь кам'яні арки до Орлиного Гнізда та здобудьте Печатку Вітру",
+		"reward": 500, "targets": ["seal_wind"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_nw", "title": "Скляна Пустеля",
+		"desc": "Наведіть 4 спектральні призми на Обсерваторію та здобудьте Печатку Міражу",
+		"reward": 600, "targets": ["seal_mirage"], "done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_crown", "title": "Корона Пустелі",
+		"desc": "Зберіть усі 8 Печаток Стихій і відкрийте Скриню Великого Круп'є на Золотому Атолі",
+		"reward": 2000,
+		"targets": ["seal_speed", "seal_sun", "seal_earth", "seal_gravity", "seal_tide", "seal_storm", "seal_wind", "seal_mirage", "atoll_crown"],
+		"done_steps": {}, "completed": false
 	}
 ]
 
@@ -123,6 +171,18 @@ func record_any(step_key: String) -> void:
 	for q in quests:
 		if not bool(q["completed"]) and (step_key in (q["targets"] as Array)):
 			record_step(str(q["id"]), step_key)
+
+
+func record_played_game(game_id: String) -> bool:
+	if game_id == "" or played_games.has(game_id):
+		return false
+	played_games[game_id] = true
+	state_changed.emit()
+	return true
+
+
+func get_played_games_count() -> int:
+	return played_games.size()
 
 
 func add_chips(amount: int) -> void:
@@ -184,11 +244,13 @@ func get_save_state() -> Dictionary:
 			"done_steps": (q["done_steps"] as Dictionary).duplicate(true),
 			"completed": bool(q["completed"])
 		}
-	return {"chips": chips, "quests": q_map}
+	return {"chips": chips, "quests": q_map, "played_games": played_games.duplicate(true)}
 
 
 func apply_save_state(st: Dictionary) -> void:
 	chips = maxi(0, int(st.get("chips", 0)))
+	var raw_pg: Variant = st.get("played_games", {})
+	played_games = (raw_pg as Dictionary).duplicate(true) if raw_pg is Dictionary else {}
 	var raw_q: Variant = st.get("quests", {})
 	var q_map: Dictionary = raw_q as Dictionary if raw_q is Dictionary else {}
 	for q in quests:

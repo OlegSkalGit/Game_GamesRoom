@@ -459,8 +459,9 @@ func _apply_visual_state(rate: float) -> void:
 	if player_node != null:
 		var pp := player_node.global_position
 		on_asteroid = pp.y >= PlayerController.ASTEROID_MIN_Y
-		# Trigger smooth fade only inside enclosed East stairwell or below all lakebeds (never while diving outdoors!)
-		in_shaft = (not on_asteroid) and ((pp.y < -3.5) or (pp.y < 1.5 and absf(pp.x - 14.5) < 4.5 and pp.z < -2.0 and pp.z > -28.0))
+		var pp_val := DesertMath.is_in_valley_box(pp.x, pp.z)
+		# Trigger smooth fade only inside enclosed East stairwell or below Valley lakebeds (never in desert!)
+		in_shaft = (not on_asteroid) and pp_val and ((pp.y < -3.5) or (pp.y < 1.5 and absf(pp.x - 14.5) < 4.5 and pp.z < -2.0 and pp.z > -28.0))
 		if in_shaft:
 			ug_t = clampf((0.6 - pp.y) / 9.2, 0.0, 1.0)
 	_ug_fade = ug_t
@@ -570,7 +571,8 @@ func _apply_visual_state(rate: float) -> void:
 				(tw as Tween).kill()
 			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
 		var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
-		var in_lava := (player_node != null) and (player_node.global_position.y < -36.0)
+		var in_val_w := player_node != null and DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z)
+		var in_lava := in_val_w and (player_node.global_position.y < -36.0)
 		var target_ug_amb_e := (0.62 if low_gi else 0.44) if in_lava else (0.74 if low_gi else 0.48)
 		var base_amb_e := float(get_meta("_base_ambient_e", 0.48))
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
@@ -589,6 +591,14 @@ func _apply_visual_state(rate: float) -> void:
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
 		surf_fog = surf_fog.lerp(overcast_col, overcast_t)
+		var in_desert_r := player_node != null and Vector2(player_node.global_position.x, player_node.global_position.z).length() > 320.0
+		var storm_k := clampf((0.65 if _target_weather == WeatherType.FOGGY else (0.90 if _target_weather == WeatherType.STORM else 0.0)) * (1.0 if in_desert_r else 0.0), 0.0, 1.0)
+		if storm_k > 0.01:
+			surf_fog = surf_fog.lerp(Color(0.84, 0.66, 0.42), storm_k * 0.72)
+		if wb != null:
+			var dm_n = wb.get("desert_manager")
+			if dm_n != null and dm_n.has_method("set_sandstorm_factor"):
+				dm_n.call("set_sandstorm_factor", storm_k)
 		var ug_fog_col := Color(0.24, 0.045, 0.015) if in_lava else Color(0.065, 0.074, 0.098)
 		env.fog_light_color = surf_fog.lerp(ug_fog_col, ug_t)
 		if ug_t > 0.05:
@@ -632,9 +642,10 @@ func _apply_visual_state(rate: float) -> void:
 				water_material.set_shader_parameter("sky_tint", h_col)
 		if player_node != null and wb.has_method("set_underground_cull"):
 			var want_cull := _ext_culled
-			if player_node.global_position.y < -8.8:
+			var in_val_c := DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z)
+			if in_val_c and player_node.global_position.y < -8.8:
 				want_cull = true
-			elif player_node.global_position.y > -7.2:
+			elif (not in_val_c) or player_node.global_position.y > -7.2:
 				want_cull = false
 			if want_cull != _ext_culled:
 				_ext_culled = want_cull
@@ -694,7 +705,12 @@ func _apply_visual_state(rate: float) -> void:
 		_rain_particles.global_position = Vector3(p.x, p.y + 16.0, p.z)
 		var in_ground_floors := absf(p.x) < 20.5 and absf(p.z) < 9.5 and p.y < 12.8
 		var in_mansard := p.x > -12.0 and p.x < 19.8 and absf(p.z) < 7.8 and p.y >= 12.8 and p.y < 18.6
-		in_casino = in_ground_floors or in_mansard or deep_underground
+		var in_desert_in := false
+		if wb != null:
+			var dm_i = wb.get("desert_manager")
+			if dm_i != null and dm_i.has_method("is_player_indoors"):
+				in_desert_in = bool(dm_i.call("is_player_indoors", p))
+		in_casino = in_ground_floors or in_mansard or deep_underground or in_desert_in
 
 	var should_rain := _rain_amount > 0.12 and not in_casino and not deep_underground
 	var was_emitting := _rain_particles.emitting

@@ -17,6 +17,7 @@ game/config.cfg
 game/minigame_states.cfg
 game/savegame.cfg
 game/saves/
+game/roms/
 *.tmp
 *.log
 .run_mode

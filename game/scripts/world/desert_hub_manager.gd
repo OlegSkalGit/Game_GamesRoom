@@ -1,0 +1,601 @@
+class_name DesertHubManager
+extends Node3D
+
+## Manages the 8 seamless Desert Hubs (+ 9th secret Golden Atoll), 8-sector Horizon meshes
+## (eliminating Z-fighting with active hubs), 4 Valley Pass gates, DesertBuggy, DesertHorse,
+## Caravan/Coastal road markers, shader prewarm, and hysteresis frame-budgeted streaming.
+
+signal toast_requested(msg: String)
+signal chips_awarded(amount: int)
+signal enter_asteroid_requested
+signal desert_hub_changed(hub_id: String, hub_name: String)
+
+const TERRAIN_SHADER := preload("res://shaders/desert_terrain.gdshader")
+const BEAM_SHADER := preload("res://shaders/searchlight_beam.gdshader")
+
+const LOAD_MARGIN := 195.0
+const UNLOAD_MARGIN := 335.0
+const MAX_ACTIVE_HUBS := 3
+const BUILD_BUDGET_MS := 3.5
+
+const HUB_SCRIPT_PATHS: Dictionary = {
+	"s": "res://scripts/world/hubs/hub_south_dunadrome.gd",
+	"e": "res://scripts/world/hubs/hub_east_pyramid.gd",
+	"n": "res://scripts/world/hubs/hub_north_canyon.gd",
+	"w": "res://scripts/world/hubs/hub_west_ufo.gd",
+	"se": "res://scripts/world/hubs/hub_se_oasis.gd",
+	"sw": "res://scripts/world/hubs/hub_sw_corsairs.gd",
+	"ne": "res://scripts/world/hubs/hub_ne_winds.gd",
+	"nw": "res://scripts/world/hubs/hub_nw_glass.gd",
+}
+
+var _player: Node3D
+var _quests = null
+var _height_fn: Callable = Callable()
+var _valley_edge_fn: Callable = Callable()
+var _terrain_mat: ShaderMaterial
+var _horizon_sectors: Dictionary = {} # hub_id -> MeshInstance3D
+var _hubs: Dictionary = {} # hub_id -> DesertHubBase
+var _active_order: Array[String] = []
+var _building_queue: Array[String] = []
+var _last_hub_id: String = ""
+var _frozen: bool = false
+var _buggy: DesertBuggy
+var _horse: DesertHorse
+var _atoll_root: Node3D
+var _atoll_bridge: Node3D
+var _atoll_claimed: bool = false
+var _atoll_beams: Array[MeshInstance3D] = []
+var _tick_accum: float = 0.0
+var _prewarm_done: bool = false
+var _prewarm_node: Node3D
+var _prev_focus_pos: Vector3 = Vector3.ZERO
+var _focus_vel: Vector3 = Vector3.ZERO
+
+
+func setup(p_player: Node3D, p_height_fn: Callable, p_edge_fn: Callable, p_quests = null) -> void:
+	name = "DesertHubManager"
+	_player = p_player
+	_height_fn = p_height_fn
+	_valley_edge_fn = p_edge_fn
+	_quests = p_quests
+	DesertMath.bind_valley_edge_fn(p_edge_fn)
+	_build_terrain_material()
+	_build_horizon_sectors()
+	_build_pass_arches_and_roads()
+	_build_geoglyphs()
+	_build_golden_atoll()
+	_build_vehicles()
+	_build_hubs()
+	_prewarm_shaders()
+
+
+func get_terrain_material() -> ShaderMaterial:
+	return _terrain_mat
+
+
+func get_buggy() -> DesertBuggy:
+	return _buggy
+
+
+func get_horse() -> DesertHorse:
+	return _horse
+
+
+func get_hub(hub_id: String):
+	return _hubs.get(hub_id, null)
+
+
+func get_all_hubs() -> Dictionary:
+	return _hubs
+
+
+func get_active_hub_count() -> int:
+	var n := 0
+	for id: String in _hubs.keys():
+		if (_hubs[id] as DesertHubBase).is_hub_active():
+			n += 1
+	return n
+
+
+func set_quests(p_quests) -> void:
+	_quests = p_quests
+
+
+func set_frozen(frozen: bool) -> void:
+	_frozen = frozen
+	for id: String in _hubs.keys():
+		var h := _hubs[id] as DesertHubBase
+		if h.is_hub_active():
+			h.set_process(not frozen)
+
+
+func set_sandstorm_factor(k: float) -> void:
+	if _terrain_mat:
+		_terrain_mat.set_shader_parameter("sandstorm_k", clampf(k, 0.0, 1.0))
+
+
+func _build_terrain_material() -> void:
+	_terrain_mat = ShaderMaterial.new()
+	_terrain_mat.shader = TERRAIN_SHADER
+	_terrain_mat.set_shader_parameter("sand_alb", load("res://assets/textures/pbr/coast_sand_01/diff.jpg"))
+	_terrain_mat.set_shader_parameter("sand_nor", load("res://assets/textures/pbr/coast_sand_01/nor.jpg"))
+	_terrain_mat.set_shader_parameter("rock_alb", load("res://assets/textures/pbr/rock_cliff/diff.jpg"))
+	_terrain_mat.set_shader_parameter("rock_nor", load("res://assets/textures/pbr/rock_cliff/nor.jpg"))
+	_terrain_mat.set_shader_parameter("basalt_alb", load("res://assets/textures/pbr_custom/lava_basalt/diff.png"))
+	_terrain_mat.set_shader_parameter("basalt_nor", load("res://assets/textures/pbr_custom/lava_basalt/nor.png"))
+	_terrain_mat.set_shader_parameter("ocean_y", DesertMath.OCEAN_Y)
+
+
+func _build_horizon_sectors() -> void:
+	# Exact 8-sector horizon mesh (matches active hub perimeters 1:1 -> zero cracks & zero Z-fighting!)
+	var h_root := Node3D.new()
+	h_root.name = "HorizonSectors"
+	add_child(h_root)
+
+	for hid: String in DesertMath.HUB_IDS:
+		var spec: Dictionary = DesertMath.HUB_SPECS[hid]
+		var inner := bool(spec["inner"])
+		var ang0 := float(spec["ang0"])
+		var ang1 := float(spec["ang1"])
+		var ang_segs := 16
+		var rad_segs := 10 if inner else 14
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+		for ri in range(rad_segs + 1):
+			var u := float(ri) / float(rad_segs)
+			for ai in range(ang_segs + 1):
+				var v := float(ai) / float(ang_segs)
+				var ang := lerpf(ang0, ang1, v)
+				var dir := Vector2(cos(ang), sin(ang))
+				var sq_inv := 1.0 / maxf(absf(dir.x), absf(dir.y))
+				var r_in := (248.0 * sq_inv) if inner and ri == 0 else ((254.0 * sq_inv) if inner else DesertMath.HUB_RING_SPLIT_R)
+				var r_out := DesertMath.HUB_RING_SPLIT_R if inner else DesertMath.OUTER_HORIZON_R
+				var r := lerpf(r_in, r_out, pow(u, 1.35) if not inner else u)
+				if inner and ri == 0:
+					r = 248.0 * sq_inv
+				var wx := dir.x * r
+				var wz := dir.y * r
+				var d := DesertMath.sample_desert_data(wx, wz)
+				var h := float(d["h"]) - (2.4 if (inner and ri == 0) else 0.0)
+				st.set_uv(Vector2(wx * 0.062, wz * 0.062))
+				st.set_uv2(Vector2(float(d["basalt"]), float(d["salt_glass"])))
+				st.set_color(d["col"] as Color)
+				st.add_vertex(Vector3(wx, h, wz))
+
+		var stride := ang_segs + 1
+		for ri in range(rad_segs):
+			for ai in range(ang_segs):
+				var i00 := ri * stride + ai
+				var i01 := (ri + 1) * stride + ai
+				var i10 := i00 + 1
+				var i11 := i01 + 1
+				st.add_index(i00); st.add_index(i01); st.add_index(i10)
+				st.add_index(i01); st.add_index(i11); st.add_index(i10)
+
+		st.generate_normals()
+		var mesh := st.commit()
+		if mesh and mesh.get_surface_count() > 0:
+			mesh.surface_set_material(0, _terrain_mat)
+		var mi := MeshInstance3D.new()
+		mi.name = "Horizon_%s" % hid.to_upper()
+		mi.mesh = mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		h_root.add_child(mi)
+		_horizon_sectors[hid] = mi
+
+
+func _build_pass_arches_and_roads() -> void:
+	var root := Node3D.new(); root.name = "DesertPassesAndRoads"; add_child(root)
+	var stone_mat := PbrMat.make_shared("travertine", Color(0.88, 0.78, 0.62), Vector3(2.0, 2.0, 1.0), 0.88, 0.0)
+	var wood_mat := PbrMat.make_shared("wood_planks_dirt", Color(0.76, 0.62, 0.46), Vector3(2.0, 2.0, 1.0), 0.86, 0.0)
+
+	# 4 monumental valley gate arches marking open desert exits beneath race_track.gd
+	for p: Dictionary in DesertMath.PASSES:
+		var is_z := str(p["axis"]) == "z"
+		var pid := str(p["id"])
+		var s_mid := lerpf(float(p["start"]), float(p["end"]), 0.78)
+		var cx := float(p["coord"]) if is_z else s_mid
+		var cz := s_mid if is_z else float(p["coord"])
+		var gy := DesertMath.sample_desert_height(cx, cz)
+		var gate := Node3D.new(); gate.name = "ValleyGate_%s" % pid.to_upper()
+		gate.position = Vector3(cx, gy, cz)
+		gate.rotation.y = 0.0 if is_z else PI * 0.5
+		root.add_child(gate)
+
+		for sx: float in [-11.5, 11.5]:
+			var pil := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(3.2, 13.5, 3.2)
+			pil.mesh = bm; pil.material_override = stone_mat; pil.position = Vector3(sx, 6.75, 0.0); gate.add_child(pil)
+			var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0; sb.position = Vector3(sx, 6.75, 0.0)
+			var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(3.2, 13.5, 3.2); cs.shape = bx; sb.add_child(cs); gate.add_child(sb)
+		var lintel := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(26.5, 2.4, 3.4)
+		lintel.mesh = lm; lintel.material_override = stone_mat; lintel.position = Vector3(0.0, 14.2, 0.0); gate.add_child(lintel)
+
+		var spec: Dictionary = DesertMath.HUB_SPECS[str(p["hub"])]
+		var lbl := Label3D.new()
+		lbl.text = "▲ %s ▲" % ConfigManager.t(str(spec["name_key"]), str(spec["name_fb"]))
+		lbl.font_size = 42; lbl.pixel_size = 0.032; lbl.outline_size = 8
+		lbl.modulate = (spec["accent"] as Color).lightened(0.35)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.position = Vector3(0.0, 17.6, 0.0)
+		lbl.visibility_range_end = 260.0
+		gate.add_child(lbl)
+
+	# Batched Caravan Ring (r=640) + Coastal Ring (r=1680) + 4 Radial road cairns (1 single MultiMesh!)
+	var tfs: Array[Transform3D] = []
+	for i in range(48):
+		var a := float(i) * TAU / 48.0
+		var px := cos(a) * 610.0; var pz := sin(a) * 610.0
+		var py := DesertMath.sample_desert_height(px, pz)
+		if py > DesertMath.OCEAN_Y + 1.0:
+			tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, a, 0.0)), Vector3(px, py + 1.6, pz)))
+	for i in range(64):
+		var a := float(i) * TAU / 64.0
+		var dir := Vector2(cos(a), sin(a))
+		var cr := DesertMath.coast_radius(dir) - 210.0
+		var px := dir.x * cr; var pz := dir.y * cr
+		var py := DesertMath.sample_desert_height(px, pz)
+		if py > DesertMath.OCEAN_Y + 0.8:
+			tfs.append(Transform3D(Basis.from_euler(Vector3(0.0, a, 0.0)), Vector3(px, py + 1.6, pz)))
+	for rad_a: float in [0.0, PI * 0.5, PI, PI * 1.5]:
+		for k in range(10):
+			var rr := 310.0 + float(k) * 75.0
+			var px := cos(rad_a) * rr; var pz := sin(rad_a) * rr
+			var py := DesertMath.sample_desert_height(px, pz)
+			if py > DesertMath.OCEAN_Y + 1.0:
+				tfs.append(Transform3D(Basis.IDENTITY, Vector3(px, py + 1.6, pz)))
+
+	if not tfs.is_empty():
+		var post_m := CylinderMesh.new(); post_m.top_radius = 0.22; post_m.bottom_radius = 0.34; post_m.height = 3.2; post_m.radial_segments = 6; post_m.rings = 1
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = post_m; mm.instance_count = tfs.size()
+		for i in range(tfs.size()):
+			mm.set_instance_transform(i, tfs[i])
+		var mmi := MultiMeshInstance3D.new(); mmi.name = "DesertRoadCairns"; mmi.multimesh = mm
+		mmi.material_override = wood_mat; mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 420.0
+		root.add_child(mmi)
+
+
+func _build_geoglyphs() -> void:
+	# 8 distant ground glyphs readable through binoculars (2x-14x) from Valley Mansard & high dunes
+	var g_root := Node3D.new(); g_root.name = "DesertGeoglyphs"; add_child(g_root)
+	for hid: String in DesertMath.HUB_IDS:
+		var spec: Dictionary = DesertMath.HUB_SPECS[hid]
+		var gp: Vector3 = spec["geoglyph_pos"]
+		var gy := DesertMath.sample_desert_height(gp.x, gp.z)
+		var lbl := Label3D.new()
+		lbl.text = str(spec["geoglyph_sym"])
+		lbl.font_size = 180; lbl.pixel_size = 0.14; lbl.outline_size = 12
+		lbl.modulate = (spec["accent"] as Color).lightened(0.25)
+		lbl.position = Vector3(gp.x, gy + 0.65, gp.z)
+		lbl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		g_root.add_child(lbl)
+
+
+func _build_golden_atoll() -> void:
+	# 9th Secret Final Location: Golden Atoll in the ocean off SE Lighthouse
+	_atoll_root = Node3D.new(); _atoll_root.name = "GoldenAtoll"
+	var ac := DesertMath.ATOLL_CENTER
+	_atoll_root.position = Vector3(ac.x, DesertMath.ATOLL_Y, ac.y)
+	add_child(_atoll_root)
+
+	var marble := PbrMat.make_shared("marble_01", Color(0.98, 0.94, 0.84), Vector3(3.0, 3.0, 1.0), 0.32, 0.08)
+	var gold := PbrMat.make_shared("gold_polished", Color(1.0, 0.86, 0.34), Vector3.ONE, 0.20, 0.95)
+	var floor_mi := MeshInstance3D.new(); var fc := CylinderMesh.new(); fc.top_radius = 22.0; fc.bottom_radius = 26.0; fc.height = 1.6; fc.radial_segments = 24; fc.rings = 1
+	floor_mi.mesh = fc; floor_mi.material_override = marble; floor_mi.position = Vector3(0.0, 0.4, 0.0); _atoll_root.add_child(floor_mi)
+	var f_sb := StaticBody3D.new(); f_sb.collision_layer = 1; f_sb.collision_mask = 0
+	var f_cs := CollisionShape3D.new(); var f_cy := CylinderShape3D.new(); f_cy.radius = 22.5; f_cy.height = 1.6; f_cs.shape = f_cy; f_cs.position = Vector3(0.0, 0.4, 0.0); f_sb.add_child(f_cs); _atoll_root.add_child(f_sb)
+
+	for i in range(8):
+		var a := float(i) * TAU / 8.0
+		var col := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.7; cm.bottom_radius = 0.9; cm.height = 11.0; cm.radial_segments = 10; cm.rings = 1
+		col.mesh = cm; col.material_override = marble; col.position = Vector3(cos(a) * 16.0, 6.2, sin(a) * 16.0); _atoll_root.add_child(col)
+	var crown_chest := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(2.8, 1.8, 1.8)
+	crown_chest.mesh = bm; crown_chest.material_override = gold; crown_chest.position = Vector3(0.0, 2.1, 0.0); _atoll_root.add_child(crown_chest)
+	var cb := StaticBody3D.new(); cb.collision_layer = 2; cb.collision_mask = 0; cb.position = Vector3(0.0, 2.2, 0.0)
+	var ccs := CollisionShape3D.new(); var cbx := BoxShape3D.new(); cbx.size = Vector3(3.4, 2.6, 2.6); ccs.shape = cbx; cb.add_child(ccs)
+	cb.set_meta("interact_id", "desert_atoll_crown")
+	cb.set_meta("interact_title", ConfigManager.t("d_crown_chest"))
+	_atoll_root.add_child(cb)
+
+	# Crystal bridge linking SE Lighthouse headland (1630, 1420) -> Golden Atoll (1840, 1620)
+	_atoll_bridge = Node3D.new(); _atoll_bridge.name = "AtollCrystalBridge"; _atoll_bridge.visible = false
+	add_child(_atoll_bridge)
+	var p0 := Vector3(1635.0, 4.0, 1445.0)
+	var p1 := Vector3(ac.x - 16.0, DesertMath.ATOLL_Y + 0.8, ac.y - 16.0)
+	var br_dir := p1 - p0
+	var br_len := br_dir.length()
+	var br_mat := PbrMat.make_shared("crystal_gem", Color(0.45, 0.94, 1.0, 0.85), Vector3(2.0, 18.0, 1.0), 0.12, 0.25)
+	var br_mi := MeshInstance3D.new(); var brm := BoxMesh.new(); brm.size = Vector3(6.5, 0.65, br_len)
+	br_mi.mesh = brm; br_mi.material_override = br_mat; _atoll_bridge.add_child(br_mi)
+	var br_sb := StaticBody3D.new(); br_sb.collision_layer = 0; br_sb.collision_mask = 0
+	var br_cs := CollisionShape3D.new(); var br_bx := BoxShape3D.new(); br_bx.size = Vector3(6.5, 0.65, br_len); br_cs.shape = br_bx; br_sb.add_child(br_cs); _atoll_bridge.add_child(br_sb)
+	var br_pos := (p0 + p1) * 0.5
+	var br_yaw := atan2(br_dir.x, br_dir.z)
+	br_mi.position = br_pos; br_mi.rotation.y = br_yaw
+	br_sb.position = br_pos; br_sb.rotation.y = br_yaw
+	_atoll_bridge.set_meta("col_body", br_sb)
+
+	# 8 celebratory sky beams visible once unlocked
+	for i in range(8):
+		var hid := DesertMath.HUB_IDS[i]
+		var sp: Dictionary = DesertMath.HUB_SPECS[hid]
+		var b_sm := ShaderMaterial.new(); b_sm.shader = BEAM_SHADER
+		b_sm.set_shader_parameter("beam_color", sp["accent"])
+		b_sm.set_shader_parameter("intensity", 0.42)
+		var b_mi := MeshInstance3D.new(); var bcm := CylinderMesh.new(); bcm.bottom_radius = 1.4; bcm.top_radius = 6.5; bcm.height = 180.0; bcm.radial_segments = 10; bcm.cap_top = false; bcm.cap_bottom = false
+		b_mi.mesh = bcm; b_mi.material_override = b_sm; b_mi.position = Vector3(cos(float(i) * TAU / 8.0) * 16.0, 100.0, sin(float(i) * TAU / 8.0) * 16.0)
+		b_mi.visible = false; _atoll_root.add_child(b_mi); _atoll_beams.append(b_mi)
+
+
+func _sync_atoll_unlock() -> void:
+	var count := get_seals_count()
+	var unlocked := count >= 8
+	if is_instance_valid(_atoll_bridge) and _atoll_bridge.visible != unlocked:
+		_atoll_bridge.visible = unlocked
+		var sb := _atoll_bridge.get_meta("col_body", null) as StaticBody3D
+		if sb:
+			sb.collision_layer = 1 if unlocked else 0
+	for bm: MeshInstance3D in _atoll_beams:
+		if is_instance_valid(bm):
+			bm.visible = unlocked
+
+
+func get_seals_count() -> int:
+	var n := 0
+	for hid: String in _hubs.keys():
+		if (_hubs[hid] as DesertHubBase).is_seal_claimed():
+			n += 1
+	return n
+
+
+func _build_vehicles() -> void:
+	_buggy = DesertBuggy.new()
+	_buggy.setup(_height_fn)
+	add_child(_buggy)
+	_buggy.summon_to(Vector3(42.0, 9.2, 168.0), PI)
+
+	_horse = DesertHorse.new()
+	_horse.setup(_height_fn)
+	add_child(_horse)
+	_horse.summon_to(Vector3(178.0, 12.2, 20.0), -PI * 0.5)
+
+
+func _build_hubs() -> void:
+	for hid: String in DesertMath.HUB_IDS:
+		var spath := str(HUB_SCRIPT_PATHS.get(hid, ""))
+		if spath == "" or not ResourceLoader.exists(spath):
+			continue
+		var scr := load(spath) as Script
+		if scr == null:
+			continue
+		var hub := scr.new() as DesertHubBase
+		hub.setup(DesertMath.HUB_SPECS[hid], self, _terrain_mat)
+		hub.hub_event.connect(_on_hub_event)
+		add_child(hub)
+		_hubs[hid] = hub
+
+
+func _prewarm_shaders() -> void:
+	# Tiny 1-frame hidden quad compiles desert shaders at boot so first hub entry never hitches
+	if DisplayServer.get_name() == "headless":
+		_prewarm_done = true
+		return
+	_prewarm_node = Node3D.new()
+	_prewarm_node.name = "DesertShaderPrewarm"
+	var qm := QuadMesh.new(); qm.size = Vector2(0.01, 0.01)
+	var m1 := MeshInstance3D.new(); m1.mesh = qm; m1.material_override = _terrain_mat; m1.position = Vector3(0.0, 6.2, -3.5)
+	_prewarm_node.add_child(m1)
+	add_child(_prewarm_node)
+	get_tree().create_timer(0.35).timeout.connect(func():
+		if is_instance_valid(_prewarm_node):
+			_prewarm_node.queue_free()
+			_prewarm_node = null
+		_prewarm_done = true
+	)
+
+
+func _on_hub_event(_hid: String, kind: String, data: Dictionary) -> void:
+	if kind == "seal":
+		var rw := int(data.get("reward", 500))
+		chips_awarded.emit(rw)
+		_sync_atoll_unlock()
+		var cnt := get_seals_count()
+		if cnt >= 8:
+			toast_requested.emit(ConfigManager.t("toast_atoll_unlocked", "Усі 8 Печаток зібрано! Кришталевий міст до Золотого Атолу відкрито на південному сході!"))
+		else:
+			toast_requested.emit(ConfigManager.t("toast_seal_claimed", "Печатку Стихії здобуто (%d/8)! +%d фішок!") % [cnt, rw])
+
+
+func _dist_to_hub_sector(p: Vector2, spec: Dictionary) -> float:
+	var r := p.length()
+	var ang := fposmod(atan2(p.y, p.x), TAU)
+	var inner := bool(spec["inner"])
+	var r_min := 255.0 if inner else DesertMath.HUB_RING_SPLIT_R
+	var r_max := DesertMath.HUB_RING_SPLIT_R if inner else 2600.0
+	var dr := 0.0 if (r >= r_min and r <= r_max) else (r_min - r if r < r_min else r - r_max)
+	var a0 := fposmod(float(spec["ang0"]), TAU)
+	var a1 := fposmod(float(spec["ang1"]), TAU)
+	var in_ang := false
+	if a0 <= a1:
+		in_ang = ang >= a0 and ang <= a1
+	else:
+		in_ang = ang >= a0 or ang <= a1
+	if in_ang:
+		return dr
+	var d_a := minf(absf(wrapf(ang - a0, -PI, PI)), absf(wrapf(ang - a1, -PI, PI)))
+	var r_clamp := clampf(r, r_min, r_max)
+	var d_arc := d_a * r_clamp
+	return sqrt(dr * dr + d_arc * d_arc)
+
+
+func _process(delta: float) -> void:
+	if _frozen:
+		return
+	var focus: Node3D = _buggy if (_buggy and _buggy.active) else (_horse if (_horse and _horse.active) else _player)
+	if focus == null:
+		return
+	var fp := focus.global_position
+	if fp.y >= PlayerController.ASTEROID_MIN_Y or fp.y < -6.0:
+		return
+
+	if delta > 0.001 and _prev_focus_pos != Vector3.ZERO:
+		_focus_vel = _focus_vel.lerp((fp - _prev_focus_pos) / delta, clampf(delta * 5.0, 0.0, 1.0))
+	_prev_focus_pos = fp
+
+	# Step incremental build queue inside strict per-frame budget
+	if not _building_queue.is_empty():
+		var next_id := _building_queue[0]
+		var nh := _hubs.get(next_id, null) as DesertHubBase
+		if nh == null or nh.step_build(BUILD_BUDGET_MS):
+			_building_queue.pop_front()
+			if nh and nh.is_built() and nh.is_hub_active():
+				_set_horizon_sector_vis(next_id, false)
+
+	_tick_accum -= delta
+	if _tick_accum > 0.0:
+		return
+	_tick_accum = 0.25
+	update_streaming(fp, false)
+
+
+func update_streaming(fp: Vector3, force_sync_current: bool = false) -> void:
+	var p2 := Vector2(fp.x, fp.z)
+	var r := p2.length()
+	var look_v := Vector2(_focus_vel.x, _focus_vel.z).limit_length(85.0) * 1.4
+	var p_look := p2 + look_v
+
+	# Force instant hub readiness when descending below Y=260m from comets over desert
+	var under_id := DesertMath.hub_id_at(fp.x, fp.z) if r >= 245.0 else ""
+	if (force_sync_current or (r >= 256.0 and fp.y < 260.0)) and under_id != "" and _hubs.has(under_id):
+		var uh := _hubs[under_id] as DesertHubBase
+		if not uh.is_built():
+			uh.finish_build_sync()
+		if not uh.is_hub_active():
+			uh.set_hub_active(true)
+			_set_horizon_sector_vis(under_id, false)
+
+	if r >= 256.0 and under_id != _last_hub_id:
+		_last_hub_id = under_id
+		if DesertMath.HUB_SPECS.has(under_id):
+			var sp: Dictionary = DesertMath.HUB_SPECS[under_id]
+			desert_hub_changed.emit(under_id, ConfigManager.t(str(sp["name_key"]), str(sp["name_fb"])))
+	elif r < 238.0 and _last_hub_id != "":
+		_last_hub_id = ""
+
+	# Rank all hubs by closest distance (with lookahead for loading fast vehicles!)
+	var want_load: Array[Dictionary] = []
+	for hid: String in _hubs.keys():
+		var h := _hubs[hid] as DesertHubBase
+		var d_cur := _dist_to_hub_sector(p2, h.spec)
+		var d_look := _dist_to_hub_sector(p_look, h.spec)
+		var d_load := minf(d_cur, d_look)
+		if d_load <= LOAD_MARGIN and r >= 150.0:
+			want_load.append({"id": hid, "d": d_load})
+		elif h.is_hub_active() and (d_cur >= UNLOAD_MARGIN or (r < 120.0 and fp.y > 40.0)):
+			h.set_hub_active(false)
+			_set_horizon_sector_vis(hid, true)
+			_active_order.erase(hid)
+
+	want_load.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
+	var keep_n := mini(MAX_ACTIVE_HUBS, want_load.size())
+	for i in range(keep_n):
+		var hid := str(want_load[i]["id"])
+		var h := _hubs[hid] as DesertHubBase
+		if h.is_built():
+			if not h.is_hub_active():
+				h.set_hub_active(true)
+				_set_horizon_sector_vis(hid, false)
+		elif not (hid in _building_queue):
+			h.start_build()
+			_building_queue.append(hid)
+		if not (hid in _active_order):
+			_active_order.append(hid)
+
+
+func _set_horizon_sector_vis(hid: String, vis: bool) -> void:
+	if _horizon_sectors.has(hid):
+		var mi := _horizon_sectors[hid] as MeshInstance3D
+		if is_instance_valid(mi):
+			mi.visible = vis
+
+
+func is_player_indoors(p: Vector3) -> bool:
+	for hid: String in _hubs.keys():
+		var h := _hubs[hid] as DesertHubBase
+		if h.is_hub_active() and h.is_player_indoors(p):
+			return true
+	return false
+
+
+func teleport_to_hub(hid: String, target_node: Node3D) -> bool:
+	if not _hubs.has(hid) or target_node == null:
+		return false
+	var h := _hubs[hid] as DesertHubBase
+	if not h.is_built():
+		h.finish_build_sync()
+	h.set_hub_active(true)
+	_set_horizon_sector_vis(hid, false)
+	var bp: Vector3 = h.spec["beacon"]
+	target_node.global_position = bp + Vector3(0.0, 0.3, 4.6)
+	if "velocity" in target_node:
+		target_node.set("velocity", Vector3.ZERO)
+	update_streaming(target_node.global_position, true)
+	return true
+
+
+func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
+	if prop_id == "desert_atoll_crown":
+		if get_seals_count() < 8:
+			return {"toast": ConfigManager.t("toast_atoll_locked", "Потрібно зібрати всі 8 Печаток Стихій (%d/8).") % get_seals_count()}
+		if _atoll_claimed:
+			return {"toast": ConfigManager.t("toast_atoll_done", "Скриню Корони Пустелі вже відкрито!")}
+		_atoll_claimed = true
+		if quests:
+			quests.record_step("desert_crown", "atoll_crown")
+		AudioSfx.play_fanfare()
+		return {"chips": 2000, "toast": ConfigManager.t("toast_atoll_claimed", "КОРОНА ПУСТЕЛІ! +2000 фішок!")}
+	if prop_id.begins_with("desert_summon_buggy_") and _buggy and player:
+		var fwd := -player.global_transform.basis.z
+		_buggy.summon_to(player.global_position + Vector3(3.2, 0.0, 2.2), atan2(-fwd.x, -fwd.z))
+		AudioSfx.play_powerup()
+		return {"toast": ConfigManager.t("toast_buggy_summoned", "Пустельний Багі подано поруч!")}
+	for hid: String in _hubs.keys():
+		var h := _hubs[hid] as DesertHubBase
+		if h.is_hub_active():
+			var res := h.handle_interact(prop_id, player, quests)
+			if not res.is_empty():
+				if int(res.get("chips", 0)) > 0:
+					chips_awarded.emit(int(res["chips"]))
+				if str(res.get("toast", "")) != "":
+					toast_requested.emit(str(res["toast"]))
+				if bool(res.get("enter_asteroid", false)):
+					enter_asteroid_requested.emit()
+				return res
+	return {}
+
+
+func get_save_state() -> Dictionary:
+	var h_map: Dictionary = {}
+	for hid: String in _hubs.keys():
+		h_map[hid] = (_hubs[hid] as DesertHubBase).get_save_state()
+	return {
+		"hubs": h_map,
+		"buggy": _buggy.get_save_state() if _buggy else {},
+		"horse": _horse.get_save_state() if _horse else {},
+		"atoll_claimed": _atoll_claimed
+	}
+
+
+func apply_save_state(st: Dictionary) -> void:
+	_atoll_claimed = bool(st.get("atoll_claimed", false))
+	var h_map: Dictionary = st.get("hubs", {}) as Dictionary if st.get("hubs", {}) is Dictionary else {}
+	for hid: String in _hubs.keys():
+		if h_map.has(hid) and h_map[hid] is Dictionary:
+			(_hubs[hid] as DesertHubBase).apply_save_state(h_map[hid] as Dictionary)
+	if _buggy and st.has("buggy") and st["buggy"] is Dictionary:
+		_buggy.apply_save_state(st["buggy"] as Dictionary)
+	if _horse and st.has("horse") and st["horse"] is Dictionary:
+		_horse.apply_save_state(st["horse"] as Dictionary)
+	_sync_atoll_unlock()

@@ -5,6 +5,7 @@ const QuestMgrScript := preload("res://scripts/autoload/quest_manager.gd")
 const IntroSplashScript := preload("res://scripts/ui/intro_splash.gd")
 const RouletteOverlayScript := preload("res://scripts/ui/roulette_overlay.gd")
 const GamesMapOverlayScript := preload("res://scripts/ui/games_map_overlay.gd")
+const RetroConsoleOverlayScript := preload("res://scripts/ui/retro_console_overlay.gd")
 
 var _world: WorldBuilder
 var _player: PlayerController
@@ -13,6 +14,7 @@ var _quests
 var _intro
 var _menu: CanvasLayer
 var _minigame_host: MinigameHost
+var _retro_console
 
 var _hud_layer: CanvasLayer
 var _prompt_panel: PanelContainer
@@ -43,6 +45,8 @@ var _bino_pitch: float = -0.10
 var _bino_zoom: float = 4.0
 
 var _is_driving: bool = false
+var _in_buggy: bool = false
+var _in_horse: bool = false
 var _transitioning: bool = false
 var _ufo_flight_runs: int = 0
 var _saved_cam_tf: Transform3D
@@ -157,6 +161,7 @@ func _ready() -> void:
 
 	_quests = QuestMgrScript.new()
 	_quests.state_changed.connect(_refresh_quest_ui)
+	_sync_vault_door_state(false, true)
 	_quests.quest_event.connect(func(msg: String, is_comp: bool):
 		_show_toast(msg)
 		if is_comp:
@@ -164,6 +169,17 @@ func _ready() -> void:
 		else:
 			AudioSfx.play_powerup()
 	)
+	if _world and _world.desert_manager:
+		var dm := _world.desert_manager
+		dm.set_quests(_quests)
+		dm.toast_requested.connect(func(msg: String): _show_toast(msg))
+		dm.chips_awarded.connect(func(amt: int): if _quests: _quests.add_chips(amt))
+		dm.enter_asteroid_requested.connect(func(): _enter_asteroid_from_ufo())
+		dm.desert_hub_changed.connect(func(_hid: String, hname: String): _show_toast(hname))
+		if dm.get_buggy():
+			dm.get_buggy().exit_requested.connect(_exit_buggy)
+		if dm.get_horse():
+			dm.get_horse().exit_requested.connect(_exit_horse)
 
 	_build_hud()
 	_build_binoculars()
@@ -277,6 +293,12 @@ func _ready() -> void:
 	_minigame_host.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_minigame_host)
 	_minigame_host.exit_requested.connect(_on_minigame_exit_requested)
+
+	_retro_console = RetroConsoleOverlayScript.new()
+	_retro_console.name = "RetroConsoleOverlay"
+	_retro_console.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_retro_console)
+	_retro_console.exit_requested.connect(_exit_retro_console)
 
 	var menu_script := load("res://scripts/ui/main_menu.gd") as GDScript
 	_menu = menu_script.new()
@@ -604,7 +626,7 @@ func _build_binoculars() -> void:
 	_bino_cam = Camera3D.new()
 	_bino_cam.name = "BinocularsCamera"
 	_bino_cam.position = Vector3(-20.1, 15.3, 0.0) # Right at West parapet edge overlooking valley, lakes & race track
-	_bino_cam.far = 900.0
+	_bino_cam.far = 6500.0
 	add_child(_bino_cam)
 
 	_bino_layer = CanvasLayer.new()
@@ -687,7 +709,7 @@ func _is_casino_indoors(p: Vector3) -> bool:
 
 
 func _sync_modal_controls(modal_open: bool) -> void:
-	if _player == null or _is_driving or _in_roulette or _in_binoculars or _minigame_host.is_active():
+	if _player == null or _is_driving or _in_roulette or _in_binoculars or _minigame_host.is_active() or (_retro_console and _retro_console.is_active()):
 		return
 	if _menu and _menu.visible:
 		return
@@ -718,7 +740,7 @@ func _set_games_map_filter(flt: int) -> void:
 
 
 func _launch_game_from_map(game_id: String) -> void:
-	if _transitioning or _minigame_host.is_active():
+	if _transitioning or _minigame_host.is_active() or (_retro_console and _retro_console.is_active()):
 		return
 	if _games_map_panel:
 		_games_map_panel.visible = false
@@ -818,7 +840,7 @@ func _process(delta: float) -> void:
 		_bino_cam.fov = clampf(72.0 / _bino_zoom, 5.0, 38.0)
 
 	if _world and _world.weather and _player:
-		var focus_node: Node3D = _race_car if (_is_driving and _race_car) else _player
+		var focus_node: Node3D = _race_car if (_is_driving and _race_car) else (_world.desert_manager.get_buggy() if (_in_buggy and _world.desert_manager) else (_world.desert_manager.get_horse() if (_in_horse and _world.desert_manager) else _player))
 		var p: Vector3 = focus_node.global_position
 		if _is_driving and _race_car:
 			RenderingServer.global_shader_parameter_set(&"sgt_player_position", p)
@@ -837,7 +859,8 @@ func _process(delta: float) -> void:
 				if not r_sp.is_empty() and bool(r_sp.get("is_loop", false)):
 					_quests.record_step("stunt_driver", "loop")
 
-		var deep_underground := p.y < -6.0
+		var in_val_main := DesertMath.is_in_valley_box(p.x, p.z)
+		var deep_underground := in_val_main and p.y < -6.0
 		var in_labyrinth := deep_underground and p.y >= -36.0
 		if deep_underground:
 			_was_deep_underground = true
@@ -865,7 +888,8 @@ func _process(delta: float) -> void:
 		if not _is_driving:
 			if _sky_hud_panel and _sky_hud_lbl:
 				var on_ast := _player.is_on_asteroid()
-				var show_sky: bool = (not deep_underground) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (on_ast or _player.is_sky_airborne() or _player.global_position.y >= 34.0)
+				var in_val_sky := DesertMath.is_in_valley_box(_player.global_position.x, _player.global_position.z)
+				var show_sky: bool = (not deep_underground) and (not _in_buggy) and (not _in_horse) and (not (_menu and _menu.visible)) and (not (_minigame_host and _minigame_host.is_active())) and (on_ast or _player.is_sky_airborne() or (in_val_sky and _player.global_position.y >= 34.0))
 				_sky_hud_panel.visible = show_sky
 				if show_sky and on_ast and _world.asteroid_realm:
 					var ast_m := int(round(_player.global_position.y - _world.asteroid_realm.ASTEROID_ORIGIN.y))
@@ -907,6 +931,8 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _menu == null or _minigame_host == null or _world == null:
 		return
+	if _retro_console and _retro_console.is_active():
+		return
 	if event is InputEventKey:
 		var hk := event as InputEventKey
 		if hk.pressed and not hk.echo:
@@ -924,6 +950,10 @@ func _input(event: InputEvent) -> void:
 	if _is_driving:
 		return
 
+	if _in_buggy:
+		_exit_buggy()
+	if _in_horse:
+		_exit_horse()
 	if _in_binoculars:
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			var mm := event as InputEventMouseMotion
@@ -1028,6 +1058,8 @@ func _abort_active_modes() -> void:
 	_transitioning = false
 	if _minigame_host and _minigame_host.is_active():
 		_minigame_host.close_game()
+	if _retro_console and _retro_console.is_active():
+		_retro_console.close_overlay()
 	_set_minigame_world_frozen(false)
 	if is_instance_valid(_player) and _player.get_camera():
 		_player.get_camera().position = Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)
@@ -1051,6 +1083,10 @@ func _abort_active_modes() -> void:
 		if _world and _world.casino_room:
 			_world.casino_room.update_roulette_chips({})
 		_active_roulette_bets.clear()
+	if _in_buggy:
+		_exit_buggy()
+	if _in_horse:
+		_exit_horse()
 	if _in_binoculars:
 		_in_binoculars = false
 		if _bino_layer:
@@ -1071,6 +1107,8 @@ func _get_save_zone_key() -> String:
 	var p := _player.global_position
 	if p.y >= PlayerController.ASTEROID_MIN_Y:
 		return "zone_asteroid"
+	if not DesertMath.is_in_valley_box(p.x, p.z):
+		return "zone_desert_%s" % DesertMath.hub_id_at(p.x, p.z)
 	if p.y < -36.0:
 		return "zone_lava"
 	if p.y < -6.0:
@@ -1102,6 +1140,8 @@ func quick_save() -> bool:
 		world_st["wildlife"] = _world.wildlife.get_save_state()
 	if _world and _world.asteroid_realm and _world.asteroid_realm.is_built():
 		world_st["asteroid"] = _world.asteroid_realm.get_save_state()
+	if _world and _world.desert_manager:
+		world_st["desert"] = _world.desert_manager.get_save_state()
 	var lab_st: Dictionary = _world.labyrinth.get_save_state() if (_world and _world.labyrinth and _world.labyrinth.has_method("get_save_state")) else {}
 	lab_st["entered_once"] = _labyrinth_entered_once
 	var payload := {
@@ -1167,12 +1207,15 @@ func quick_load(save_id: String = "") -> bool:
 				_world.asteroid_realm.apply_save_state(world_st["asteroid"] as Dictionary)
 			elif _world.asteroid_realm.is_built():
 				_world.asteroid_realm.reset_state()
+		if _world.desert_manager and world_st.has("desert"):
+			_world.desert_manager.apply_save_state(world_st["desert"] as Dictionary)
 	var lab_st: Dictionary = st.get("labyrinth", {}) as Dictionary
 	_labyrinth_entered_once = bool(lab_st.get("entered_once", false))
 	if _world and _world.labyrinth and _world.labyrinth.has_method("apply_save_state"):
 		_world.labyrinth.apply_save_state(lab_st)
 	if _quests:
 		_quests.apply_save_state(st.get("quests", {}) as Dictionary)
+	_sync_vault_door_state(false, true)
 
 	_player.apply_save_state(st.get("player", {}) as Dictionary)
 	var race_st: Dictionary = st.get("race", {}) as Dictionary
@@ -1209,7 +1252,7 @@ func quick_load(save_id: String = "") -> bool:
 	if _quest_hud_panel:
 		_quest_hud_panel.visible = false
 	var focus_pos: Vector3 = (_race_car as Node3D).global_position if (_is_driving and _race_car) else _player.global_position
-	_was_deep_underground = focus_pos.y < -6.0
+	_was_deep_underground = DesertMath.is_in_valley_box(focus_pos.x, focus_pos.z) and focus_pos.y < -6.0
 	if _was_deep_underground and _world and _world.labyrinth:
 		_labyrinth_entered_once = true
 		if _status_lbl:
@@ -1235,11 +1278,14 @@ func _on_new_game_requested() -> void:
 	if _quests:
 		_quests.apply_save_state({})
 	ConfigManager.clear_all_minigame_states()
+	if _retro_console:
+		_retro_console.clear_all_rom_states()
 	_labyrinth_entered_once = false
 	_last_altar_game_id = ""
 	_was_deep_underground = false
 	if _world and _world.casino_room:
 		_world.casino_room.apply_save_state({})
+	_sync_vault_door_state(false, true)
 	if _world and _world.ferris_wheel:
 		_world.ferris_wheel.apply_save_state({})
 	if _world and _world.race_track and _world.race_track.has_method("reset_state"):
@@ -1401,7 +1447,7 @@ func _on_race_completed(rank: int, _race_time: float) -> void:
 
 
 func _on_interact_prop_requested(prop_id: String) -> void:
-	if _transitioning or _minigame_host.is_active():
+	if _transitioning or _minigame_host.is_active() or (_retro_console and _retro_console.is_active()):
 		return
 	match prop_id:
 		"race_start":
@@ -1427,10 +1473,14 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 			if _quests: _quests.record_any("relic_amphora")
 			_show_toast(ConfigManager.t("toast_relic_amphora"))
 			AudioSfx.play_coin()
-		"relic_sapphire":
-			if _quests: _quests.record_any("relic_sapphire")
-			_show_toast(ConfigManager.t("toast_relic_sapphire"))
-			AudioSfx.play_coin()
+		"retro_console":
+			_open_retro_console()
+		"vault_door":
+			var played_vd: int = _quests.get_played_games_count() if _quests else 0
+			var req_vd := _get_vault_unlock_required()
+			if played_vd < req_vd:
+				_show_toast(ConfigManager.t("toast_vault_door_locked", "🔒 Сейф ретро ігор зачинено! Зіграйте ще у %d міні-ігор (%d/%d).") % [req_vd - played_vd, played_vd, req_vd])
+				AudioSfx.play_ui_click()
 		"slot_left":
 			if _world and _world.casino_room:
 				_show_toast(_world.casino_room.trigger_slot(0))
@@ -1590,6 +1640,14 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 						_flash_horror_overlay(Color(0.68, 0.32, 1.0, 0.45))
 						_show_toast(ConfigManager.t("toast_artifact_random_game") % [rname, art_bonus])
 						_open_minigame_world(rgid, null, false)
+			elif prop_id == "desert_enter_buggy" and _world and _world.desert_manager and _world.desert_manager.get_buggy():
+				_enter_buggy()
+			elif prop_id == "desert_enter_horse" and _world and _world.desert_manager and _world.desert_manager.get_horse():
+				_enter_horse()
+			elif prop_id.begins_with("desert_altar_"):
+				_open_minigame_world(prop_id.substr(13), null, false)
+			elif (prop_id.begins_with("hub_beacon_") or prop_id.begins_with("desert_") or prop_id.begins_with("s_") or prop_id.begins_with("e_") or prop_id.begins_with("n_") or prop_id.begins_with("w_") or prop_id.begins_with("se_") or prop_id.begins_with("sw_") or prop_id.begins_with("ne_") or prop_id.begins_with("nw_")) and _world and _world.desert_manager:
+				_world.desert_manager.handle_interact(prop_id, _player, _quests)
 			elif prop_id.begins_with("lab_game_altar_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_game_altar"):
 				var lres: Dictionary = _world.labyrinth.activate_game_altar(prop_id, _player)
 				if lres.is_empty():
@@ -1602,8 +1660,56 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 				_launch_random_minigame_from_altar(int(vres.get("bonus", 0)), Color(1.0, 0.40, 0.14, 0.48))
 
 
+func _get_vault_unlock_required() -> int:
+	return int(MinigameHost.GAME_SCRIPTS.size() / 2) + 1
+
+
+func _sync_vault_door_state(announce_unlock: bool = false, instant: bool = false) -> void:
+	if _world == null or _world.casino_room == null:
+		return
+	var req := _get_vault_unlock_required()
+	var played: int = _quests.get_played_games_count() if _quests else 0
+	var was_open: bool = _world.casino_room._vault_door_unlocked
+	_world.casino_room.set_vault_door_progress(played, req, instant)
+	if announce_unlock and not was_open and played >= req:
+		AudioSfx.play_fanfare()
+		_show_toast(ConfigManager.t("toast_vault_door_unlocked", "🔓 Сейф ретро ігор відчинено!"))
+
+
+func _open_retro_console() -> void:
+	if _transitioning or _retro_console == null or _retro_console.is_active() or _minigame_host.is_active() or _in_roulette or _in_binoculars or _is_driving:
+		return
+	_player.set_controls_active(false)
+	_player.velocity = Vector3.ZERO
+	_set_minigame_world_frozen(true)
+	_prompt_panel.visible = false
+	_status_lbl.visible = false
+	if _quest_hud_panel:
+		_quest_hud_panel.visible = false
+	if _games_map_panel:
+		_games_map_panel.visible = false
+	if _quest_journal_panel:
+		_quest_journal_panel.visible = false
+	_retro_console.open_overlay()
+	AudioSfx.play_switch()
+
+
+func _exit_retro_console() -> void:
+	if _retro_console == null:
+		return
+	_retro_console.close_overlay()
+	_set_minigame_world_frozen(false)
+	if is_instance_valid(_player):
+		_player.velocity = Vector3.ZERO
+		_player.set_controls_active(true)
+	_status_lbl.visible = false
+	if _quest_hud_panel:
+		_quest_hud_panel.visible = false
+	AudioSfx.play_switch()
+
+
 func _on_interact_painting_requested(painting_id: String) -> void:
-	if _transitioning or _minigame_host.is_active() or not _world or not _world.casino_room:
+	if _transitioning or _minigame_host.is_active() or (_retro_console and _retro_console.is_active()) or not _world or not _world.casino_room:
 		return
 	var info := _world.casino_room.get_painting_by_id(painting_id)
 	if info.is_empty():
@@ -1643,6 +1749,8 @@ func _set_minigame_world_frozen(frozen: bool) -> void:
 			_world.labyrinth.set_frozen(frozen)
 		if _world.lava_realm and _world.lava_realm.has_method("set_frozen"):
 			_world.lava_realm.set_frozen(frozen)
+		if _world.desert_manager and _world.desert_manager.has_method("set_frozen"):
+			_world.desert_manager.set_frozen(frozen)
 		if _world.sky3d:
 			if frozen:
 				_world.sky3d.pause()
@@ -1711,6 +1819,9 @@ func _open_minigame_world(game_id: String, frame_node: Node3D, is_casino_paintin
 		_player.set_controls_active(true)
 		_show_toast(ConfigManager.t("mg_open_failed", "Не вдалося відкрити гру: %s") % game_id)
 		return
+	if _quests and MinigameHost.GAME_SCRIPTS.has(game_id):
+		_quests.record_played_game(game_id)
+		_sync_vault_door_state(true)
 
 	var fade_out := create_tween()
 	fade_out.tween_property(_portal_overlay, "color:a", 0.0, 0.26)
@@ -1803,7 +1914,7 @@ func _on_slot_payout(chips_won: int, msg: String) -> void:
 
 
 func _enter_roulette_game() -> void:
-	if _transitioning or _in_roulette or _minigame_host.is_active() or _in_binoculars or _is_driving:
+	if _transitioning or _in_roulette or _minigame_host.is_active() or (_retro_console and _retro_console.is_active()) or _in_binoculars or _is_driving:
 		return
 	if _world == null or _world.casino_room == null:
 		return
@@ -1916,6 +2027,64 @@ func _exit_roulette_game() -> void:
 	_status_lbl.visible = false
 	if _quest_hud_panel:
 		_quest_hud_panel.visible = false
+
+
+func _enter_buggy() -> void:
+	if _in_buggy or _in_horse or _is_driving or _world == null or _world.desert_manager == null:
+		return
+	var bg := _world.desert_manager.get_buggy()
+	if bg == null:
+		return
+	_in_buggy = true
+	_player.set_controls_active(false)
+	_player.visible = false
+	_prompt_panel.visible = false
+	bg.enter_vehicle()
+	_show_toast(ConfigManager.t("toast_enter_buggy", "Пустельний Багі: WASD їзда, Shift нітро, V камера, E вихід."))
+
+
+func _exit_buggy() -> void:
+	if not _in_buggy or _world == null or _world.desert_manager == null:
+		return
+	var bg := _world.desert_manager.get_buggy()
+	_in_buggy = false
+	if bg:
+		var exit_p := bg.exit_vehicle()
+		_player.global_position = exit_p
+		_player.velocity = Vector3.ZERO
+	_player.visible = true
+	_player.get_camera().current = true
+	_player.set_controls_active(true)
+	_world.set_world_focus(_player, true)
+
+
+func _enter_horse() -> void:
+	if _in_buggy or _in_horse or _is_driving or _world == null or _world.desert_manager == null:
+		return
+	var hs := _world.desert_manager.get_horse()
+	if hs == null:
+		return
+	_in_horse = true
+	_player.set_controls_active(false)
+	_player.visible = false
+	_prompt_panel.visible = false
+	hs.enter_mount()
+	_show_toast(ConfigManager.t("toast_enter_horse", "Верхи на скакуні: WASD рух, Shift галоп, Пробіл стрибок, E злізти."))
+
+
+func _exit_horse() -> void:
+	if not _in_horse or _world == null or _world.desert_manager == null:
+		return
+	var hs := _world.desert_manager.get_horse()
+	_in_horse = false
+	if hs:
+		var exit_p := hs.exit_mount()
+		_player.global_position = exit_p
+		_player.velocity = Vector3.ZERO
+	_player.visible = true
+	_player.get_camera().current = true
+	_player.set_controls_active(true)
+	_world.set_world_focus(_player, true)
 
 
 func _enter_lava_from_portal() -> void:

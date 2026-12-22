@@ -272,6 +272,9 @@ func _run_checks() -> void:
 	if _want_group("sky"):
 		await _check_sky_and_comets(main, world, player)
 		if _failed: return
+	if _want_group("desert"):
+		await _check_desert_hubs(main, world, player)
+		if _failed: return
 	if _want_group("minigames"):
 		await _check_minigames_roundtrip(main, world, host)
 		if _failed: return
@@ -413,7 +416,146 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 		await get_tree().create_timer(0.03).timeout
 		tw_ak_x += 1
 	if not _check(not host.is_active() and absf(cam_chk.fov - 74.0) < 0.05 and cam_chk.position.distance_to(Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0)) < 0.01 and cam_chk.scale.distance_to(Vector3.ONE) < 0.01, "Arkanoid exit camera not restored (fov=%.2f pos=%s)" % [cam_chk.fov, str(cam_chk.position)]): return
-	print("[PASS] All 45 CasinoRoom stations reachable & Arkanoid camera restore verified")
+	# Verify codelock moved beside sudoku in Wine Cellar, and RetroConsoleStation replaced sapphire in Room 4
+	var su_pos: Vector3 = (world.casino_room.get_painting_by_id("sudoku")["node"] as Node3D).global_position
+	var cl_pos: Vector3 = (world.casino_room.get_painting_by_id("codelock")["node"] as Node3D).global_position
+	if not _check(su_pos.x < -6.8 and su_pos.z < 0.0 and cl_pos.x < -6.8 and cl_pos.z < 0.0 and su_pos.distance_to(cl_pos) >= 2.8, "Codelock must sit cleanly beside Sudoku in Wine Cellar (su=%s cl=%s)" % [su_pos, cl_pos]): return
+	var rc_node := world.casino_room.retro_console_node
+	if not _check(rc_node != null and rc_node.global_position.x < -6.8 and rc_node.global_position.z > 0.0, "RetroConsoleStation missing in Vault room"): return
+	var rc_target := rc_node.global_position + Vector3(0.0, 1.15, 0.0)
+	var rc_front := rc_node.global_transform.basis.z.normalized()
+	player.global_position = rc_target + rc_front * 1.85 - Vector3(0.0, PlayerController.EYE_HEIGHT - 0.55, 0.0)
+	player.velocity = Vector3.ZERO
+	var rc_dv := rc_target - (player.global_position + Vector3(0.0, PlayerController.EYE_HEIGHT, 0.0))
+	player.set_view_angles(atan2(-rc_dv.x, -rc_dv.z), atan2(rc_dv.y, sqrt(rc_dv.x * rc_dv.x + rc_dv.z * rc_dv.z)))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not _check(player._targeted_prop_id == "retro_console", "Retro console table unreachable from front (got '%s')" % player._targeted_prop_id): return
+	player._input(func_make_key(KEY_E, true))
+	var rc_ui = main._retro_console
+	if not _check(rc_ui != null and rc_ui.is_active() and rc_ui.get_rom_count() > 0, "Retro console overlay failed to open or scan roms (count=%d)" % (rc_ui.get_rom_count() if rc_ui else -1)): return
+	if not _check(ClassDB.class_exists("LibretroPlayer"), "LibretroPlayer GDExtension class missing"): return
+	var nes_sample := ""
+	var nes_rel := ""
+	var sega_sample := ""
+	var sega_rel := ""
+	var mdx_count := 0
+	var mdx_sample := ""
+	var mdx_rel := ""
+	for r_info: Dictionary in rc_ui.all_roms:
+		var rp := str(r_info["path"])
+		if rp.get_extension().to_lower() == "mdx":
+			mdx_count += 1
+			if mdx_sample == "":
+				mdx_sample = rp
+				mdx_rel = str(r_info["rel"])
+		if nes_sample == "" and r_info["system"] == "dendy":
+			nes_sample = rp
+			nes_rel = str(r_info["rel"])
+		elif sega_sample == "" and r_info["system"] == "sega" and rp.get_extension().to_lower() != "mdx":
+			sega_sample = rp
+			sega_rel = str(r_info["rel"])
+	if not _check(nes_sample != "" and sega_sample != "", "Expected Dendy & Sega ROMs in roms"): return
+	# Test global search field positioned above tabs and filtering both Dendy & Sega simultaneously
+	if not _check(rc_ui.search_edit.get_index() < rc_ui.system_tabs.get_parent().get_index(), "Global search field must sit above system tabs"): return
+	rc_ui.search_edit.text = "mario"
+	rc_ui._apply_filter()
+	if not _check(rc_ui._dendy_match > 0 and rc_ui._sega_match > 0 and rc_ui.system_tabs.get_tab_title(0) == "Dendy (%d)" % rc_ui._dendy_match and rc_ui.system_tabs.get_tab_title(1) == "Sega (%d)" % rc_ui._sega_match, "Global search failed to update both Dendy & Sega tabs"): return
+	rc_ui.search_edit.text = ""
+	rc_ui._apply_filter()
+	# Verify decrypted .mdx ROM launches cleanly in BlastEm if any .mdx remains after deduplication
+	if mdx_sample != "":
+		rc_ui._launch_rom(mdx_sample, mdx_rel)
+		if not _check(rc_ui._is_rom_loaded() and rc_ui.screen.texture != null, "MDX ROM failed to decrypt/load: " + mdx_sample): return
+		rc_ui._input(func_make_key(KEY_ESCAPE, true))
+	# Test button labels & help strings include F6/F10
+	if not _check(rc_ui.save_btn.text.contains("F6") and rc_ui.load_btn.text.contains("F10") and rc_ui.side_hint.text.contains("F6") and rc_ui.side_hint.text.contains("F10"), "Retro console buttons/hints missing F6/F10 labels"): return
+	# Test Favorites per console + persistence + separate Favorites subfolder tab + right-hand star column
+	if not _check(rc_ui.rom_tree.columns == 2, "Retro console list must have 2 columns (title + star)"): return
+	rc_ui.clear_all_rom_states()
+	var fav_path_t: String = rc_ui._get_favorites_path()
+	if FileAccess.file_exists(fav_path_t):
+		DirAccess.remove_absolute(fav_path_t)
+	rc_ui._favorites.clear()
+	if not _check(rc_ui.toggle_favorite(nes_rel) and rc_ui.toggle_favorite(sega_rel), "Failed to favorite sample ROMs"): return
+	if not _check(rc_ui.get_favorite_count("dendy") == 1 and rc_ui.get_favorite_count("sega") == 1, "Favorites must be tracked separately for Dendy and Sega"): return
+	rc_ui._favorites.clear()
+	rc_ui._load_favorites()
+	if not _check(rc_ui.is_favorite(nes_rel) and rc_ui.is_favorite(sega_rel), "Favorites did not persist to retro_favorites.cfg"): return
+	rc_ui.system_tabs.current_tab = 0
+	rc_ui.folder_tabs.current_tab = 1
+	rc_ui._apply_filter()
+	if not _check(rc_ui.filtered_roms.size() == 1 and rc_ui.rom_tree.get_root().get_first_child().get_text(1) == "★", "Dendy Favorites subfolder tab/star mismatch"): return
+	rc_ui.system_tabs.current_tab = 1
+	rc_ui._apply_filter()
+	if not _check(rc_ui.filtered_roms.size() == 1 and rc_ui.rom_tree.get_root().get_first_child().get_text(1) == "★", "Sega Favorites subfolder tab/star mismatch"): return
+	# Test per-ROM persistent save state via F6/F10 across ROM restart + separate states + New Game reset
+	rc_ui._launch_rom(nes_sample, nes_rel)
+	if not _check(rc_ui._is_rom_loaded() and rc_ui.screen.texture != null, "Dendy ROM failed to load/render: " + nes_sample): return
+	rc_ui._input(func_make_key(KEY_F6, true))
+	if not _check(rc_ui.has_saved_state(nes_rel) and (rc_ui.status_label.text.contains("saved") or rc_ui.status_label.text.contains("збережено")), "F6 failed to persist Dendy ROM save state"): return
+	rc_ui._input(func_make_key(KEY_ESCAPE, true))
+	if not _check(rc_ui.is_active() and not rc_ui._is_rom_loaded(), "Esc during retro game should return to game list"): return
+	rc_ui._launch_rom(sega_sample, sega_rel)
+	if not _check(rc_ui._is_rom_loaded() and rc_ui.screen.texture != null, "Sega ROM failed to load/render: " + sega_sample): return
+	if not _check(not rc_ui.has_saved_state(sega_rel) and rc_ui.saved_state.is_empty(), "Dendy save state leaked into Sega ROM"): return
+	rc_ui._input(func_make_key(KEY_ESCAPE, true))
+	rc_ui._launch_rom(nes_sample, nes_rel)
+	if not _check(not rc_ui.saved_state.is_empty(), "Dendy save state missing after ROM restart"): return
+	rc_ui._input(func_make_key(KEY_F10, true))
+	if not _check(rc_ui.status_label.text.contains("loaded") or rc_ui.status_label.text.contains("відновлено"), "F10 failed to load persisted Dendy save state"): return
+	rc_ui._input(func_make_key(KEY_ESCAPE, true))
+	rc_ui.clear_all_rom_states()
+	if not _check(not rc_ui.has_saved_state(nes_rel) and rc_ui.is_favorite(nes_rel), "clear_all_rom_states must clear .sav files without wiping favorites"): return
+	if FileAccess.file_exists(fav_path_t):
+		DirAccess.remove_absolute(fav_path_t)
+	rc_ui._favorites.clear()
+	rc_ui.folder_tabs.current_tab = 0
+	rc_ui.system_tabs.current_tab = 0
+	rc_ui._update_tab_ui()
+	rc_ui._apply_filter()
+	rc_ui._input(func_make_key(KEY_ESCAPE, true))
+	if not _check(not rc_ui.is_active() and player.controls_enabled, "Esc from retro game list should close overlay & restore controls"): return
+	var prev_lang_rc := ConfigManager.get_current_language()
+	ConfigManager.set_language("uk", false)
+	if not _check(ConfigManager.t("sign_vault").contains("СЕЙФ РЕТРО ІГОР") and not ConfigManager.t("sign_vault").contains("КОД"), "Ukrainian sign_vault mismatch: " + ConfigManager.t("sign_vault")): return
+	ConfigManager.set_language("en", false)
+	if not _check(ConfigManager.t("sign_vault").to_upper().contains("RETRO GAMES SAFE") and not ConfigManager.t("sign_vault").to_upper().contains("CODE"), "English sign_vault mismatch: " + ConfigManager.t("sign_vault")): return
+	ConfigManager.set_language(prev_lang_rc, false)
+	# Verify connecting passage between Wine Cellar & Safe is sealed and sliding doors require > half of minigames
+	var wall_q := PhysicsRayQueryParameters3D.create(
+		world.casino_room.to_global(Vector3(-14.6, -2.5, -1.5)),
+		world.casino_room.to_global(Vector3(-14.6, -2.5, 1.5)),
+		1
+	)
+	if not _check(not player.get_world_3d().direct_space_state.intersect_ray(wall_q).is_empty(), "Passage between Wine Cellar and Retro Games Safe must be sealed"): return
+	var cr_vd := world.casino_room
+	var req_vd: int = main._get_vault_unlock_required()
+	if not _check(req_vd == int(MinigameHost.GAME_SCRIPTS.size() / 2) + 1 and not cr_vd._vault_door_unlocked and not cr_vd._vault_door_prompt_shape.disabled, "Vault sliding door must start locked (req=%d)" % req_vd): return
+	var left_closed_z: float = cr_vd._vault_door_left.position.z
+	var right_closed_z: float = cr_vd._vault_door_right.position.z
+	var vd_keys: Array = MinigameHost.GAME_SCRIPTS.keys()
+	for gi in range(req_vd - 1):
+		main._quests.record_played_game(str(vd_keys[gi]))
+	main._sync_vault_door_state(false, true)
+	if not _check(not cr_vd._vault_door_unlocked and is_equal_approx(cr_vd._vault_door_left.position.z, left_closed_z), "Vault door must stay locked at %d/%d games" % [req_vd - 1, req_vd]): return
+	main._quests.record_played_game(str(vd_keys[req_vd - 1]))
+	main._sync_vault_door_state(false, false)
+	for _df in range(90):
+		cr_vd._process(0.02)
+	if not _check(cr_vd._vault_door_unlocked and cr_vd._vault_door_prompt_shape.disabled and cr_vd._vault_door_left.position.z < left_closed_z - 1.4 and cr_vd._vault_door_right.position.z > right_closed_z + 1.4, "Sliding vault doors failed to open after playing > half of minigames"): return
+	await get_tree().physics_frame
+	var open_q := PhysicsRayQueryParameters3D.create(
+		world.casino_room.to_global(Vector3(-5.5, -2.5, 4.15)),
+		world.casino_room.to_global(Vector3(-8.2, -2.5, 4.15)),
+		1
+	)
+	if not _check(player.get_world_3d().direct_space_state.intersect_ray(open_q).is_empty(), "Unlocked sliding door left collision blocking doorway"): return
+	main._quests.apply_save_state({})
+	main._sync_vault_door_state(false, true)
+	if not _check(not cr_vd._vault_door_unlocked and is_equal_approx(cr_vd._vault_door_left.position.z, left_closed_z), "New Game reset failed to re-lock vault sliding doors"): return
+	print("[PASS] All 45 CasinoRoom stations, moved codelock, RetroConsole (count=%d), sealed safe & sliding doors verified" % rc_ui.get_rom_count())
 
 	# Verify walking cleanly up Basement stairs & Mansard stairs WITHOUT jumping
 	player.global_position = Vector3(14.5, 2.08, 6.6)
@@ -1445,15 +1587,16 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	var cb_feet: Array[Vector3] = player.get_body_rig().get_feet_positions()
 	if not _check(player.is_on_floor() and player.global_position.y >= cb_base_h + 0.14 and cb_feet[0].y >= 0.01, "Player/feet sank under CobblestoneRoadMesh (py=%.3f terrain=%.3f foot_y=%.3f)" % [player.global_position.y, cb_base_h, cb_feet[0].y]): return
 
-	# World Boundary smooth 180-degree turnaround & inward pushback
+	# World Boundary smooth 180-degree turnaround & inward pushback at radial ocean shoreline
 	player._boundary_cd = 0.0
 	player._boundary_turn_t = 0.0
-	player._yaw = -PI * 0.5 # Facing East (+X toward valley border)
-	player.global_position = Vector3(225.0, world.sample_height(225.0, 0.0) + 0.5, 0.0)
+	player._yaw = -PI * 0.5 # Facing East (+X toward ocean border)
+	var b_test_r := DesertMath.coast_radius(Vector2.RIGHT) + 92.0
+	player.global_position = Vector3(b_test_r, DesertMath.OCEAN_Y + 0.4, 0.0)
 	player.velocity = Vector3.ZERO
 	for _bf in range(52):
 		await get_tree().physics_frame
-	if not _check(player.global_position.x < 221.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Boundary 180° turnaround & inward pushback failed: x=%.2f yaw=%.2f" % [player.global_position.x, player._yaw]): return
+	if not _check(player.global_position.x < b_test_r - 2.0 and absf(cos(player._yaw - PI * 0.5)) > 0.5, "Ocean boundary 180° turnaround & inward pushback failed: x=%.2f target<%.2f yaw=%.2f" % [player.global_position.x, b_test_r - 2.0, player._yaw]): return
 
 	# Underground Horror Labyrinth under East Basement Stairs + Strict Zone Culling & Maze Occluder
 	if not _check(world.terrain.data.get_control_hole(Vector3(14.5, 0.0, -5.0)), "Terrain3D stairwell hole missing at Labyrinth entrance"): return
@@ -1564,7 +1707,17 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	world.weather.sync_visuals_now(false)
 	for _rf3 in range(2):
 		await get_tree().process_frame
-	var desert_aabb: AABB = world._desert_horizon.get_aabb()
+	var desert_aabb := AABB()
+	var has_daabb := false
+	if world._desert_horizon is MeshInstance3D:
+		desert_aabb = (world._desert_horizon as MeshInstance3D).get_aabb()
+		has_daabb = true
+	else:
+		for ch in world._desert_horizon.get_children():
+			if ch is MeshInstance3D:
+				var ca := (ch as MeshInstance3D).get_aabb()
+				desert_aabb = desert_aabb.merge(ca) if has_daabb else ca
+				has_daabb = true
 	if not _check(world._desert_horizon.visible, "Desert horizon mesh must become visible outdoors"): return
 	if not _check(desert_aabb.position.x < -1500.0 and desert_aabb.end.x > 1500.0 and desert_aabb.position.z < -1500.0 and desert_aabb.end.z > 1500.0, "Desert horizon mesh must surround the entire valley beyond TERRAIN_HALF (aabb=%s)" % str(desert_aabb)): return
 	if not _check(ug_env.fog_mode == Environment.FOG_MODE_DEPTH and ug_env.fog_depth_end >= 520.0, "Outdoor clear horizon fog must keep surrounding desert dunes visible (end=%.1f)" % ug_env.fog_depth_end): return
@@ -1879,7 +2032,17 @@ func _check_sky_and_comets(main: Node, world: WorldBuilder, player: PlayerContro
 	world.set_world_focus(player, true)
 	world.weather.sync_visuals_now(true)
 	var sky_env: Environment = world.sky3d.environment
-	var desert_aabb: AABB = world._desert_horizon.get_aabb()
+	var desert_aabb := AABB()
+	var has_daabb := false
+	if world._desert_horizon is MeshInstance3D:
+		desert_aabb = (world._desert_horizon as MeshInstance3D).get_aabb()
+		has_daabb = true
+	else:
+		for ch in world._desert_horizon.get_children():
+			if ch is MeshInstance3D:
+				var ca := (ch as MeshInstance3D).get_aabb()
+				desert_aabb = desert_aabb.merge(ca) if has_daabb else ca
+				has_daabb = true
 	var ocean_aabb: AABB = world._ocean_horizon.get_aabb()
 	var high_far := player.get_camera().far
 	if not _check(desert_aabb.size.x >= 5600.0 and is_instance_valid(world._ocean_horizon) and ocean_aabb.size.x >= 32000.0 and high_far >= 4500.0 and high_far < ocean_aabb.size.x * 0.45 and sky_env.fog_depth_end < high_far, "Endless OceanHorizon must surround desert continent well beyond high-altitude camera far plane (desert=%.0f ocean=%.0f far=%.0f fog_end=%.0f)" % [desert_aabb.size.x, ocean_aabb.size.x, high_far, sky_env.fog_depth_end]): return
@@ -3574,3 +3737,35 @@ func _check_minigames_roundtrip(main: Node, world: WorldBuilder, host: MinigameH
 	ConfigManager.set_language(saved_lang, false)
 
 	print("[PASS] Two-Player Mode (WASD+Space vs Arrows+RightCtrl/KP_0), Modern UI & Opponent Selector verified across all games!")
+
+
+func _check_desert_hubs(main: Node, world: WorldBuilder, player: PlayerController) -> void:
+	var dm := world.desert_manager
+	if not _check(dm != null, "DesertHubManager missing on WorldBuilder"): return
+	if not _check(dm.get_all_hubs().size() == 8, "Expected 8 Desert Hubs, got %d" % dm.get_all_hubs().size()): return
+	if not _check(dm.get_buggy() != null and dm.get_horse() != null, "DesertBuggy or DesertHorse missing"): return
+	for hid: String in DesertMath.HUB_IDS:
+		var h: DesertHubBase = dm.get_hub(hid)
+		if not _check(h != null and h.get_proxy_node() != null, "Hub proxy missing: " + hid): return
+		var ok := dm.teleport_to_hub(hid, player)
+		await get_tree().process_frame
+		if not _check(ok and h.is_built() and h.is_hub_active(), "Hub failed to stream active: " + hid): return
+		if not _check(dm.get_active_hub_count() <= 3, "Exceeded max active hubs budget (%d)" % dm.get_active_hub_count()): return
+		var zone_k := str(main._get_save_zone_key())
+		if not _check(zone_k == "zone_desert_" + hid, "Wrong save zone key on hub %s: %s" % [hid, zone_k]): return
+	# Verify desert mesa altitude never triggers Sky Luna-Park HUD or Valley underground cull
+	dm.teleport_to_hub("e", player)
+	player.global_position = Vector3(780.0, 48.0, 0.0)
+	await get_tree().process_frame
+	if not _check(world.sky3d.sun != null and not world._underground_culled, "Desert mesa wrongly triggered underground cull"): return
+	if not _check(is_equal_approx(DesertMath.get_water_level_at(0.0, 0.0), 1.6), "Valley water level mismatch"): return
+	if not _check(is_equal_approx(DesertMath.get_water_level_at(1180.0, 1180.0), 2.4), "Oasis lagoon water level mismatch"): return
+	if not _check(is_equal_approx(DesertMath.get_water_level_at(1900.0, 0.0), 0.25), "Ocean water level mismatch"): return
+	var sh := dm.get_hub("s") as DesertHubBase
+	dm.teleport_to_hub("s", player)
+	dm.handle_interact("hub_beacon_s", player, main._quests)
+	var sv_st := dm.get_save_state()
+	sh._beacon_unlocked = false
+	dm.apply_save_state(sv_st)
+	if not _check(sh.is_beacon_unlocked(), "Desert save/load failed to restore hub beacon"): return
+	print("[PASS] Desert Hubs (8 streaming hubs, proxy/active culling, buggy/horse, water levels, saves)")

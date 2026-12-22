@@ -250,8 +250,8 @@ func _make_alpine_granite_texture() -> ImageTexture:
 
 
 func _build_materials() -> void:
-	var loaded_rock := load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D
-	var loaded_nrm := load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D
+	var loaded_rock := load("res://assets/textures/terrain_2k/cliff_alb_ht.png") as Texture2D
+	var loaded_nrm := load("res://assets/textures/terrain_2k/cliff_nrm_rgh.png") as Texture2D
 	_rock_tex = loaded_rock if loaded_rock != null else _make_alpine_granite_texture()
 
 	# Local+World Triplanar PBR Cosmic Granite & Snow-Frost Shader with Normal + Roughness!

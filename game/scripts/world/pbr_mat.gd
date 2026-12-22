@@ -6,10 +6,44 @@ extends RefCounted
 ## ensuring normal, roughness, metallic, and AO maps are always bound when present.
 
 static var _tex_cache: Dictionary = {}
+static var _mat_cache: Dictionary = {}
 
 
 static func clear_cache() -> void:
 	_tex_cache.clear()
+	_mat_cache.clear()
+
+
+static func make_shared(
+	folder: String,
+	tint: Color = Color.WHITE,
+	uv_scale: Vector3 = Vector3.ONE,
+	rough_mult: float = 1.0,
+	metal: float = 0.0,
+	triplanar: bool = false,
+	normal_scale: float = 0.85
+) -> StandardMaterial3D:
+	var key := "%s|%s|%.3f,%.3f,%.3f|%.3f|%.3f|%d|%.3f" % [
+		folder, tint.to_html(true), uv_scale.x, uv_scale.y, uv_scale.z,
+		rough_mult, metal, 1 if triplanar else 0, normal_scale
+	]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var m := make(folder, tint, uv_scale, rough_mult, metal, triplanar, normal_scale)
+	_mat_cache[key] = m
+	return m
+
+
+static func make_proxy_mat(rough: float = 0.90, metal: float = 0.04) -> StandardMaterial3D:
+	var key := "__proxy__|%.3f|%.3f" % [rough, metal]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = rough
+	m.metallic = metal
+	_mat_cache[key] = m
+	return m
 
 
 static func _load_tex(base_dir: String, slot: String, ext: String) -> Texture2D:

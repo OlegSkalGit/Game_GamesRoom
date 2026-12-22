@@ -7,6 +7,7 @@ const BasementLabyrinthScript := preload("res://scripts/world/basement_labyrinth
 const LavaRealmScript := preload("res://scripts/world/lava_realm.gd")
 const AsteroidRealmScript := preload("res://scripts/world/asteroid_realm.gd")
 const SkyCloudsScript := preload("res://scripts/world/sky_clouds.gd")
+const DesertHubManagerScript := preload("res://scripts/world/desert_hub_manager.gd")
 
 const WATER_LEVEL := 1.6
 const TERRAIN_HALF := 256.0
@@ -24,6 +25,8 @@ var asteroid_realm
 var race_track
 var ferris_wheel
 var sky_clouds
+var desert_manager: DesertHubManager
+var _valley_detail_culled: bool = false
 var _reflection_probe: ReflectionProbe
 
 var _noise_hills: FastNoiseLite
@@ -43,7 +46,7 @@ var _tree_lod1_mms: Array[MultiMeshInstance3D] = []
 var _tree_sprite_mms: Array[MultiMeshInstance3D] = []
 var _tree_shadow_mms: Array[MultiMeshInstance3D] = []
 var _weather_orb: MeshInstance3D
-var _desert_horizon: MeshInstance3D
+var _desert_horizon: Node3D
 var _ocean_horizon: MeshInstance3D
 var _ocean_mat: ShaderMaterial
 var _road_bulb_mat: StandardMaterial3D
@@ -96,7 +99,11 @@ func build_world(player: Node3D, yield_frames: bool = false) -> void:
 
 	_build_lakes_and_rocks()
 	_build_cobblestone_and_trails()
-	_build_desert_horizon()
+	_build_ocean_horizon(Vector2(-0.5, -0.5))
+	desert_manager = DesertHubManagerScript.new()
+	add_child(desert_manager)
+	desert_manager.setup(player, Callable(self, "sample_height"), Callable(self, "_sample_procedural_height"))
+	_desert_horizon = desert_manager.get_node_or_null("HorizonSectors") as Node3D
 	if yield_frames:
 		await get_tree().process_frame
 	_build_cosmo_forest()
@@ -165,6 +172,7 @@ func _exit_tree() -> void:
 	_foliage_mats.clear()
 	_t3d_noise_tex = null
 	_ocean_mat = null
+	PbrMat.clear_cache()
 
 
 func set_world_focus(target: Node3D, snap_now: bool = false) -> void:
@@ -212,15 +220,16 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 			casino_room.visible = true
 			casino_room.set_process(true)
 
-	# 0. Show Volcanic Lava dimension ONLY below -36m and disable it completely everywhere else
-	var in_lava := (not in_asteroid) and p_pos.y < -36.0
+	var in_valley := DesertMath.is_in_valley_box(p_pos.x, p_pos.z)
+	# 0. Show Volcanic Lava dimension ONLY below -36m inside the Valley and disable it everywhere else
+	var in_lava := (not in_asteroid) and in_valley and p_pos.y < -36.0
 	if is_instance_valid(lava_realm) and (in_lava != _lava_visible or lava_realm.visible != in_lava):
 		_lava_visible = in_lava
 		lava_realm.set_zone_active(in_lava)
 
-	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it or near East Basement tunnel mouth (never inside Lava/Asteroid!)
-	var in_lab_or_shaft := (not in_asteroid) and (not in_lava) and (p_pos.y < -1.5)
-	var near_lab_stairs := (not in_asteroid) and (not in_lava) and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
+	# 1. Show dungeon (BasementLabyrinth) + LabStairTunnel ONLY inside/descending it in the Valley
+	var in_lab_or_shaft := (not in_asteroid) and (not in_lava) and in_valley and (p_pos.y < -1.5)
+	var near_lab_stairs := (not in_asteroid) and (not in_lava) and in_valley and (p_pos.y < 5.6 and p_pos.x > 2.5 and p_pos.x < 21.5 and p_pos.z > -10.5 and p_pos.z < 9.5)
 	var want_lab := in_lab_or_shaft or near_lab_stairs
 	if is_instance_valid(labyrinth) and (want_lab != _labyrinth_visible or labyrinth.visible != want_lab):
 		if want_lab and labyrinth.has_method("ensure_built"):
@@ -257,14 +266,29 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		if want_bsm_cull != _basement_ext_culled:
 			_set_basement_heavy_cull(want_bsm_cull)
 
-	# 4. Snap Terrain3D clipmap back to high-detail LOD0 when descending from sky onto ground,
-	#    and adjust camera far plane dynamically by zone, view distance, and sky/comet/asteroid altitude.
-	if not in_asteroid:
+	# 4. Snap Terrain3D clipmap back to high-detail LOD0 when descending from sky onto ground inside Valley
+	if (not in_asteroid) and in_valley:
 		_peak_sky_y = maxf(_peak_sky_y, p_pos.y)
 		if p_pos.y < 34.0 and _peak_sky_y >= 46.0 and not _underground_culled and not _basement_ext_culled:
 			_peak_sky_y = p_pos.y
 			if terrain and terrain.has_method(&"snap"):
 				terrain.call(&"snap")
+	# 5. Distance-cull heavy small Valley flora when far out in the Desert (keeps Casino/Trees/Ferris/Sky visible!)
+	if not _underground_culled and not _basement_ext_culled and not in_asteroid:
+		var r_xz := Vector2(p_pos.x, p_pos.z).length()
+		var want_vd_cull := r_xz > 380.0
+		if want_vd_cull != _valley_detail_culled:
+			_valley_detail_culled = want_vd_cull
+			var fl_vis := not want_vd_cull
+			for mm_arr in [_simple_grass_chunks, _grass_clump_mms, _fern_mms, _flower_mms, _bush_mms]:
+				for m_n: Node3D in mm_arr:
+					if is_instance_valid(m_n):
+						m_n.visible = fl_vis
+			if is_instance_valid(_reed_mm):
+				_reed_mm.visible = fl_vis
+			if is_instance_valid(wildlife):
+				wildlife.visible = fl_vis
+				wildlife.set_process(fl_vis)
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
@@ -299,6 +323,9 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 		_weather_orb.visible = ext_vis
 	if is_instance_valid(_desert_horizon):
 		_desert_horizon.visible = ext_vis
+	if is_instance_valid(desert_manager):
+		desert_manager.visible = ext_vis
+		desert_manager.set_process(ext_vis)
 	if is_instance_valid(_ocean_horizon):
 		_ocean_horizon.visible = ext_vis
 	if is_instance_valid(_reflection_probe):
@@ -471,6 +498,8 @@ func _is_near_road_or_track(x: float, z: float, margin: float = 4.5, clear_trail
 				return true
 		if Vector2(x + 42.0, z + 18.0).length() < 4.8 or Vector2(x + 30.0, z - 8.0).length() < 2.2 or Vector2(x - 40.0, z - 22.0).length() < 2.2:
 			return true
+	if DesertMath.is_near_pass(x, z, 3.5):
+		return true
 	if Vector2(x + 16.0, z - 68.0).length() < 16.0 + margin:
 		return true
 	if Vector2(x - FERRIS_POS.x, z - FERRIS_POS.y).length() < 15.5 + margin:
@@ -494,6 +523,8 @@ func _is_near_road_or_track(x: float, z: float, margin: float = 4.5, clear_trail
 
 
 func sample_height(x: float, z: float) -> float:
+	if not DesertMath.is_in_valley_box(x, z):
+		return DesertMath.sample_desert_height(x, z)
 	if _baked_track_heights.size() == 512 * 512:
 		var fx := clampf(x + TERRAIN_HALF, 0.0, 510.999)
 		var fz := clampf(z + TERRAIN_HALF, 0.0, 510.999)
@@ -568,6 +599,11 @@ func _sample_procedural_height(x: float, z: float) -> float:
 	# Scenic West Hill to the left of Casino for the climbable Ferris Wheel (-56, 32)
 	var d_ferris := Vector2(x - FERRIS_POS.x, z - FERRIS_POS.y).length()
 	h = lerpf(h, FERRIS_HILL_H, smoothstep_inv(8.0, 26.0, d_ferris))
+
+	# Carve 4 open Valley exit corridors cleanly beneath elevated sections of race_track.gd
+	var pass_c := DesertMath.pass_carve_sample(x, z)
+	if pass_c.x > 0.001:
+		h = lerpf(h, pass_c.y, pass_c.x)
 
 	return h
 
@@ -782,14 +818,10 @@ func _build_terrain3d(player: Node3D) -> void:
 		ta_grass.albedo_color = Color(0.64, 0.76, 0.50)
 		floor_pair = [ta_grass.albedo_texture, ta_grass.normal_texture]
 	else:
-		floor_pair = _pack_polyhaven_terrain_pair("forrest_ground_01")
+		floor_pair = _pack_polyhaven_terrain_pair("coast_sand_01")
 		if floor_pair.size() == 2:
 			ta_grass.albedo_texture = floor_pair[0]
 			ta_grass.normal_texture = floor_pair[1]
-			ta_grass.albedo_color = Color(0.60, 0.72, 0.46)
-		else:
-			ta_grass.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png", t3d_sz)
-			ta_grass.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png", t3d_sz)
 			ta_grass.albedo_color = Color(0.55, 0.68, 0.42)
 	ta_grass.uv_scale = 0.16
 	ta_grass.normal_depth = 1.20
@@ -807,9 +839,11 @@ func _build_terrain3d(player: Node3D) -> void:
 		ta_rock.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/cliff_nrm_rgh.png") as Texture2D, "cliff_nrm_rgh", t3d_sz)
 		ta_rock.albedo_color = Color(0.76, 0.74, 0.70)
 	else:
-		ta_rock.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_alb_ht.png") as Texture2D, "rock023_alb_ht.png", t3d_sz)
-		ta_rock.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/rock023_nrm_rgh.png") as Texture2D, "rock023_nrm_rgh.png", t3d_sz)
-		ta_rock.albedo_color = Color(0.50, 0.48, 0.45)
+		var rock_pair := _pack_polyhaven_terrain_pair("rock_cliff")
+		if rock_pair.size() == 2:
+			ta_rock.albedo_texture = rock_pair[0]
+			ta_rock.normal_texture = rock_pair[1]
+			ta_rock.albedo_color = Color(0.76, 0.74, 0.70)
 	ta_rock.uv_scale = 0.10
 	ta_rock.normal_depth = 1.30
 	ta_rock.ao_strength = 0.70
@@ -852,9 +886,9 @@ func _build_terrain3d(player: Node3D) -> void:
 		ta_moss.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/moss_alb_ht.png") as Texture2D, "moss_alb_ht", t3d_sz)
 		ta_moss.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain_2k/moss_nrm_rgh.png") as Texture2D, "moss_nrm_rgh", t3d_sz)
 		ta_moss.albedo_color = Color(0.76, 0.88, 0.66)
-	else:
-		ta_moss.albedo_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_alb_ht.png") as Texture2D, "ground037_alb_ht.png", t3d_sz)
-		ta_moss.normal_texture = _ensure_t3d_image_tex(load("res://assets/textures/terrain/ground037_nrm_rgh.png") as Texture2D, "ground037_nrm_rgh.png", t3d_sz)
+	elif floor_pair.size() == 2:
+		ta_moss.albedo_texture = floor_pair[0]
+		ta_moss.normal_texture = floor_pair[1]
 		ta_moss.albedo_color = Color(0.52, 0.68, 0.38)
 	ta_moss.uv_scale = 0.14
 	ta_moss.normal_depth = 1.20
@@ -1065,47 +1099,13 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			st.add_index(i11)
 			st.add_index(i10)
 
-	var shader := Shader.new()
-	shader.code = """shader_type spatial;
-uniform float day_k = 1.0;
-uniform vec3 horizon_tint = vec3(0.40, 0.72, 0.98);
-varying vec3 world_pos;
-
-void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	float dist = length(world_pos.xz);
-	float near_detail = 1.0 - smoothstep(1900.0, 7500.0, dist);
-	vec2 p = world_pos.xz;
-	float w1 = sin(p.x * 0.055 + p.y * 0.032 + TIME * 1.15);
-	float w2 = cos(p.x * -0.042 + p.y * 0.068 - TIME * 0.92);
-	float w3 = sin(p.x * 0.14 - p.y * 0.11 + TIME * 1.75) * 0.45;
-	vec3 wave_n = normalize(vec3((w1 + w3) * 0.065 * near_detail, 1.0, (w2 - w3) * 0.065 * near_detail));
-	NORMAL = normalize((VIEW_MATRIX * vec4(wave_n, 0.0)).xyz);
-
-	float offshore = clamp(COLOR.r, 0.0, 1.0);
-	float shore_foam = clamp(COLOR.g, 0.0, 1.0);
-	float wave_crest = smoothstep(0.65, 1.25, w1 + w2) * 0.18 * near_detail;
-
-	vec3 col_shallow = vec3(0.14, 0.64, 0.78);
-	vec3 col_mid = vec3(0.05, 0.38, 0.76);
-	vec3 col_deep = vec3(0.03, 0.24, 0.62);
-	vec3 base_col = mix(col_shallow, col_mid, smoothstep(0.0, 0.55, offshore));
-	base_col = mix(base_col, col_deep, smoothstep(0.45, 1.0, offshore));
-	base_col += vec3(0.18, 0.28, 0.34) * (wave_crest + shore_foam * 0.65);
-
-	float light_k = mix(0.24, 1.0, clamp(day_k, 0.0, 1.0));
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	vec3 final_col = mix(base_col * light_k, horizon_tint, fresnel * 0.76);
-	ALBEDO = final_col;
-	ROUGHNESS = mix(0.26, 0.14, offshore);
-	SPECULAR = 0.58 * light_k;
-}
-"""
+	var ocean_shader := load("res://shaders/desert_water_shore.gdshader") as Shader
 	_ocean_mat = ShaderMaterial.new()
-	_ocean_mat.shader = shader
+	_ocean_mat.shader = ocean_shader
+	var w_rip := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
+	if w_rip != null:
+		_ocean_mat.set_shader_parameter("normal_tex", w_rip)
+		_ocean_mat.set_shader_parameter("use_normal_tex", true)
 	var mesh := st.commit()
 	if mesh and mesh.get_surface_count() > 0:
 		mesh.surface_set_material(0, _ocean_mat)
@@ -2953,10 +2953,10 @@ func _apply_graphics_settings() -> void:
 	var tree_ratio := clampf(tree_density / 1.48, 0.24, 1.0)
 	var lod_t := clampf((lod_detail - 0.25) / 1.25, 0.0, 1.0)
 	var fol_dist_k := lerpf(0.72, 1.15, fol_t)
-	var grass_dist := maxf(18.0, lerpf(32.0, 84.0, lod_t) * dist_scale * fol_dist_k)
-	var flora_dist := maxf(16.0, lerpf(26.0, 72.0, lod_t) * dist_scale * fol_dist_k)
-	var bush_dist := maxf(18.0, lerpf(26.0, 76.0, lod_t) * dist_scale * fol_dist_k)
-	var tree_lod0_end := maxf(42.0, lerpf(56.0, 130.0, lod_t) * dist_scale)
+	var grass_dist := minf(102.0, maxf(18.0, lerpf(32.0, 84.0, lod_t) * dist_scale * fol_dist_k))
+	var flora_dist := minf(90.0, maxf(16.0, lerpf(26.0, 72.0, lod_t) * dist_scale * fol_dist_k))
+	var bush_dist := minf(98.0, maxf(18.0, lerpf(26.0, 76.0, lod_t) * dist_scale * fol_dist_k))
+	var tree_lod0_end := minf(132.0, maxf(42.0, lerpf(56.0, 130.0, lod_t) * dist_scale))
 	var tree_lod1_end := maxf(122.0, lerpf(135.0, 310.0, lod_t) * dist_scale)
 	var tree_far_end := maxf(145.0, 275.0 * dist_scale)
 

@@ -1,0 +1,143 @@
+extends DesertHubBase
+
+## Hub 4 (West): Zone-777 UFO Crater & Mirage Station (Seal of Gravity)
+## Crater low-gravity anomaly (handled in PlayerController!), 18 levitating shards, 5 energy cores,
+## 3 radar dishes, lazy-built Zone-777 Bunker (Y=+6..+15m), and direct beam portal to AsteroidRealm!
+
+var _cores_found: Dictionary = {}
+var _radars_ok: Array[bool] = [false, false, false]
+var _radar_beams: Array[MeshInstance3D] = []
+var _reactor_ready: bool = false
+var _bunker_exit_pos := Vector3(-865.0, 12.2, 35.0)
+
+
+func _build_proxy() -> void:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_proxy_cyl(st, Vector3(-815, 22, -10), 23.0, 23.0, 5.5, Color(0.72, 0.78, 0.84), 12)
+	_add_proxy_cyl(st, Vector3(-815, 28, -10), 7.5, 11.0, 5.0, Color(0.24, 0.96, 0.56), 10)
+	for rp: Vector3 in [Vector3(-790, 42, -145), Vector3(-790, 42, 145), Vector3(-935, 43, 0)]:
+		_add_proxy_cyl(st, rp, 8.0, 2.0, 16.0, Color(0.82, 0.84, 0.90), 8)
+	_commit_proxy(st)
+
+
+func _build_architecture() -> void:
+	var steel := PbrMat.make_shared("steel_clean", Color(0.80, 0.86, 0.94), Vector3(2, 2, 1), 0.24, 0.90)
+	var carbon := PbrMat.make_shared("f1_carbon", Color(0.24, 0.26, 0.30), Vector3(2, 2, 1), 0.44, 0.55)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(0.24, 0.98, 0.56); glow.emission_enabled = true
+	glow.emission = Color(0.24, 0.98, 0.56); glow.emission_energy_multiplier = 3.0
+
+	# Multi-ring Metallic UFO Disc tilted inside dark scorched crater + rim lights + landing legs
+	var ufo := Node3D.new(); ufo.name = "CrashedUFO"; ufo.position = Vector3(-815.0, 16.5, -10.0); ufo.rotation_degrees = Vector3(12, 0, -14)
+	_active_root.add_child(ufo)
+	_add_mesh_part(ufo, _cyl_mesh(15.0, 24.0, 4.2, 24), steel, Vector3(0, 0.8, 0), Vector3.ZERO, true)
+	_add_mesh_part(ufo, _cyl_mesh(24.0, 12.0, 3.2, 24), carbon, Vector3(0, -2.2, 0))
+	_add_mesh_part(ufo, _torus_mesh(21.5, 24.2, 24, 8), glow, Vector3(0, -0.4, 0))
+	_add_mesh_part(ufo, _cyl_mesh(6.8, 11.8, 5.2, 20), glow, Vector3(0, 4.6, 0))
+	_add_static_box_col(ufo, Vector3(0, 0, 0), Vector3(40, 6.5, 40))
+	_add_beam(_active_root, Vector3(-815.0, 16.5, -10.0), 190.0, 4.2, 11.0, Color(0.20, 0.98, 0.54), 0.38)
+	_add_light_anchor(Vector3(-815.0, 22.0, -10.0), Color(0.20, 0.98, 0.56), 5.2, 42.0)
+
+	# 3 Parabolic Radio Telescopes with support masts & feed horns on crater rim
+	var r_pts: Array[Vector3] = [Vector3(-790, 32, -145), Vector3(-790, 32, 145), Vector3(-935, 33, 0)]
+	_radar_beams.clear()
+	for i in range(3):
+		var rp := r_pts[i]
+		var rd := Node3D.new(); rd.position = rp; _active_root.add_child(rd)
+		_add_mesh_part(rd, _cyl_mesh(2.8, 4.2, 4.0, 8), carbon, Vector3(0, 2.0, 0))
+		_add_mesh_part(rd, _cyl_mesh(1.3, 2.2, 12.0, 10), steel, Vector3(0, 8.5, 0), Vector3.ZERO, true)
+		_add_mesh_part(rd, _cyl_mesh(10.5, 1.4, 4.0, 16), steel, Vector3(0, 14.5, 0), Vector3(32, 0, 0))
+		_add_mesh_part(rd, _cyl_mesh(0.25, 0.45, 7.5, 6), carbon, Vector3(0, 17.8, 3.8), Vector3(32, 0, 0))
+		_add_mesh_part(rd, _box_mesh(Vector3(1.2, 1.2, 1.2)), glow, Vector3(0, 20.8, 5.8))
+		_add_static_box_col(rd, Vector3(0, 5.5, 0), Vector3(4.5, 11.0, 4.5))
+		_add_interact_box(rd, Vector3(0, 2.4, 0), Vector3(5.6, 4.4, 5.6), "w_radar_%d" % i, ConfigManager.t("d_w_radar") % (i + 1))
+		var b_start := rp + Vector3(0, 13.5, 0)
+		var b_end := Vector3(-815.0, 20.0, -10.0)
+		var diff := b_end - b_start
+		var beam := _add_beam(_active_root, Vector3.ZERO, diff.length(), 0.55, 1.2, Color(0.28, 0.96, 1.0), 0.42)
+		beam.global_position = (b_start + b_end) * 0.5
+		beam.look_at_from_position((b_start + b_end) * 0.5, b_end, Vector3.UP)
+		beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		beam.visible = _radars_ok[i]
+		_radar_beams.append(beam)
+
+	# 18 Levitating Crater Rock Shards spiraling above the bowl for low-gravity parkour
+	var b_mat := PbrMat.make_shared("lava_basalt", Color(0.55, 0.58, 0.62), Vector3(1, 1, 1), 0.78, 0.08)
+	var core_mat := PbrMat.make_shared("crystal_gem", Color(0.24, 0.98, 0.66), Vector3.ONE, 0.14, 0.25)
+	for si in range(18):
+		var a := float(si) * TAU / 10.0
+		var rr := 58.0 + float(si % 3) * 14.0
+		var sy := 15.0 + float(si) * 2.1
+		var sp := Vector3(-790.0 + cos(a) * rr, sy, sin(a) * rr)
+		var sh := _add_mesh_part(_active_root, _box_mesh(Vector3(7.5, 1.8, 7.5)), b_mat, sp)
+		_add_static_box_col(_active_root, sp, Vector3(7.5, 1.8, 7.5))
+		_anim_nodes.append({"node": sh, "kind": "bob", "base_y": sy, "amp": 0.4, "spd": 1.4, "ph": float(si)})
+		if si in [3, 6, 9, 13, 17]:
+			var c_idx := [3, 6, 9, 13, 17].find(si)
+			_add_mesh_part(_active_root, _cyl_mesh(0.2, 0.9, 2.2, 6), core_mat, sp + Vector3(0, 2.2, 0))
+			_add_interact_box(_active_root, sp + Vector3(0, 2.2, 0), Vector3(2.8, 3.0, 2.8), "w_core_%d" % c_idx, ConfigManager.t("d_w_core") % (c_idx + 1))
+
+	# Bunker entrance hatch
+	_add_mesh_part(_active_root, _box_mesh(Vector3(8.0, 5.2, 8.0)), steel, Vector3(-888.0, 14.5, 35.0))
+	_add_interact_box(_active_root, Vector3(-883.0, 13.0, 35.0), Vector3(3.6, 4.0, 4.8), "w_bunker_in", ConfigManager.t("d_w_bunker_in"))
+
+
+func _build_interactives() -> void:
+	_add_interact_box(_active_root, Vector3(-786.0, 13.5, -10.0), Vector3(4.5, 4.5, 4.5), "w_ufo_reactor", ConfigManager.t("d_w_reactor"))
+	_add_altar(Vector3(-500.0, 22.0, 35.0), "desert_altar_asteroids", ConfigManager.t("d_alt_asteroids"), Color(0.24, 0.96, 0.56))
+	_add_altar(Vector3(-500.0, 22.0, 55.0), "desert_altar_arcade", ConfigManager.t("d_alt_arcade"), Color(0.28, 0.90, 1.0))
+
+
+func _build_interior(root: Node3D) -> void:
+	# Zone-777 underground research bunker at Y = +6..+15m (safely above Valley labyrinth Y checks!)
+	var base := Vector3(-920.0, 7.0, 35.0)
+	var steel := PbrMat.make_shared("steel_brushed", Color(0.76, 0.80, 0.86), Vector3(2, 2, 1), 0.35, 0.85)
+	_add_mesh_part(root, _box_mesh(Vector3(46, 0.6, 22)), steel, base)
+	_add_static_box_col(root, base, Vector3(46, 0.6, 22))
+	_add_mesh_part(root, _box_mesh(Vector3(46, 0.6, 22)), steel, base + Vector3(0, 9, 0))
+	var occ := OccluderInstance3D.new(); var boc := BoxOccluder3D.new(); boc.size = Vector3(46, 9, 22); occ.occluder = boc; occ.position = base + Vector3(0, 4.5, 0); root.add_child(occ)
+	_add_interact_box(root, base + Vector3(0, 2.0, 0), Vector3(3.2, 3.0, 3.2), "w_radio_lore", ConfigManager.t("d_w_radio"))
+	_add_interact_box(root, base + Vector3(16, 2.0, 0), Vector3(3.0, 3.0, 3.0), "w_bunker_out", ConfigManager.t("d_w_bunker_exit"))
+	_add_altar(base + Vector3(-12, 0.4, -5), "desert_altar_python3d", ConfigManager.t("d_alt_python3d"), Color(0.24, 0.96, 0.56))
+	_add_altar(base + Vector3(-12, 0.4, 5), "desert_altar_codelock", ConfigManager.t("d_alt_codelock"), Color(0.96, 0.82, 0.25))
+	_add_light_anchor(base + Vector3(0, 6.5, 0), Color(0.24, 0.96, 0.62), 4.0, 26.0)
+
+
+func is_player_indoors(p: Vector3) -> bool:
+	return _interior_built and absf(p.x + 920.0) <= 23.0 and absf(p.z - 35.0) <= 11.5 and p.y >= 6.0 and p.y <= 16.5
+
+
+func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
+	var base := super.handle_interact(prop_id, player, quests)
+	if not base.is_empty(): return base
+	if prop_id.begins_with("w_core_"):
+		_cores_found[prop_id] = true
+		AudioSfx.play_coin()
+		return {"chips": 60, "toast": ConfigManager.t("d_w_core_ok") % _cores_found.size()}
+	elif prop_id.begins_with("w_radar_"):
+		var idx := int(prop_id.substr(8))
+		if idx >= 0 and idx < 3:
+			_radars_ok[idx] = true
+			if idx < _radar_beams.size(): _radar_beams[idx].visible = true
+			AudioSfx.play_powerup()
+			var cnt := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
+			if cnt >= 3 and _cores_found.size() >= 5: _reactor_ready = true
+			return {"toast": ConfigManager.t("d_w_radar_ok") % [idx + 1, cnt]}
+	elif prop_id == "w_ufo_reactor":
+		var rc := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
+		if not _seal_claimed:
+			if _cores_found.size() < 5 or rc < 3:
+				return {"toast": ConfigManager.t("d_w_reactor_need") % [_cores_found.size(), rc]}
+			claim_seal(quests)
+			return {"enter_asteroid": true}
+		return {"enter_asteroid": true, "toast": ConfigManager.t("d_w_beam_go")}
+	elif prop_id == "w_bunker_in":
+		_ensure_interior_built()
+		player.global_position = Vector3(-906.0, 8.2, 35.0)
+		return {"toast": ConfigManager.t("d_w_bunker_entered")}
+	elif prop_id == "w_bunker_out":
+		player.global_position = _bunker_exit_pos
+		return {"toast": ConfigManager.t("d_w_bunker_out")}
+	elif prop_id == "w_radio_lore":
+		return {"toast": ConfigManager.t("d_w_lore")}
+	return {}

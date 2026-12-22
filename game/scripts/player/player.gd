@@ -54,6 +54,7 @@ var _standing_cloud_idx: int = -1
 var _sky_airborne: bool = false
 var _on_comet_airborne: bool = false
 var _is_gliding: bool = false
+var _in_desert_tunnel: bool = false
 var _glide_sfx_cd: float = 0.0
 var _land_dip: float = 0.0
 var _pre_move_vy: float = 0.0
@@ -171,14 +172,21 @@ func is_in_comet_zone() -> bool:
 	return (not is_on_asteroid()) and (global_position.y >= 332.0 or _on_comet_airborne)
 
 
+func set_in_desert_tunnel(in_tun: bool) -> void:
+	_in_desert_tunnel = in_tun
+
+
 func _get_world_horiz_bounds() -> Vector2:
-	# Keep ground valley & lower balloon park within +/-224m (+/-236m clamp).
-	# Above Y = 120..300m, expand smoothly to +/-520m (+/-534m clamp) so the border clears
-	# all comet bases (+/-420m) and orbits (+/-16.5m) with generous jump margin.
-	var t := clampf((global_position.y - 120.0) / (300.0 - 120.0), 0.0, 1.0)
+	# Ground/desert/coastal hubs & Wind Ridge thermals extend out to ocean shoreline (~2350m).
+	# Only inside the Comet belt (Y >= 332m) smoothly tighten to +/-520m comet boundary.
+	var t := clampf((global_position.y - 270.0) / (332.0 - 270.0), 0.0, 1.0)
+	var r2 := Vector2(global_position.x, global_position.z)
+	var dir := r2.normalized() if r2.length_squared() > 0.01 else Vector2.RIGHT
+	var ocean_trigger := DesertMath.coast_radius(dir) + 88.0
+	var ocean_clamp := ocean_trigger + 16.0
 	return Vector2(
-		lerpf(VALLEY_BOUND_TRIGGER, COMET_BOUND_TRIGGER, t),
-		lerpf(VALLEY_BOUND_CLAMP, COMET_BOUND_CLAMP, t)
+		lerpf(ocean_trigger, COMET_BOUND_TRIGGER, t),
+		lerpf(ocean_clamp, COMET_BOUND_CLAMP, t)
 	)
 
 
@@ -229,7 +237,8 @@ func apply_save_state(st: Dictionary) -> void:
 	global_position = st.get("pos", Vector3(0.0, 6.12, 4.4)) as Vector3
 	velocity = Vector3.ZERO
 	_speed_boost_t = float(st.get("speed_boost", 0.0))
-	_sky_airborne = global_position.y > 22.0 and not is_on_asteroid()
+	var in_valley_save := DesertMath.is_in_valley_box(global_position.x, global_position.z)
+	_sky_airborne = in_valley_save and global_position.y > 22.0 and not is_on_asteroid()
 	_on_comet_airborne = global_position.y >= 332.0 and not is_on_asteroid()
 	_is_gliding = false
 	_standing_cloud_idx = -1
@@ -339,11 +348,13 @@ func _physics_process(delta: float) -> void:
 	_boundary_cd = maxf(0.0, _boundary_cd - delta)
 	_speed_boost_t = maxf(0.0, _speed_boost_t - delta)
 	_glide_sfx_cd = maxf(0.0, _glide_sfx_cd - delta)
-	var deep_underground := global_position.y < -6.0
-	var in_basement_interior := global_position.y < 2.6 and absf(global_position.x) < 19.6 and absf(global_position.z) < 8.6
-	var in_stair_tunnel := global_position.y < 0.8 and global_position.x > 12.0 and global_position.x < 17.0 and global_position.z > -27.5 and global_position.z < -1.5
-	var in_underground_shaft := (global_position.y < -2.2) or in_basement_interior or in_stair_tunnel
+	var in_valley := DesertMath.is_in_valley_box(global_position.x, global_position.z)
+	var deep_underground := in_valley and global_position.y < -6.0
+	var in_basement_interior := in_valley and global_position.y < 2.6 and absf(global_position.x) < 19.6 and absf(global_position.z) < 8.6
+	var in_stair_tunnel := in_valley and global_position.y < 0.8 and global_position.x > 12.0 and global_position.x < 17.0 and global_position.z > -27.5 and global_position.z < -1.5
+	var in_underground_shaft := (in_valley and global_position.y < -2.2) or in_basement_interior or in_stair_tunnel or _in_desert_tunnel
 	set_collision_mask_value(3, not in_underground_shaft)
+	var cur_water_y := DesertMath.get_water_level_at(global_position.x, global_position.z)
 	if _lantern:
 		var target_energy := 8.5 if deep_underground else 4.8
 		var target_range := 46.0 if deep_underground else 34.0
@@ -353,7 +364,7 @@ func _physics_process(delta: float) -> void:
 	if _land_dip > 0.0:
 		_land_dip = maxf(0.0, _land_dip - delta * 1.15)
 	if _camera:
-		var target_eye_y := EYE_HEIGHT - (0.14 if (not deep_underground and global_position.y < WorldBuilder.WATER_LEVEL - 1.0) else 0.0) - _land_dip
+		var target_eye_y := EYE_HEIGHT - (0.14 if (not deep_underground and global_position.y < cur_water_y - 1.0) else 0.0) - _land_dip
 		_camera.position.y = lerpf(_camera.position.y, target_eye_y, clampf(delta * 12.0, 0.0, 1.0))
 
 	if _boundary_turn_t > 0.0:
@@ -380,8 +391,16 @@ func _physics_process(delta: float) -> void:
 				global_position.z *= sc_t
 		else:
 			var turn_clamp := _get_world_horiz_bounds().y
-			global_position.x = clampf(global_position.x, -turn_clamp, turn_clamp)
-			global_position.z = clampf(global_position.z, -turn_clamp, turn_clamp)
+			if global_position.y >= 300.0:
+				global_position.x = clampf(global_position.x, -turn_clamp, turn_clamp)
+				global_position.z = clampf(global_position.z, -turn_clamp, turn_clamp)
+			else:
+				var tr2 := Vector2(global_position.x, global_position.z)
+				var tl := tr2.length()
+				if tl > turn_clamp and tl > 0.001:
+					tr2 = (tr2 / tl) * turn_clamp
+					global_position.x = tr2.x
+					global_position.z = tr2.y
 		_prev_phys_pos = global_position
 		_has_prev_phys_pos = true
 		return
@@ -424,9 +443,10 @@ func _physics_process(delta: float) -> void:
 			cloud_landed.emit(cloud_idx)
 
 	var in_comet_zone := (not on_asteroid) and (global_position.y >= 332.0 or _on_comet_airborne or stood_on_comet)
+	var in_crater_anom := (not on_asteroid) and DesertMath.is_in_crater_anomaly(global_position)
 	var outside_casino := absf(global_position.x) > 22.5 or absf(global_position.z) > 12.5
-	var in_water_zone := (not on_asteroid) and outside_casino and not in_underground_shaft and global_position.y <= WorldBuilder.WATER_LEVEL + 0.25
-	var sub_depth := (WorldBuilder.WATER_LEVEL - global_position.y) if in_water_zone else 0.0
+	var in_water_zone := (not on_asteroid) and outside_casino and not in_underground_shaft and global_position.y <= cur_water_y + 0.25
+	var sub_depth := (cur_water_y - global_position.y) if in_water_zone else 0.0
 	var in_deep_water := in_water_zone and sub_depth >= 0.45
 
 	if in_water_zone and not _was_in_water and (sub_depth > 0.28 or velocity.y < -2.2):
@@ -487,7 +507,7 @@ func _physics_process(delta: float) -> void:
 						_glide_sfx_cd = 0.8
 						AudioSfx.play_boost_whoosh()
 			else:
-				velocity.y -= GRAVITY * delta
+				velocity.y -= (GRAVITY * 0.45 if in_crater_anom else GRAVITY) * delta
 				if not deep_underground and _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
 					_is_gliding = true
 					var glide_cap := -7.5
@@ -515,6 +535,8 @@ func _physics_process(delta: float) -> void:
 					g_jump *= ASTEROID_JUMP_MULT
 				elif in_comet_zone:
 					g_jump *= COMET_JUMP_MULT
+				elif in_crater_anom:
+					g_jump *= 2.25
 				velocity.y = g_jump
 				AudioSfx.play_player_jump()
 
@@ -551,13 +573,16 @@ func _physics_process(delta: float) -> void:
 	var horiz_bounds := _get_world_horiz_bounds()
 	var bound_trigger := horiz_bounds.x
 	var bound_clamp := horiz_bounds.y
-	# Smooth 180-degree turnaround & pushback when approaching outer border (valley +/-224m, comets +/-520m)
-	if not deep_underground and not on_asteroid and _boundary_cd <= 0.0 and (absf(global_position.x) >= bound_trigger or absf(global_position.z) >= bound_trigger):
+	var use_comet_box := (not on_asteroid) and global_position.y >= 300.0
+	var horiz_r := Vector2(global_position.x, global_position.z).length()
+	var hit_bound := (maxf(absf(global_position.x), absf(global_position.z)) >= bound_trigger) if use_comet_box else (horiz_r >= bound_trigger)
+	# Smooth 180-degree turnaround & inward pushback (square +/-520m box at comet belt, radial ocean shoreline below)
+	if not deep_underground and not on_asteroid and _boundary_cd <= 0.0 and hit_bound:
 		var wall_in := Vector3(
 			-signf(global_position.x) if absf(global_position.x) >= bound_trigger else 0.0,
 			0.0,
 			-signf(global_position.z) if absf(global_position.z) >= bound_trigger else 0.0
-		)
+		) if use_comet_box else Vector3(-global_position.x, 0.0, -global_position.z)
 		if wall_in.length_squared() < 0.01:
 			wall_in = Vector3(-global_position.x, 0.0, -global_position.z)
 		wall_in = wall_in.normalized()
@@ -578,9 +603,13 @@ func _physics_process(delta: float) -> void:
 			var sc := ASTEROID_BOUND_R / ar
 			global_position.x *= sc
 			global_position.z *= sc
-	else:
+	elif use_comet_box:
 		global_position.x = clampf(global_position.x, -bound_clamp, bound_clamp)
 		global_position.z = clampf(global_position.z, -bound_clamp, bound_clamp)
+	elif horiz_r > bound_clamp and horiz_r > 0.001:
+		var sc_o := bound_clamp / horiz_r
+		global_position.x *= sc_o
+		global_position.z *= sc_o
 
 	if not deep_underground:
 		RenderingServer.global_shader_parameter_set(&"sgt_player_position", global_position)
@@ -594,7 +623,8 @@ func _physics_process(delta: float) -> void:
 		_step_timer -= delta * (horiz_speed / WALK_SPEED)
 		if _step_timer <= 0.0:
 			_step_timer = 0.48 if in_deep_water else (0.36 if in_water_zone else 0.42)
-			var surf := "water" if in_water_zone else ("carpet" if (on_carpet or cloud_idx >= 0) else ("stone" if on_stone else "grass"))
+			var in_glass := global_position.x < -1180.0 and global_position.z < -1180.0
+			var surf := "water" if in_water_zone else ("carpet" if (on_carpet or cloud_idx >= 0) else ("stone" if on_stone else ("crystal" if in_glass else ("sand" if not in_valley else "grass"))))
 			AudioSfx.play_step(surf)
 		if not in_water_zone and not on_carpet and not on_stone and horiz_speed > 2.2:
 			_rustle_timer -= delta
