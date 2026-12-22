@@ -55,7 +55,7 @@ void fragment() {
 
 	float light_k = mix(0.24, 1.0, clamp(day_k, 0.0, 1.0));
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
-	ALBEDO = mix(base_col * light_k, horizon_tint, fresnel * 0.76);
+	ALBEDO = mix(base_col * light_k, horizon_tint, fresnel * 0.56);
 	ROUGHNESS = mix(0.20, 0.08, offshore) + shore_band * 0.22;
 	SPECULAR = 0.76 * light_k;
 	ALPHA = mix(0.78, 1.0, smoothstep(0.02, 0.16, offshore));

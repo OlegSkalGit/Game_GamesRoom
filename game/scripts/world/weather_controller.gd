@@ -591,14 +591,28 @@ func _apply_visual_state(rate: float) -> void:
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
 		surf_fog = surf_fog.lerp(overcast_col, overcast_t)
-		var in_desert_r := player_node != null and Vector2(player_node.global_position.x, player_node.global_position.z).length() > 320.0
-		var storm_k := clampf((0.65 if _target_weather == WeatherType.FOGGY else (0.90 if _target_weather == WeatherType.STORM else 0.0)) * (1.0 if in_desert_r else 0.0), 0.0, 1.0)
-		if storm_k > 0.01:
-			surf_fog = surf_fog.lerp(Color(0.84, 0.66, 0.42), storm_k * 0.72)
+		var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
+		var in_desert_sheltered := false
+		if wb != null and player_node != null:
+			var dm_s = wb.get("desert_manager")
+			if dm_s != null and dm_s.has_method("is_player_indoors"):
+				in_desert_sheltered = bool(dm_s.call("is_player_indoors", player_node.global_position))
+		var desert_storm_target := 0.0
+		if in_desert_r and not in_desert_sheltered:
+			match _target_weather:
+				WeatherType.CLEAR: desert_storm_target = 0.08
+				WeatherType.CLOUDY: desert_storm_target = 0.24
+				WeatherType.FOGGY: desert_storm_target = 0.68
+				WeatherType.RAIN: desert_storm_target = 0.42
+				WeatherType.STORM: desert_storm_target = 0.96
+		if desert_storm_target > 0.01:
+			surf_fog = surf_fog.lerp(Color(0.76, 0.54, 0.28), minf(1.0, desert_storm_target * 0.94))
 		if wb != null:
 			var dm_n = wb.get("desert_manager")
-			if dm_n != null and dm_n.has_method("set_sandstorm_factor"):
-				dm_n.call("set_sandstorm_factor", storm_k)
+			if dm_n != null and dm_n.has_method("set_desert_weather"):
+				dm_n.call("set_desert_weather", _wind_strength + (0.45 if _target_weather == WeatherType.RAIN else 0.0), desert_storm_target, in_desert_r and (not in_desert_sheltered) and (not deep_underground))
+			elif dm_n != null and dm_n.has_method("set_sandstorm_factor"):
+				dm_n.call("set_sandstorm_factor", desert_storm_target)
 		var ug_fog_col := Color(0.24, 0.045, 0.015) if in_lava else Color(0.065, 0.074, 0.098)
 		env.fog_light_color = surf_fog.lerp(ug_fog_col, ug_t)
 		if ug_t > 0.05:
@@ -614,7 +628,7 @@ func _apply_visual_state(rate: float) -> void:
 			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 			var py := player_node.global_position.y if player_node else 6.0
 			var cur_far := WorldBuilder.compute_outdoor_far(py, dist_scale)
-			var fog_scale := 0.30 if _target_weather == WeatherType.FOGGY else (0.56 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.78 if _target_weather == WeatherType.CLOUDY else 1.0))
+			var fog_scale := 0.20 if (in_desert_r and _target_weather == WeatherType.STORM) else (0.30 if _target_weather == WeatherType.FOGGY else (0.56 if (_target_weather == WeatherType.RAIN or _target_weather == WeatherType.STORM) else (0.78 if _target_weather == WeatherType.CLOUDY else 1.0)))
 			var alt_haze := clampf((py - 90.0) / 210.0, 0.0, 0.16)
 			var f_end := clampf(cur_far * 0.88 * fog_scale, 130.0, cur_far * 0.91)
 			var clear_or_cloudy := (_target_weather == WeatherType.CLEAR or _target_weather == WeatherType.CLOUDY)
@@ -700,6 +714,7 @@ func _apply_visual_state(rate: float) -> void:
 				fm.set_shader_parameter("wind_speed", 1.4 + _wind_strength * 1.8)
 
 	var in_casino := false
+	var in_dry_desert := false
 	if player_node:
 		var p := player_node.global_position
 		_rain_particles.global_position = Vector3(p.x, p.y + 16.0, p.z)
@@ -711,8 +726,11 @@ func _apply_visual_state(rate: float) -> void:
 			if dm_i != null and dm_i.has_method("is_player_indoors"):
 				in_desert_in = bool(dm_i.call("is_player_indoors", p))
 		in_casino = in_ground_floors or in_mansard or deep_underground or in_desert_in
+		# Dry desert gets blowing sandstorms & wind squalls instead of rain (light drizzle allowed near Oasis lagoon)
+		var near_oasis := Vector2(p.x - DesertMath.OASIS_CENTER.x, p.z - DesertMath.OASIS_CENTER.y).length() < 260.0
+		in_dry_desert = (not DesertMath.is_in_valley_box(p.x, p.z)) and (not near_oasis)
 
-	var should_rain := _rain_amount > 0.12 and not in_casino and not deep_underground
+	var should_rain := _rain_amount > 0.12 and not in_casino and not deep_underground and not in_dry_desert
 	var was_emitting := _rain_particles.emitting
 	_rain_particles.emitting = should_rain
 	if should_rain:

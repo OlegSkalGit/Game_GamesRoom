@@ -61,9 +61,9 @@ func _build_architecture() -> void:
 	var red_p := PbrMat.make_shared("velvet_crimson", Color(0.84, 0.18, 0.18), Vector3(2, 2, 1), 0.72, 0.0)
 	var cream := PbrMat.make_shared("marble_01", Color(0.90, 0.86, 0.78), Vector3(2, 2, 1), 0.48, 0.0)
 	var felt := PbrMat.make_shared("casino_baize_felt", Color(0.16, 0.64, 0.38), Vector3(2, 2, 1), 0.88, 0.0)
-	var gold := PbrMat.make_shared("gold_polished", Color(0.96, 0.80, 0.28), Vector3.ONE, 0.24, 0.92)
-	var copper := PbrMat.make_shared("bronze_brushed", Color(0.32, 0.58, 0.50), Vector3.ONE, 0.36, 0.78)
-	var sand_m := PbrMat.make_shared("coast_sand_01", Color(0.88, 0.78, 0.58), Vector3(2, 2, 1), 0.92, 0.0)
+	var gold := _make_gold()
+	var copper := _make_gold(Color(0.28, 0.54, 0.46), 0.42, 0.36)
+	var sand_m := _make_matte("travertine", Color(0.82, 0.70, 0.48), Vector3(2, 2, 1), 0.94)
 
 	# Emerald Oasis Lagoon surface
 	var lag_sh := load("res://shaders/water_lake.gdshader") as Shader
@@ -94,23 +94,39 @@ func _build_architecture() -> void:
 			_add_mesh_part(pier, _cyl_mesh(0.14, 0.16, 1.3, 6), dark_wood, Vector3(px, 0.95, pz))
 	for px: float in [-7.0, 7.0]:
 		_add_mesh_part(pier, _box_mesh(Vector3(0.24, 0.16, 94.0)), dark_wood, Vector3(px, 1.55, 0.0))
-	# End-of-pier circular open-air Casino Pavilion with striped canopy + columns
+	# Furnished open-air Casino Pavilion with roulette table, tiki bar, string lanterns & beach loungers
 	_add_mesh_part(pier, _cyl_mesh(11.8, 12.6, 0.9, 20), felt, Vector3(0.0, 0.75, 24.0))
 	for ci in range(8):
 		var ca := float(ci) * TAU / 8.0
 		_add_mesh_part(pier, _cyl_mesh(0.26, 0.30, 5.4, 8), cream, Vector3(cos(ca) * 10.6, 3.8, 24.0 + sin(ca) * 10.6))
+		_add_lamp_orb(pier, Vector3(cos(ca) * 10.6, 6.2, 24.0 + sin(ca) * 10.6), Color(1.0, 0.80, 0.40), 0.22, 2.8)
 	_add_mesh_part(pier, _cyl_mesh(1.1, 12.4, 4.6, 16), red_p, Vector3(0.0, 8.6, 24.0), Vector3.ZERO, true)
 	_add_mesh_part(pier, _cyl_mesh(0.6, 1.3, 1.4, 10), gold, Vector3(0.0, 11.2, 24.0))
-	_add_light_anchor(_pier_center + Vector3(_pier_dir.x * 24.0, 5.5, _pier_dir.y * 24.0), Color(1.0, 0.84, 0.48), 4.2, 34.0)
+	# Central Casino roulette table + stools + tiki bar + deck loungers & umbrellas + moored rowboat
+	_add_mesh_part(pier, _cyl_mesh(2.6, 2.2, 1.0, 14), dark_wood, Vector3(0.0, 1.65, 24.0))
+	_add_mesh_part(pier, _cyl_mesh(2.4, 2.4, 0.14, 14), felt, Vector3(0.0, 2.18, 24.0))
+	_add_mesh_part(pier, _box_mesh(Vector3(5.6, 1.15, 1.2)), wood, Vector3(0.0, 1.75, 16.5))
+	for li in range(3):
+		var lz := -30.0 + float(li) * 15.0
+		_add_table_chairs(pier, Vector3(-4.8, 0.35, lz), dark_wood, true, Color(0.92, 0.30, 0.24) if li % 2 == 0 else Color(0.20, 0.72, 0.86))
+		_add_brazier(pier, Vector3(5.8, 0.35, lz), 0.75)
+	_add_mesh_part(pier, _box_mesh(Vector3(2.4, 0.85, 5.2)), wood, Vector3(11.5, -1.8, 28.0))
+	_add_light_anchor(_pier_center + Vector3(_pier_dir.x * 24.0, 5.5, _pier_dir.y * 24.0), Color(1.0, 0.84, 0.48), 4.8, 36.0)
 
-	# Grand Cape Lighthouse seated on headland with deep stone foundation, balcony & domed cupola
+	# Grand Cape Lighthouse with enterable ground keeper's hall (real doorway facing inland!)
 	var lh := Node3D.new(); lh.name = "CapeLighthouse"; lh.position = _lh_pos
 	_active_root.add_child(lh)
-	_add_mesh_part(lh, _cyl_mesh(8.4, 10.2, 12.0, 14), dark_wood, Vector3(0.0, -5.0, 0.0), Vector3.ZERO, true)
-	for ti in range(6):
+	_build_hollow_room(lh, Vector3(11.6, 8.6, 11.6), 0.7, 3.0, 3.4, "-x", red_p, dark_wood, cream, true)
+	# Interior keeper's desk, chart table, central column, crates & warm lantern
+	_add_mesh_part(lh, _cyl_mesh(1.1, 1.25, 8.6, 10), cream, Vector3(0.0, 4.3, 0.0))
+	_add_mesh_part(lh, _box_mesh(Vector3(2.4, 1.0, 1.2)), dark_wood, Vector3(2.8, 0.5, -2.5))
+	_add_lamp_orb(lh, Vector3(2.8, 1.25, -2.5), Color(1.0, 0.82, 0.38), 0.22, 3.0)
+	_add_crate(lh, Vector3(3.2, 0.0, 3.2), 1.0, wood)
+	_add_barrel(lh, Vector3(-2.6, 0.0, 3.5), dark_wood)
+	for ti in range(1, 6):
 		var col_m := red_p if (ti % 2 == 0) else cream
 		_add_mesh_part(lh, _cyl_mesh(6.6 - float(ti) * 0.46, 7.1 - float(ti) * 0.46, 8.6, 14), col_m, Vector3(0.0, float(ti) * 8.6 + 4.3, 0.0), Vector3.ZERO, ti < 2)
-	_add_static_box_col(lh, Vector3(0.0, 26.0, 0.0), Vector3(12.0, 52.0, 12.0))
+	_add_static_box_col(lh, Vector3(0.0, 30.0, 0.0), Vector3(11.0, 42.0, 11.0))
 	# Gallery balcony deck & rail
 	_add_mesh_part(lh, _cyl_mesh(5.8, 5.0, 1.2, 14), cream, Vector3(0.0, 51.8, 0.0))
 	_add_mesh_part(lh, _torus_mesh(5.3, 5.65, 16, 6), gold, Vector3(0.0, 53.1, 0.0))
@@ -175,11 +191,38 @@ func _build_props_mm() -> void:
 	for pi in range(12):
 		var side := -1.0 if (pi % 2 == 0) else 1.0
 		var rr := w_r - rng.randf_range(38.0, 82.0)
-		var lat := side * rng.randf_range(16.0, 68.0)
+		var lat := side * rng.randf_range(24.0, 72.0)
 		var px := _pier_dir.x * rr + perp.x * lat
 		var pz := _pier_dir.y * rr + perp.y * lat
 		p_pts.append(Vector3(px, DesertMath.sample_desert_height(px, pz) - 0.25, pz))
 	_add_palm_grove(_active_root, p_pts, 505)
+
+	# Oasis Bedouin camp tents, campfire & cattail lagoon reeds
+	for ti in range(3):
+		var ta := float(ti) * TAU / 3.0 + 0.4
+		var tx := DesertMath.OASIS_CENTER.x + cos(ta) * (DesertMath.OASIS_LAG_R + 24.0)
+		var tz := DesertMath.OASIS_CENTER.y + sin(ta) * (DesertMath.OASIS_LAG_R + 24.0)
+		var ty := DesertMath.sample_desert_height(tx, tz)
+		_add_bedouin_tent(_active_root, Vector3(tx, ty, tz), rad_to_deg(-ta), Color(0.20, 0.62, 0.68) if ti == 0 else Color(0.86, 0.42, 0.22))
+		_add_campfire(_active_root, Vector3(tx + cos(ta + 0.5) * 6.0, ty, tz + sin(ta + 0.5) * 6.0))
+	var reed_sc := load("res://assets/models/generated/flora/cattail_reed.glb") as PackedScene
+	if reed_sc:
+		var tmp := reed_sc.instantiate()
+		var rm: Mesh = null
+		var st_n: Array[Node] = [tmp]
+		while not st_n.is_empty():
+			var nd: Node = st_n.pop_back()
+			if nd is MeshInstance3D:
+				rm = (nd as MeshInstance3D).mesh; break
+			for ch in nd.get_children(): st_n.append(ch)
+		tmp.queue_free()
+		if rm:
+			var r_tfs: Array[Transform3D] = []
+			for ri in range(44):
+				var ra := float(ri) * TAU / 44.0 + rng.randf_range(-0.08, 0.08)
+				var rr := DesertMath.OASIS_LAG_R - rng.randf_range(2.0, 9.0)
+				r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * rng.randf_range(1.1, 1.9)), Vector3(DesertMath.OASIS_CENTER.x + cos(ra) * rr, DesertMath.OASIS_WATER_Y - 0.15, DesertMath.OASIS_CENTER.y + sin(ra) * rr)))
+			_populate_mm(_active_root, "OasisReeds", rm, _make_matte("grass_tuft", Color(0.28, 0.46, 0.18), Vector3.ONE, 0.86), r_tfs, 220.0, false)
 
 	# Properly scaled Flamingo.glb (0.0075 * 1.15) & Parrot.glb (0.0046 * 1.15) matching wildlife_controller.gd
 	var fl_s := load("res://assets/models/animals/Flamingo.glb") as PackedScene
@@ -231,6 +274,11 @@ func _build_interactives() -> void:
 	_add_altar(Vector3(land_p.x + perp.x * 20.0, land_y, land_p.z + perp.y * 20.0), "desert_altar_blackjack", ConfigManager.t("d_alt_blackjack"), Color(0.24, 0.92, 0.56))
 	_add_altar(Vector3(land_p.x - perp.x * 12.0, land_y, land_p.z - perp.y * 12.0), "desert_altar_volleyball", ConfigManager.t("d_alt_volleyball"), Color(0.98, 0.78, 0.22))
 	_add_altar(Vector3(land_p.x - perp.x * 20.0, land_y, land_p.z - perp.y * 20.0), "desert_altar_airhockey", ConfigManager.t("d_alt_airhockey"), Color(0.96, 0.42, 0.58))
+
+
+func is_player_indoors(p: Vector3) -> bool:
+	_ensure_coast_coords()
+	return absf(p.x - _lh_pos.x) <= 5.4 and absf(p.z - _lh_pos.z) <= 5.4 and p.y >= _lh_pos.y - 0.6 and p.y <= _lh_pos.y + 8.6
 
 
 func _hub_tick(delta: float) -> void:

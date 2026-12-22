@@ -22,7 +22,7 @@ func _build_proxy() -> void:
 
 
 func _build_architecture() -> void:
-	var red_rock := PbrMat.make_shared("rock_cliff", Color(0.68, 0.30, 0.18), Vector3(0.18, 0.18, 0.18), 0.92, 0.0, true, 1.2)
+	var red_rock := _make_matte("travertine", Color(0.80, 0.38, 0.22), Vector3(0.18, 0.18, 0.18), 0.94, true, 1.2)
 	var wood := PbrMat.make_shared("wood_planks_dirt", Color(0.68, 0.48, 0.32), Vector3(2, 2, 1), 0.88, 0.0)
 	var wood_dark := PbrMat.make_shared("oak_wood", Color(0.46, 0.32, 0.20), Vector3(2, 2, 1), 0.90, 0.0)
 	var rust := PbrMat.make_shared("rusted_iron", Color(0.76, 0.58, 0.48), Vector3(2, 2, 1), 0.62, 0.72)
@@ -30,26 +30,59 @@ func _build_architecture() -> void:
 	warm_win.albedo_color = Color(1.0, 0.80, 0.38); warm_win.emission_enabled = true
 	warm_win.emission = Color(1.0, 0.72, 0.28); warm_win.emission_energy_multiplier = 2.0
 
-	# Multi-part Western Saloon & Porch + Water Tower at (-10, 18.5, -540)
-	var saloon := Node3D.new(); saloon.position = Vector3(-10.0, 18.5, -540.0); _active_root.add_child(saloon)
-	_add_mesh_part(saloon, _box_mesh(Vector3(16.0, 8.2, 10.0)), wood, Vector3(0, 4.1, 0), Vector3.ZERO, true)
-	_add_static_box_col(saloon, Vector3(0, 4.1, 0), Vector3(16.0, 8.2, 10.0))
+	# Enterable Western Saloon with hollow interior, swinging batwings, bar, poker tables, piano & chandelier!
+	var plank_fl := _make_matte("oak_wood", Color(0.48, 0.32, 0.18), Vector3(5, 4, 1), 0.90)
+	var felt_m := _make_matte("casino_baize_felt", Color(0.16, 0.46, 0.24), Vector3(2, 2, 1), 0.92)
+	var saloon := Node3D.new(); saloon.name = "WesternSaloon"; saloon.position = Vector3(-10.0, 18.95, -540.0); _active_root.add_child(saloon)
+	_build_hollow_room(saloon, Vector3(16.0, 8.0, 10.0), 0.5, 3.4, 3.5, "+z", wood, plank_fl, wood_dark, true)
+	# Flanking batwing saloon half-doors (walk straight through center!)
+	for bx: float in [-1.25, 1.25]:
+		_add_mesh_part(saloon, _box_mesh(Vector3(0.85, 1.6, 0.14)), wood_dark, Vector3(bx, 1.6, 5.0))
+	# Saloon Interior: mahogany bar counter + colorful bottles + 2 poker tables + upright piano + mezzanine + chandelier
+	_add_mesh_part(saloon, _box_mesh(Vector3(8.5, 1.15, 1.1)), wood_dark, Vector3(-2.6, 0.58, -3.2))
+	for bi in range(8):
+		var b_c := Color(0.28, 0.72, 0.32) if bi % 2 == 0 else Color(0.82, 0.46, 0.16)
+		var bm := StandardMaterial3D.new(); bm.albedo_color = b_c; bm.roughness = 0.25
+		_add_mesh_part(saloon, _cyl_mesh(0.08, 0.11, 0.48, 6), bm, Vector3(-5.8 + float(bi) * 0.9, 1.45, -3.6))
+	_add_table_chairs(saloon, Vector3(-3.8, 0.0, 1.2), wood_dark, false)
+	_add_mesh_part(saloon, _cyl_mesh(0.95, 0.95, 0.06, 10), felt_m, Vector3(-3.8, 0.85, 1.2))
+	_add_table_chairs(saloon, Vector3(4.2, 0.0, 1.2), wood_dark, false)
+	_add_mesh_part(saloon, _cyl_mesh(0.95, 0.95, 0.06, 10), felt_m, Vector3(4.2, 0.85, 1.2))
+	# Upright piano on East wall & mezzanine balcony along back
+	_add_mesh_part(saloon, _box_mesh(Vector3(1.1, 1.65, 2.4)), wood_dark, Vector3(6.8, 0.82, -2.5))
+	_add_mesh_part(saloon, _box_mesh(Vector3(0.32, 0.14, 2.1)), _make_matte("marble_01", Color(0.92, 0.90, 0.84), Vector3.ONE, 0.6), Vector3(6.15, 0.92, -2.5))
+	_add_mesh_part(saloon, _box_mesh(Vector3(15.2, 0.45, 2.8)), wood_dark, Vector3(0.0, 4.4, -3.4))
+	_add_mesh_part(saloon, _torus_mesh(1.1, 1.32, 12, 6), rust, Vector3(0.0, 5.8, 0.2))
+	for li in range(4):
+		var la := float(li) * TAU / 4.0
+		_add_lamp_orb(saloon, Vector3(cos(la) * 1.2, 6.0, 0.2 + sin(la) * 1.2), Color(1.0, 0.78, 0.32), 0.20, 3.0)
+	_add_barrel(saloon, Vector3(-6.8, 0.0, -3.6), wood_dark)
+	_add_crate(saloon, Vector3(6.5, 0.0, 3.2), 1.0, wood)
 	# Western false-front facade & pitched awning porch
 	_add_mesh_part(saloon, _box_mesh(Vector3(16.4, 2.8, 1.0)), wood_dark, Vector3(0, 9.4, 4.8))
 	_add_mesh_part(saloon, _box_mesh(Vector3(18.0, 0.5, 4.5)), wood_dark, Vector3(0, 0.25, 7.0))
 	_add_mesh_part(saloon, _box_mesh(Vector3(18.0, 0.4, 4.8)), wood_dark, Vector3(0, 4.1, 7.0), Vector3(12, 0, 0))
 	for px: float in [-7.8, -2.6, 2.6, 7.8]:
 		_add_mesh_part(saloon, _box_mesh(Vector3(0.45, 4.0, 0.45)), wood_dark, Vector3(px, 2.1, 9.0))
-	for wx: float in [-5.2, 0.0, 5.2]:
+	for wx: float in [-5.2, 5.2]:
 		_add_mesh_part(saloon, _box_mesh(Vector3(2.2, 2.0, 0.2)), warm_win, Vector3(wx, 6.2, 5.05))
 		_add_mesh_part(saloon, _box_mesh(Vector3(1.8, 1.8, 0.2)), warm_win, Vector3(wx, 2.4, 5.05))
-	# Timber Water Tower beside Saloon
+	# Extra Ghost Town Store / Sheriff Shack + hitching posts & boardwalk crates
+	var shf := Node3D.new(); shf.name = "SheriffPorch"; shf.position = Vector3(14.0, 18.95, -536.0); _active_root.add_child(shf)
+	_build_hollow_room(shf, Vector3(9.5, 5.4, 8.0), 0.45, 2.8, 3.2, "-x", wood_dark, plank_fl, wood, true)
+	_add_mesh_part(shf, _box_mesh(Vector3(10.0, 1.8, 0.7)), wood, Vector3(0, 6.2, 3.8))
+	_add_crate(shf, Vector3(2.2, 0.0, -2.0), 1.0, wood)
+	_add_barrel(shf, Vector3(3.2, 0.0, 2.2), wood_dark)
+	_add_lamp_orb(shf, Vector3(-5.0, 3.2, 0.0), Color(1.0, 0.76, 0.30), 0.22, 2.8)
+	# Timber Water Tower beside Saloon + barrels & campfire
 	var wt := Node3D.new(); wt.position = Vector3(-48.0, 18.5, -536.0); _active_root.add_child(wt)
 	for lx: float in [-2.2, 2.2]:
 		for lz: float in [-2.2, 2.2]:
 			_add_mesh_part(wt, _box_mesh(Vector3(0.55, 11.0, 0.55)), wood_dark, Vector3(lx, 5.5, lz))
 	_add_mesh_part(wt, _cyl_mesh(3.6, 3.6, 5.8, 12), wood, Vector3(0, 13.8, 0), Vector3.ZERO, true)
 	_add_mesh_part(wt, _cyl_mesh(0.2, 4.2, 2.8, 12), rust, Vector3(0, 18.0, 0))
+	_add_campfire(_active_root, Vector3(-37.0, 18.5, -530.0))
+	_add_light_anchor(Vector3(-10, 23, -540), Color(1.0, 0.74, 0.32), 4.6, 26.0)
 	_add_light_anchor(Vector3(-10, 23, -532), Color(1.0, 0.66, 0.28), 3.8, 28.0)
 
 	# Towering Wooden X-Truss Trestle Bridge joining West & East mesas at Y=44
@@ -84,7 +117,20 @@ func _build_props_mm() -> void:
 		var rx := cos(a) * rr; var rz := sin(a) * rr
 		var sc := rng.randf_range(2.2, 6.0)
 		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 1.3, sc)), Vector3(rx, DesertMath.sample_desert_height(rx, rz) - 0.8, rz)))
-	_populate_mm(_active_root, "RedMesaRocks", _box_mesh(Vector3(2.5, 2.5, 2.5)), PbrMat.make_shared("rock_cliff", Color(0.86, 0.42, 0.26), Vector3(0.5, 0.5, 0.5), 0.92, 0.0, true), r_tfs, 400.0, false)
+	var r_mesh: Mesh = _box_mesh(Vector3(2.5, 2.5, 2.5))
+	var rm := load("res://assets/models/generated/RockA.glb") as PackedScene
+	if rm:
+		var tmp := rm.instantiate()
+		var stack: Array[Node] = [tmp]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			if n is MeshInstance3D:
+				r_mesh = (n as MeshInstance3D).mesh
+				break
+			for ch in n.get_children():
+				stack.append(ch)
+		tmp.queue_free()
+	_populate_mm(_active_root, "RedMesaRocks", r_mesh, _make_matte("travertine", Color(0.78, 0.36, 0.20), Vector3(0.45, 0.45, 0.45), 0.95, true), r_tfs, 400.0, false)
 
 
 func _build_interactives() -> void:
@@ -115,25 +161,40 @@ func _build_interactives() -> void:
 
 
 func _build_interior(root: Node3D) -> void:
-	# Crystal Grotto safely inside East Mesa volume (Y = +22..+36m)
+	# Richly furnished Crystal Grotto mine chamber inside East Mesa volume (Y = +24..+38m)
 	var base := Vector3(145.0, 24.0, -760.0)
-	var rock := PbrMat.make_shared("rock_cliff", Color(0.65, 0.34, 0.26), Vector3(2, 2, 1), 0.90, 0.0, true)
+	var rock := _make_matte("rock_cliff", Color(0.56, 0.30, 0.22), Vector3(2, 2, 1), 0.94, true)
+	var wood_d := _make_matte("oak_wood", Color(0.42, 0.28, 0.16), Vector3(2, 2, 1), 0.90)
+	var rust := _make_matte("rusted_iron", Color(0.52, 0.38, 0.30), Vector3.ONE, 0.72)
 	var crys := PbrMat.make_shared("crystal_gem", Color(0.32, 0.94, 0.98), Vector3.ONE, 0.14, 0.15)
-	_add_mesh_part(root, _box_mesh(Vector3(44, 0.8, 44)), rock, base)
-	_add_static_box_col(root, base, Vector3(44, 0.8, 44))
-	_add_mesh_part(root, _box_mesh(Vector3(44, 14, 44)), rock, base + Vector3(0, 14, 0))
-	var occ := OccluderInstance3D.new(); var boc := BoxOccluder3D.new(); boc.size = Vector3(44, 14, 44); occ.occluder = boc; occ.position = base + Vector3(0, 7, 0); root.add_child(occ)
-	for i in range(6):
-		var a := float(i) * TAU / 6.0
-		_add_mesh_part(root, _cyl_mesh(0.2, 1.4, 7.5, 6), crys, base + Vector3(cos(a) * 14.0, 3.8, sin(a) * 14.0), Vector3(10, 0, -8))
-	_add_mesh_part(root, _cyl_mesh(0.3, 1.8, 5.2, 6), PbrMat.make_shared("gold_polished"), base + Vector3(0, 3.0, 0))
-	_add_interact_box(root, base + Vector3(0, 2.5, 0), Vector3(4.0, 4.0, 4.0), "n_grotto_seal", ConfigManager.t("d_n_grotto_seal"))
-	_add_interact_box(root, base + Vector3(-16, 2.0, 0), Vector3(3.0, 3.0, 3.0), "n_grotto_exit", ConfigManager.t("d_n_grotto_exit"))
-	_add_light_anchor(base + Vector3(0, 7.0, 0), Color(0.28, 0.94, 0.98), 4.5, 28.0)
+	var room := Node3D.new(); room.name = "CrystalGrottoHall"; room.position = base; root.add_child(room)
+	_build_hollow_room(room, Vector3(44.0, 14.0, 44.0), 1.0, 0.0, 0.0, "none", rock, rock, rock, true)
+	# Timber mine support arches, steel rail tracks, parked ore cart, lanterns & crystal clusters
+	for rz: float in [-12.0, -4.0, 4.0, 12.0]:
+		_add_mesh_part(room, _box_mesh(Vector3(0.8, 11.0, 0.8)), wood_d, Vector3(-6.0, 5.5, rz))
+		_add_mesh_part(room, _box_mesh(Vector3(0.8, 11.0, 0.8)), wood_d, Vector3(6.0, 5.5, rz))
+		_add_mesh_part(room, _box_mesh(Vector3(13.2, 0.8, 0.8)), wood_d, Vector3(0.0, 11.2, rz))
+		_add_lamp_orb(room, Vector3(-5.2, 8.6, rz), Color(1.0, 0.74, 0.32), 0.25, 3.0)
+	for rx: float in [-1.1, 1.1]:
+		_add_mesh_part(room, _box_mesh(Vector3(0.18, 0.22, 34.0)), rust, Vector3(rx, 0.11, 2.0))
+	_add_mesh_part(room, _box_mesh(Vector3(2.4, 1.5, 3.6)), rust, Vector3(0.0, 0.95, 11.0))
+	_add_crate(room, Vector3(12.0, 0.0, 12.0), 1.2, wood_d)
+	_add_barrel(room, Vector3(14.0, 0.0, 10.0), wood_d)
+	var occ := OccluderInstance3D.new(); var boc := BoxOccluder3D.new(); boc.size = Vector3(44, 14, 44); occ.occluder = boc; occ.position = Vector3(0, 7, 0); room.add_child(occ)
+	for i in range(10):
+		var a := float(i) * TAU / 10.0
+		_add_mesh_part(room, _flat_prism_mesh(1.35, 0.18, 7.2 + float(i % 3) * 1.4, 6), crys, Vector3(cos(a) * 15.0, 3.6, sin(a) * 15.0), Vector3(10, 0, -8))
+	_add_mesh_part(room, _cyl_mesh(0.3, 1.8, 5.2, 6), _make_gold(), Vector3(0, 2.6, 0))
+	_add_interact_box(room, Vector3(0, 2.5, 0), Vector3(4.0, 4.0, 4.0), "n_grotto_seal", ConfigManager.t("d_n_grotto_seal"))
+	_add_interact_box(room, Vector3(-16, 2.0, 0), Vector3(3.0, 3.0, 3.0), "n_grotto_exit", ConfigManager.t("d_n_grotto_exit"))
+	_add_light_anchor(base + Vector3(0, 7.0, 0), Color(0.28, 0.94, 0.98), 4.8, 28.0)
 
 
 func is_player_indoors(p: Vector3) -> bool:
-	return _interior_built and absf(p.x - 145.0) <= 22.0 and absf(p.z + 760.0) <= 22.0 and p.y >= 23.0 and p.y <= 38.0
+	var in_saloon := absf(p.x + 10.0) <= 7.8 and absf(p.z + 540.0) <= 4.8 and p.y >= 18.0 and p.y <= 26.8
+	var in_shf := absf(p.x - 14.0) <= 4.6 and absf(p.z + 536.0) <= 3.8 and p.y >= 18.0 and p.y <= 24.0
+	var in_grotto := _interior_built and absf(p.x - 145.0) <= 22.0 and absf(p.z + 760.0) <= 22.0 and p.y >= 23.0 and p.y <= 38.0
+	return in_saloon or in_shf or in_grotto
 
 
 func _hub_tick(delta: float) -> void:

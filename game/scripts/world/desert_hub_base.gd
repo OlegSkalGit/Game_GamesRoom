@@ -14,6 +14,7 @@ signal hub_event(hub_id: String, kind: String, data: Dictionary)
 
 const BEAM_SHADER := preload("res://shaders/searchlight_beam.gdshader")
 const AltarBuilder := preload("res://scripts/world/minigame_altar_builder.gd")
+const DesertLifeRef := preload("res://scripts/world/desert_life.gd")
 
 var hub_id: String = ""
 var spec: Dictionary = {}
@@ -38,6 +39,7 @@ var _state: Dictionary = {}
 var _anim_nodes: Array[Dictionary] = []
 var _anim_t: float = 0.0
 var _probe: ReflectionProbe
+var _life_actors: Array[Dictionary] = []
 
 
 func setup(p_spec: Dictionary, p_manager, p_terrain_mat: ShaderMaterial) -> void:
@@ -111,6 +113,7 @@ func step_build(budget_ms: float = 3.5) -> bool:
 				_build_props_mm()
 			3:
 				_build_interactives_and_beacon()
+				_life_actors = DesertLifeRef.populate_hub_life(_active_root, hub_id, spec, _anim_nodes)
 				_build_light_pool()
 				if bool(spec.get("has_reflection_probe", false)):
 					_build_local_probe()
@@ -176,6 +179,12 @@ func _process(delta: float) -> void:
 		_light_sync_t = 0.22
 		_sync_light_pool()
 	_hub_tick(delta)
+	if not _life_actors.is_empty():
+		var pp := Vector3.ZERO
+		if _manager and _manager._player:
+			pp = _manager._player.global_position
+		var wk := float(_manager.get_wind_factor()) if (_manager and _manager.has_method("get_wind_factor")) else 0.25
+		DesertLifeRef.tick_actors(_life_actors, delta, _anim_t, pp, wk)
 
 
 func _hub_tick(_delta: float) -> void:
@@ -297,9 +306,13 @@ func _build_sector_terrain_and_col() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_active_root.add_child(mi)
 
-	# 2. Watertight overlapping collision mesh (no drop gap, overlaps every angular/radial seam, backface_collision ON)
-	var col_mesh := _build_sector_grid_mesh(inner, ang0, ang1, ang_segs, rad_segs, 0.014, 18.0, false)
-	var col_shape := col_mesh.create_trimesh_shape()
+	# 2. 1:1 visual-identical interior collision mesh (0.00m mismatch!) + slim perimeter seam-overlap collar
+	var col_faces := mesh.get_faces()
+	var seam_mesh := _build_sector_grid_mesh(inner, ang0, ang1, 32 if inner else 24, 16, 0.014, 18.0, false)
+	var extra_faces := _extract_border_faces(seam_mesh)
+	col_faces.append_array(extra_faces)
+	var col_shape := ConcavePolygonShape3D.new()
+	col_shape.set_faces(col_faces)
 	col_shape.backface_collision = true
 	var sb := StaticBody3D.new()
 	sb.name = "SectorTerrainCol"
@@ -309,6 +322,41 @@ func _build_sector_terrain_and_col() -> void:
 	cs.shape = col_shape
 	sb.add_child(cs)
 	_active_root.add_child(sb)
+
+
+func _extract_border_faces(m: ArrayMesh) -> PackedVector3Array:
+	# Strictly outside-boundary seam collar lowered -0.45m so interior mesh always governs raycasts (0.00m mismatch!)
+	var src := m.get_faces()
+	var out := PackedVector3Array()
+	var inner := bool(spec["inner"])
+	var ang0 := float(spec["ang0"])
+	var ang1 := float(spec["ang1"])
+	var r_split := DesertMath.HUB_RING_SPLIT_R
+	for i in range(0, src.size(), 3):
+		var a := src[i]; var b := src[i + 1]; var c := src[i + 2]
+		var out_a := _pt_outside_sector(a, inner, ang0, ang1, r_split)
+		var out_b := _pt_outside_sector(b, inner, ang0, ang1, r_split)
+		var out_c := _pt_outside_sector(c, inner, ang0, ang1, r_split)
+		if out_a or out_b or out_c:
+			out.append(a - Vector3(0.0, 1.5, 0.0))
+			out.append(b - Vector3(0.0, 1.5, 0.0))
+			out.append(c - Vector3(0.0, 1.5, 0.0))
+	return out
+
+
+func _pt_outside_sector(p: Vector3, inner: bool, ang0: float, ang1: float, r_split: float) -> bool:
+	var rr := sqrt(p.x * p.x + p.z * p.z)
+	if inner and maxf(absf(p.x + 0.5), absf(p.z + 0.5)) < 254.4:
+		return true
+	if inner and rr > r_split + 0.2:
+		return true
+	if (not inner) and rr < r_split - 0.2:
+		return true
+	var ang := fposmod(atan2(p.z, p.x), TAU)
+	var a0 := fposmod(ang0, TAU)
+	var a1 := fposmod(ang1, TAU)
+	var inside := (ang >= a0 and ang <= a1) if a0 <= a1 else (ang >= a0 or ang <= a1)
+	return not inside
 
 
 func _build_sector_grid_mesh(inner: bool, ang0: float, ang1: float, ang_segs: int, rad_segs: int, ang_pad: float, r_pad: float, with_skirt: bool) -> ArrayMesh:
@@ -359,9 +407,9 @@ func _build_interactives_and_beacon() -> void:
 	root.position = bp
 	_active_root.add_child(root)
 
-	var stone_mat := PbrMat.make_shared("travertine", Color(0.88, 0.80, 0.66), Vector3(1.5, 2.0, 1.0), 0.84, 0.0, false, 0.85)
-	var bronze_mat := PbrMat.make_shared("bronze_brushed", Color(0.95, 0.80, 0.44), Vector3.ONE, 0.30, 0.88)
-	var base := _add_mesh_part(root, _box_mesh(Vector3(3.4, 1.2, 3.4)), stone_mat, Vector3(0.0, 0.6, 0.0))
+	var stone_mat := _make_matte("travertine", Color(0.84, 0.74, 0.58), Vector3(1.5, 2.0, 1.0), 0.92, false, 0.85)
+	var bronze_mat := _make_gold(Color(0.88, 0.62, 0.22), 0.36, 0.44)
+	var base := _add_mesh_part(root, _box_mesh(Vector3(3.6, 2.8, 3.6)), stone_mat, Vector3(0.0, -0.2, 0.0))
 	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_add_mesh_part(root, _cyl_mesh(0.65, 0.95, 5.2, 10), stone_mat, Vector3(0.0, 3.6, 0.0))
 	_add_mesh_part(root, _torus_mesh(0.92, 1.12, 12, 6), bronze_mat, Vector3(0.0, 6.2, 0.0))
@@ -407,9 +455,9 @@ func _add_summon_post(pos: Vector3) -> void:
 	var post := Node3D.new()
 	post.position = p
 	_active_root.add_child(post)
-	var steel := PbrMat.make_shared("steel_brushed", Color(0.84, 0.86, 0.90), Vector3.ONE, 0.35, 0.85)
-	var gold := PbrMat.make_shared("gold_polished", Color(1.0, 0.85, 0.38), Vector3.ONE, 0.25, 0.92)
-	_add_mesh_part(post, _box_mesh(Vector3(0.45, 1.8, 0.45)), steel, Vector3(0.0, 0.9, 0.0))
+	var steel := _make_matte("steel_brushed", Color(0.62, 0.64, 0.68), Vector3.ONE, 0.48)
+	var gold := _make_gold()
+	_add_mesh_part(post, _box_mesh(Vector3(0.45, 2.6, 0.45)), steel, Vector3(0.0, 0.5, 0.0))
 	_add_mesh_part(post, _box_mesh(Vector3(1.1, 0.55, 0.16)), gold, Vector3(0.0, 1.85, 0.0))
 	_add_interact_box(post, Vector3(0.0, 1.1, 0.0), Vector3(1.8, 2.4, 1.8), "desert_summon_buggy_%s" % hub_id, ConfigManager.t("d_summon_buggy"))
 
@@ -570,10 +618,10 @@ func _add_palm_grove(parent: Node3D, positions: Array[Vector3], seed_val: int) -
 	frond_st.generate_normals()
 	var canopy_m := frond_st.commit()
 
-	var trunk_mat := PbrMat.make_shared("bark_pine", Color(0.70, 0.56, 0.40), Vector3(1.0, 3.0, 1.0), 0.90, 0.0)
+	var trunk_mat := PbrMat.make_shared("bark_pine", Color(0.62, 0.48, 0.34), Vector3(1.0, 3.0, 1.0), 0.92, 0.0)
 	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color(0.18, 0.46, 0.18)
-	leaf_mat.roughness = 0.80
+	leaf_mat.albedo_color = Color(0.20, 0.42, 0.14)
+	leaf_mat.roughness = 0.76
 
 	var trunk_tfs: Array[Transform3D] = []
 	var leaf_tfs: Array[Transform3D] = []
@@ -632,6 +680,137 @@ func _commit_proxy(st: SurfaceTool) -> void:
 	_proxy_root.add_child(mi)
 
 
+static func _make_matte(folder: String, tint: Color, uv_scale: Vector3 = Vector3.ONE, rough: float = 0.92, triplanar: bool = false, nor_scale: float = 0.90) -> StandardMaterial3D:
+	# Detaches glossy source roughness/metal maps (travertine/painted_plaster) so desert stone & walls stay truly matte
+	var m := PbrMat.make(folder, tint, uv_scale, rough, 0.0, triplanar, nor_scale)
+	m.roughness_texture = null
+	m.metallic_texture = null
+	m.roughness = rough
+	m.metallic = 0.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	return m
+
+
+static func _make_gold(tint: Color = Color(1.0, 0.64, 0.10), rough: float = 0.34, metal: float = 0.42) -> StandardMaterial3D:
+	# Warm desert gold immune to blue-sky x yellow = green shift under Sky3D!
+	var m := PbrMat.make("gold_polished", tint, Vector3.ONE, rough, metal)
+	m.roughness_texture = null
+	m.metallic_texture = null
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+
+func _build_hollow_room(parent: Node3D, sz: Vector3, wall_t: float, door_w: float, door_h: float, door_face: String, wall_mat: Material, floor_mat: Material, ceil_mat: Material, with_ceil: bool = true) -> void:
+	# Enterable room with floor top at local y=0, -1.6m grounded skirt, real colliding doorway cutout on door_face.
+	var hx := sz.x * 0.5
+	var hy := sz.y
+	var hz := sz.z * 0.5
+	_add_mesh_part(parent, _box_mesh(Vector3(sz.x, 1.6, sz.z)), floor_mat, Vector3(0.0, -0.8, 0.0))
+	_add_static_box_col(parent, Vector3(0.0, -0.8, 0.0), Vector3(sz.x, 1.6, sz.z))
+	if with_ceil:
+		_add_mesh_part(parent, _box_mesh(Vector3(sz.x + wall_t * 2.0, wall_t, sz.z + wall_t * 2.0)), ceil_mat, Vector3(0.0, hy + wall_t * 0.5, 0.0), Vector3.ZERO, true)
+		_add_static_box_col(parent, Vector3(0.0, hy + wall_t * 0.5, 0.0), Vector3(sz.x + wall_t * 2.0, wall_t, sz.z + wall_t * 2.0))
+	var faces := [
+		{"id": "+z", "pos": Vector3(0.0, 0.0, hz), "len": sz.x, "along_x": true},
+		{"id": "-z", "pos": Vector3(0.0, 0.0, -hz), "len": sz.x, "along_x": true},
+		{"id": "+x", "pos": Vector3(hx, 0.0, 0.0), "len": sz.z, "along_x": false},
+		{"id": "-x", "pos": Vector3(-hx, 0.0, 0.0), "len": sz.z, "along_x": false},
+	]
+	for fc: Dictionary in faces:
+		var fid := str(fc["id"])
+		var fp: Vector3 = fc["pos"]
+		var flen := float(fc["len"])
+		var along_x := bool(fc["along_x"])
+		if fid != door_face:
+			var ws := Vector3(flen + wall_t, hy, wall_t) if along_x else Vector3(wall_t, hy, flen + wall_t)
+			_add_mesh_part(parent, _box_mesh(ws), wall_mat, fp + Vector3(0.0, hy * 0.5, 0.0), Vector3.ZERO, true)
+			_add_static_box_col(parent, fp + Vector3(0.0, hy * 0.5, 0.0), ws)
+		else:
+			var side_len := maxf(0.2, (flen - door_w) * 0.5)
+			var off := door_w * 0.5 + side_len * 0.5
+			for sgn: float in [-1.0, 1.0]:
+				var sp := fp + (Vector3(sgn * off, hy * 0.5, 0.0) if along_x else Vector3(0.0, hy * 0.5, sgn * off))
+				var ss := Vector3(side_len, hy, wall_t) if along_x else Vector3(wall_t, hy, side_len)
+				_add_mesh_part(parent, _box_mesh(ss), wall_mat, sp, Vector3.ZERO, true)
+				_add_static_box_col(parent, sp, ss)
+			if hy > door_h + 0.15:
+				var lh := hy - door_h
+				var ls := Vector3(door_w + 0.1, lh, wall_t) if along_x else Vector3(wall_t, lh, door_w + 0.1)
+				_add_mesh_part(parent, _box_mesh(ls), wall_mat, fp + Vector3(0.0, door_h + lh * 0.5, 0.0))
+				_add_static_box_col(parent, fp + Vector3(0.0, door_h + lh * 0.5, 0.0), ls)
+
+
+func _add_crate(parent: Node3D, pos: Vector3, sz: float = 1.0, wood_mat: Material = null, rot_y: float = 0.0) -> void:
+	var m := wood_mat if wood_mat else _make_matte("wood_planks_dirt", Color(0.68, 0.50, 0.30), Vector3.ONE, 0.90)
+	_add_mesh_part(parent, _box_mesh(Vector3(sz, sz * 0.85, sz)), m, pos + Vector3(0.0, sz * 0.425, 0.0), Vector3(0.0, rot_y, 0.0))
+
+
+func _add_barrel(parent: Node3D, pos: Vector3, wood_mat: Material = null) -> void:
+	var m := wood_mat if wood_mat else _make_matte("oak_wood", Color(0.50, 0.34, 0.20), Vector3.ONE, 0.88)
+	_add_mesh_part(parent, _cyl_mesh(0.36, 0.34, 1.05, 8), m, pos + Vector3(0.0, 0.525, 0.0))
+
+
+func _add_brazier(parent: Node3D, pos: Vector3, scale_k: float = 1.0) -> void:
+	var iron := _make_matte("iron_wrought", Color(0.24, 0.22, 0.20), Vector3.ONE, 0.72)
+	var flame := StandardMaterial3D.new()
+	flame.albedo_color = Color(1.0, 0.56, 0.14); flame.emission_enabled = true
+	flame.emission = Color(1.0, 0.48, 0.10); flame.emission_energy_multiplier = 3.2
+	_add_mesh_part(parent, _cyl_mesh(0.42 * scale_k, 0.26 * scale_k, 1.0 * scale_k, 8), iron, pos + Vector3(0.0, 0.5 * scale_k, 0.0))
+	var sp := SphereMesh.new(); sp.radius = 0.28 * scale_k; sp.height = 0.58 * scale_k; sp.radial_segments = 8; sp.rings = 5
+	_add_mesh_part(parent, sp, flame, pos + Vector3(0.0, 1.15 * scale_k, 0.0))
+
+
+func _add_campfire(parent: Node3D, pos: Vector3) -> void:
+	var stone := _make_matte("rock_cliff", Color(0.42, 0.38, 0.34), Vector3.ONE, 0.94)
+	var log_m := _make_matte("bark_pine", Color(0.36, 0.24, 0.16), Vector3.ONE, 0.92)
+	for i in range(8):
+		var a := float(i) * TAU / 8.0
+		_add_mesh_part(parent, _box_mesh(Vector3(0.45, 0.28, 0.38)), stone, pos + Vector3(cos(a) * 0.92, 0.12, sin(a) * 0.92), Vector3(0, rad_to_deg(-a), 0))
+	for li in range(3):
+		_add_mesh_part(parent, _cyl_mesh(0.09, 0.11, 1.25, 6), log_m, pos + Vector3(0, 0.16, 0), Vector3(72, float(li) * 60.0, 0))
+	var fl := StandardMaterial3D.new(); fl.albedo_color = Color(1.0, 0.52, 0.10); fl.emission_enabled = true
+	fl.emission = Color(1.0, 0.44, 0.06); fl.emission_energy_multiplier = 3.4
+	var sp := SphereMesh.new(); sp.radius = 0.34; sp.height = 0.85; sp.radial_segments = 8; sp.rings = 5
+	_add_mesh_part(parent, sp, fl, pos + Vector3(0, 0.42, 0))
+
+
+func _add_bedouin_tent(parent: Node3D, pos: Vector3, rot_y: float, cloth_col: Color = Color(0.84, 0.30, 0.22)) -> void:
+	var t := Node3D.new(); t.position = pos; t.rotation_degrees = Vector3(0, rot_y, 0); parent.add_child(t)
+	var wood := _make_matte("oak_wood", Color(0.48, 0.34, 0.20), Vector3.ONE, 0.90)
+	var cloth := _make_matte("fabric_velvet", cloth_col, Vector3(2, 2, 1), 0.92)
+	var rug := _make_matte("carpet_rug", Color(0.76, 0.28, 0.18), Vector3(2, 2, 1), 0.94)
+	for px: float in [-3.2, 3.2]:
+		for pz: float in [-2.4, 2.4]:
+			_add_mesh_part(t, _cyl_mesh(0.09, 0.11, 3.4, 6), wood, Vector3(px, 1.5, pz))
+	_add_mesh_part(t, _box_mesh(Vector3(7.0, 0.14, 5.4)), cloth, Vector3(0, 3.15, 0), Vector3(5, 0, 0), true)
+	_add_mesh_part(t, _box_mesh(Vector3(5.8, 0.08, 4.4)), rug, Vector3(0, 0.06, 0))
+	for px: float in [-1.8, 0.0, 1.8]:
+		_add_mesh_part(t, _box_mesh(Vector3(0.8, 0.36, 0.55)), cloth, Vector3(px, 0.24, -1.35))
+
+
+func _add_table_chairs(parent: Node3D, pos: Vector3, wood_mat: Material = null, with_umbrella: bool = false, umb_col: Color = Color(0.92, 0.42, 0.14)) -> void:
+	var wm := wood_mat if wood_mat else _make_matte("oak_wood", Color(0.54, 0.36, 0.20), Vector3.ONE, 0.86)
+	_add_mesh_part(parent, _cyl_mesh(0.92, 0.92, 0.10, 10), wm, pos + Vector3(0, 0.78, 0))
+	_add_mesh_part(parent, _cyl_mesh(0.11, 0.16, 0.78, 6), wm, pos + Vector3(0, 0.39, 0))
+	for ci in range(3):
+		var a := float(ci) * TAU / 3.0
+		var cp := pos + Vector3(cos(a) * 1.25, 0.0, sin(a) * 1.25)
+		_add_mesh_part(parent, _box_mesh(Vector3(0.52, 0.08, 0.52)), wm, cp + Vector3(0, 0.46, 0))
+		_add_mesh_part(parent, _cyl_mesh(0.06, 0.06, 0.46, 5), wm, cp + Vector3(0, 0.23, 0))
+	if with_umbrella:
+		var um := _make_matte("fabric_velvet", umb_col, Vector3.ONE, 0.90)
+		_add_mesh_part(parent, _cyl_mesh(0.05, 0.05, 2.5, 6), wm, pos + Vector3(0, 1.5, 0))
+		_add_mesh_part(parent, _cyl_mesh(0.18, 2.1, 0.75, 10), um, pos + Vector3(0, 2.8, 0), Vector3.ZERO, true)
+
+
+func _add_lamp_orb(parent: Node3D, pos: Vector3, col: Color = Color(1.0, 0.82, 0.46), r: float = 0.26, energy: float = 2.8) -> void:
+	var lm := StandardMaterial3D.new()
+	lm.albedo_color = col; lm.emission_enabled = true; lm.emission = col; lm.emission_energy_multiplier = energy
+	var sp := SphereMesh.new(); sp.radius = r; sp.height = r * 2.0; sp.radial_segments = 8; sp.rings = 5
+	_add_mesh_part(parent, sp, lm, pos)
+
+
 static func _box_mesh(sz: Vector3) -> BoxMesh:
 	var b := BoxMesh.new(); b.size = sz; return b
 
@@ -655,7 +834,7 @@ static func _flat_prism_mesh(r_bot: float, r_top: float, h: float, sides: int = 
 		var b1 := Vector3(cos(a1) * r_bot, -hb, sin(a1) * r_bot)
 		var t0 := Vector3(cos(a0) * r_top, hb, sin(a0) * r_top)
 		var t1 := Vector3(cos(a1) * r_top, hb, sin(a1) * r_top)
-		var n := (b1 - b0).cross(t0 - b0).normalized()
+		var n := (t0 - b0).cross(b1 - b0).normalized()
 		st.set_normal(n); st.set_uv(Vector2(0, 1)); st.add_vertex(b0)
 		st.set_normal(n); st.set_uv(Vector2(1, 0)); st.add_vertex(t1)
 		st.set_normal(n); st.set_uv(Vector2(1, 1)); st.add_vertex(b1)

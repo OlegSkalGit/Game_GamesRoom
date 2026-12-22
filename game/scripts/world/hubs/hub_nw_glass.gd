@@ -25,26 +25,42 @@ func _build_proxy() -> void:
 func _build_architecture() -> void:
 	var glass := PbrMat.make_shared("glass_pane", Color(0.54, 0.74, 0.96, 0.44), Vector3(2, 2, 1), 0.08, 0.35)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var obsidian := PbrMat.make_shared("lava_basalt", Color(0.24, 0.24, 0.32), Vector3(2, 2, 1), 0.28, 0.22)
-	var marble := PbrMat.make_shared("marble_01", Color(0.76, 0.74, 0.86), Vector3(2, 2, 1), 0.34, 0.10)
-	var bronze := PbrMat.make_shared("bronze_brushed", Color(0.92, 0.74, 0.36), Vector3.ONE, 0.24, 0.92)
+	var obsidian := PbrMat.make_shared("rock_cliff", Color(0.18, 0.17, 0.24), Vector3(1.5, 1.5, 1.0), 0.36, 0.18)
+	var marble := PbrMat.make_shared("marble_01", Color(0.76, 0.74, 0.86), Vector3(2, 2, 1), 0.42, 0.06)
+	var bronze := PbrMat.make_shared("bronze_brushed", Color(0.86, 0.66, 0.28), Vector3.ONE, 0.34, 0.56)
 
-	# Solar Observatory Dome with dark basalt plinth & bronze meridian arch rings
+	# Enterable Solar Observatory Hall under glass dome with rotating brass armillary orrery & telescope!
 	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
 	var obs := Node3D.new(); obs.name = "SolarObservatory"; obs.position = Vector3(-1510.0, oy, -1510.0)
 	_active_root.add_child(obs)
-	_add_mesh_part(obs, _cyl_mesh(21.0, 23.0, 4.0, 16), obsidian, Vector3(0.0, 1.0, 0.0), Vector3.ZERO, true)
-	_add_mesh_part(obs, _cyl_mesh(16.5, 19.5, 16.0, 16), marble, Vector3(0.0, 10.5, 0.0), Vector3.ZERO, true)
-	_add_mesh_part(obs, _torus_mesh(16.2, 17.3, 24, 8), bronze, Vector3(0.0, 18.8, 0.0))
-	_add_static_box_col(obs, Vector3(0.0, 9.5, 0.0), Vector3(32.0, 19.0, 32.0))
+	_build_hollow_room(obs, Vector3(22.0, 12.0, 22.0), 0.9, 4.2, 4.6, "+z", marble, obsidian, marble, false)
+	# Illuminated star-compass floor ring, central spinning brass orrery, telescope & lecterns
+	var orrery := Node3D.new(); orrery.position = Vector3(0.0, 6.2, 0.0); obs.add_child(orrery)
+	for ri in range(3):
+		_add_mesh_part(orrery, _torus_mesh(3.2 + float(ri) * 1.1, 3.45 + float(ri) * 1.1, 20, 6), bronze, Vector3.ZERO, Vector3(ri * 35.0, ri * 55.0, 15.0))
+	_add_lamp_orb(orrery, Vector3.ZERO, Color(0.86, 0.62, 1.0), 0.85, 3.4)
+	_anim_nodes.append({"node": orrery, "kind": "spin", "spd": 0.48})
+	_add_mesh_part(obs, _cyl_mesh(0.65, 0.95, 7.6, 8), bronze, Vector3(5.2, 5.2, -3.6), Vector3(-38, 25, 0))
+	_add_mesh_part(obs, _cyl_mesh(0.55, 0.92, 4.2, 8), obsidian, Vector3(5.2, 2.1, -3.6))
+	_add_lamp_orb(obs, Vector3(-6.2, 2.2, -5.0), Color(0.32, 0.92, 1.0), 0.34, 2.8)
+	_add_lamp_orb(obs, Vector3(6.2, 2.2, 5.0), Color(0.84, 0.42, 1.0), 0.34, 2.8)
+	_add_mesh_part(obs, _torus_mesh(16.2, 17.3, 24, 8), bronze, Vector3(0.0, 12.6, 0.0))
 	# Faceted bronze-ribbed observatory glass dome + 3 meridian rings
 	var dome := SphereMesh.new(); dome.radius = 16.0; dome.height = 17.5; dome.is_hemisphere = true; dome.radial_segments = 20; dome.rings = 10
-	_add_mesh_part(obs, dome, glass, Vector3(0.0, 18.8, 0.0))
+	_add_mesh_part(obs, dome, glass, Vector3(0.0, 12.6, 0.0))
 	for ri in range(3):
-		_add_mesh_part(obs, _torus_mesh(16.0, 16.65, 24, 8), bronze, Vector3(0.0, 18.8, 0.0), Vector3(90.0, float(ri) * 60.0, 0.0))
-	_add_mesh_part(obs, _flat_prism_mesh(1.2, 0.15, 7.5, 6), bronze, Vector3(0.0, 39.2, 0.0))
-	_add_beam(obs, Vector3(0.0, 24.0, 0.0), 175.0, 1.8, 5.8, Color(0.76, 0.56, 1.0), 0.30)
-	_add_light_anchor(Vector3(-1510.0, oy + 24.0, -1510.0), Color(0.72, 0.44, 1.0), 4.6, 42.0)
+		_add_mesh_part(obs, _torus_mesh(16.0, 16.65, 24, 8), bronze, Vector3(0.0, 12.6, 0.0), Vector3(90.0, float(ri) * 60.0, 0.0))
+	_add_mesh_part(obs, _flat_prism_mesh(1.2, 0.15, 7.5, 6), bronze, Vector3(0.0, 33.0, 0.0))
+	# 2 Astronomer field tents beside Mirror Labyrinth entrance
+	for ti in range(2):
+		var tx := -1332.0 + float(ti) * 18.0
+		var tz := -1315.0
+		var ty := DesertMath.sample_desert_height(tx, tz)
+		_add_bedouin_tent(_active_root, Vector3(tx, ty, tz), 45.0, Color(0.38, 0.24, 0.56) if ti == 0 else Color(0.24, 0.46, 0.64))
+		_add_campfire(_active_root, Vector3(tx - 4.5, ty, tz + 4.0))
+	_add_beam(obs, Vector3(0.0, 18.0, 0.0), 175.0, 1.8, 5.8, Color(0.76, 0.56, 1.0), 0.30)
+	_add_light_anchor(Vector3(-1510.0, oy + 6.0, -1510.0), Color(0.78, 0.52, 1.0), 5.0, 28.0)
+	_add_light_anchor(Vector3(-1510.0, oy + 20.0, -1510.0), Color(0.72, 0.44, 1.0), 4.6, 42.0)
 
 	# Octagonal Brass-Framed Mirror Labyrinth (4 wide doorway gaps between glass walls)
 	var my := DesertMath.sample_desert_height(-1380.0, -1380.0)
@@ -139,6 +155,11 @@ func _build_interactives() -> void:
 	_add_altar(Vector3(-1140.0, DesertMath.sample_desert_height(-1140.0, -1160.0), -1160.0), "desert_altar_hexa", ConfigManager.t("d_alt_hexa"), Color(0.32, 0.92, 1.0))
 	_add_altar(Vector3(-1160.0, DesertMath.sample_desert_height(-1160.0, -1140.0), -1140.0), "desert_altar_zuma", ConfigManager.t("d_alt_zuma"), Color(1.0, 0.56, 0.24))
 	_add_altar(Vector3(-1160.0, DesertMath.sample_desert_height(-1160.0, -1160.0), -1160.0), "desert_altar_memory", ConfigManager.t("d_alt_memory"), Color(0.45, 0.96, 0.56))
+
+
+func is_player_indoors(p: Vector3) -> bool:
+	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
+	return absf(p.x + 1510.0) <= 10.6 and absf(p.z + 1510.0) <= 10.6 and p.y >= oy - 0.5 and p.y <= oy + 12.6
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:

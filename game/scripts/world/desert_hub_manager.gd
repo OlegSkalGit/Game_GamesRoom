@@ -51,6 +51,13 @@ var _prewarm_done: bool = false
 var _prewarm_node: Node3D
 var _prev_focus_pos: Vector3 = Vector3.ZERO
 var _focus_vel: Vector3 = Vector3.ZERO
+var _sandstorm_k: float = 0.0
+var _wind_k: float = 0.25
+var _gust_t: float = 0.0
+var _wind_dust_fx: GPUParticles3D
+var _storm_veil_fx: GPUParticles3D
+var _wind_sfx: AudioStreamPlayer
+var _last_weather_in_desert: bool = false
 
 
 func setup(p_player: Node3D, p_height_fn: Callable, p_edge_fn: Callable, p_quests = null) -> void:
@@ -67,6 +74,7 @@ func setup(p_player: Node3D, p_height_fn: Callable, p_edge_fn: Callable, p_quest
 	_build_golden_atoll()
 	_build_vehicles()
 	_build_hubs()
+	_build_desert_weather_fx()
 	_prewarm_shaders()
 
 
@@ -110,9 +118,132 @@ func set_frozen(frozen: bool) -> void:
 			h.set_process(not frozen)
 
 
+func get_wind_factor() -> float:
+	return _wind_k
+
+
+func get_sandstorm_factor() -> float:
+	return _sandstorm_k
+
+
 func set_sandstorm_factor(k: float) -> void:
+	_sandstorm_k = clampf(k, 0.0, 1.0)
 	if _terrain_mat:
-		_terrain_mat.set_shader_parameter("sandstorm_k", clampf(k, 0.0, 1.0))
+		_terrain_mat.set_shader_parameter("sandstorm_k", _sandstorm_k)
+
+
+func set_desert_weather(wind_k: float, storm_k: float, outdoors_in_desert: bool) -> void:
+	var gust := 0.5 + 0.5 * sin(_gust_t * 0.42 + sin(_gust_t * 0.17) * 1.4)
+	_wind_k = clampf(wind_k * (0.78 + gust * 0.42) + storm_k * 0.65, 0.10, 1.6)
+	_sandstorm_k = clampf(storm_k, 0.0, 1.0)
+	_last_weather_in_desert = outdoors_in_desert
+	if _terrain_mat:
+		_terrain_mat.set_shader_parameter("sandstorm_k", _sandstorm_k if outdoors_in_desert else 0.0)
+	if is_instance_valid(_wind_dust_fx):
+		_wind_dust_fx.emitting = outdoors_in_desert and (not _frozen) and (_wind_k > 0.35 or _sandstorm_k > 0.20)
+		_wind_dust_fx.amount_ratio = clampf(0.12 + maxf(0.0, _wind_k - 0.3) * 0.42 + _sandstorm_k * 0.65, 0.08, 1.0)
+		var pm := _wind_dust_fx.process_material as ParticleProcessMaterial
+		if pm:
+			var spd := 9.0 + _wind_k * 16.0 + _sandstorm_k * 18.0
+			pm.initial_velocity_min = spd * 0.72
+			pm.initial_velocity_max = spd * 1.18
+	if is_instance_valid(_storm_veil_fx):
+		var show_veil := outdoors_in_desert and _sandstorm_k > 0.25 and (not _frozen)
+		_storm_veil_fx.emitting = show_veil
+		_storm_veil_fx.amount_ratio = clampf((_sandstorm_k - 0.20) * 1.25, 0.1, 1.0)
+	if is_instance_valid(_wind_sfx):
+		var vol_k := clampf(_wind_k * 0.35 + _sandstorm_k * 0.65, 0.0, 1.0)
+		if outdoors_in_desert and (not _frozen) and vol_k > 0.08:
+			if not _wind_sfx.playing and DisplayServer.get_name() != "headless":
+				_wind_sfx.play()
+			_wind_sfx.volume_db = lerpf(-34.0, -7.0, vol_k)
+			_wind_sfx.pitch_scale = lerpf(0.75, 1.32, vol_k)
+		elif _wind_sfx.playing:
+			_wind_sfx.stop()
+
+
+func _build_desert_weather_fx() -> void:
+	# 1. Ground-hugging wind-blown sand streaks / dust wisps (always gentle in desert, fierce in storms!)
+	_wind_dust_fx = GPUParticles3D.new()
+	_wind_dust_fx.name = "DesertWindDust"
+	_wind_dust_fx.amount = 700
+	_wind_dust_fx.lifetime = 1.65
+	_wind_dust_fx.preprocess = 0.4
+	_wind_dust_fx.visibility_aabb = AABB(Vector3(-42, -8, -42), Vector3(84, 24, 84))
+	_wind_dust_fx.emitting = false
+	var dpm := ParticleProcessMaterial.new()
+	dpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dpm.emission_box_extents = Vector3(26.0, 4.5, 26.0)
+	dpm.direction = Vector3(1.0, -0.04, 0.26).normalized()
+	dpm.spread = 14.0
+	dpm.initial_velocity_min = 9.0
+	dpm.initial_velocity_max = 16.0
+	dpm.gravity = Vector3(0.0, -0.35, 0.0)
+	dpm.scale_min = 0.6
+	dpm.scale_max = 1.6
+	_wind_dust_fx.process_material = dpm
+	var streak := SphereMesh.new(); streak.radius = 0.22; streak.height = 0.18; streak.radial_segments = 5; streak.rings = 3
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0.84, 0.66, 0.38, 0.16)
+	streak.material = sm
+	_wind_dust_fx.draw_pass_1 = streak
+	add_child(_wind_dust_fx)
+
+	# 2. Dense rolling Haboob sandstorm dust veil (visible in FOGGY haze & STORM sandstorm!)
+	_storm_veil_fx = GPUParticles3D.new()
+	_storm_veil_fx.name = "DesertStormVeil"
+	_storm_veil_fx.amount = 420
+	_storm_veil_fx.lifetime = 2.4
+	_storm_veil_fx.visibility_aabb = AABB(Vector3(-50, -10, -50), Vector3(100, 32, 100))
+	_storm_veil_fx.emitting = false
+	var vpm := ParticleProcessMaterial.new()
+	vpm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	vpm.emission_box_extents = Vector3(28.0, 7.0, 28.0)
+	vpm.direction = Vector3(1.0, 0.02, 0.24).normalized()
+	vpm.spread = 22.0
+	vpm.initial_velocity_min = 16.0
+	vpm.initial_velocity_max = 26.0
+	vpm.gravity = Vector3.ZERO
+	vpm.scale_min = 2.6
+	vpm.scale_max = 6.2
+	_storm_veil_fx.process_material = vpm
+	var puff := SphereMesh.new(); puff.radius = 0.85; puff.height = 1.1; puff.radial_segments = 6; puff.rings = 4
+	var pm2 := StandardMaterial3D.new()
+	pm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm2.albedo_color = Color(0.82, 0.62, 0.36, 0.14)
+	puff.material = pm2
+	_storm_veil_fx.draw_pass_1 = puff
+	add_child(_storm_veil_fx)
+
+	# 3. Synthesized looped desert wind howl (0 KB asset on disk!)
+	_wind_sfx = AudioStreamPlayer.new()
+	_wind_sfx.name = "DesertWindAudio"
+	if DisplayServer.get_name() != "headless":
+		var wav := AudioStreamWAV.new()
+		wav.mix_rate = 16000
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		var n := 32000
+		wav.loop_end = n
+		var bytes := PackedByteArray()
+		bytes.resize(n * 2)
+		var rng := RandomNumberGenerator.new(); rng.seed = 9091
+		var lp := 0.0
+		var bp := 0.0
+		for i in range(n):
+			var raw := rng.randf_range(-1.0, 1.0)
+			var mod := 0.55 + 0.45 * sin(float(i) / float(n) * TAU * 2.0)
+			lp = lp * 0.96 + raw * 0.04
+			bp = bp * 0.985 + lp * 0.06
+			var s := clampi(int(bp * mod * 24000.0), -32767, 32767)
+			bytes.encode_s16(i * 2, s)
+		wav.data = bytes
+		_wind_sfx.stream = wav
+	_wind_sfx.volume_db = -34.0
+	add_child(_wind_sfx)
 
 
 func _build_terrain_material() -> void:
@@ -138,8 +269,8 @@ func _build_horizon_sectors() -> void:
 		var inner := bool(spec["inner"])
 		var ang0 := float(spec["ang0"])
 		var ang1 := float(spec["ang1"])
-		var ang_segs := 48 if inner else 20
-		var rad_segs := 14 if inner else 14
+		var ang_segs := 64 if inner else 28
+		var rad_segs := 28 if inner else 20
 		var ctr := Vector2(-0.5, -0.5)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -187,8 +318,8 @@ func _build_horizon_sectors() -> void:
 
 func _build_pass_arches_and_roads() -> void:
 	var root := Node3D.new(); root.name = "DesertPassesAndRoads"; add_child(root)
-	var stone_mat := PbrMat.make_shared("travertine", Color(0.88, 0.78, 0.62), Vector3(2.0, 2.0, 1.0), 0.88, 0.0)
-	var wood_mat := PbrMat.make_shared("wood_planks_dirt", Color(0.76, 0.62, 0.46), Vector3(2.0, 2.0, 1.0), 0.86, 0.0)
+	var stone_mat := DesertHubBase._make_matte("travertine", Color(0.84, 0.72, 0.54), Vector3(2.0, 2.0, 1.0), 0.92)
+	var wood_mat := DesertHubBase._make_matte("wood_planks_dirt", Color(0.72, 0.58, 0.42), Vector3(2.0, 2.0, 1.0), 0.90)
 
 	# 4 monumental valley gate arches marking open desert exits beneath race_track.gd
 	for p: Dictionary in DesertMath.PASSES:
@@ -211,10 +342,10 @@ func _build_pass_arches_and_roads() -> void:
 		var lintel := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(26.5, 2.4, 3.4)
 		lintel.mesh = lm; lintel.material_override = stone_mat; lintel.position = Vector3(0.0, 14.2, 0.0); gate.add_child(lintel)
 		# Solid stone threshold slab bridging Terrain3D (+/-255m) <-> Desert sector seam under every ValleyGate
-		var thresh := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(26.2, 1.2, 14.0)
-		thresh.mesh = tm; thresh.material_override = stone_mat; thresh.position = Vector3(0.0, -0.58, 0.0); gate.add_child(thresh)
-		var t_sb := StaticBody3D.new(); t_sb.collision_layer = 1; t_sb.collision_mask = 0; t_sb.position = Vector3(0.0, -0.58, 0.0)
-		var t_cs := CollisionShape3D.new(); var t_bx := BoxShape3D.new(); t_bx.size = Vector3(26.2, 1.2, 14.0); t_cs.shape = t_bx; t_sb.add_child(t_cs); gate.add_child(t_sb)
+		var thresh := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(26.4, 1.2, 22.0)
+		thresh.mesh = tm; thresh.material_override = stone_mat; thresh.position = Vector3(0.0, -0.52, 0.0); gate.add_child(thresh)
+		var t_sb := StaticBody3D.new(); t_sb.collision_layer = 1; t_sb.collision_mask = 0; t_sb.position = Vector3(0.0, -0.52, 0.0)
+		var t_cs := CollisionShape3D.new(); var t_bx := BoxShape3D.new(); t_bx.size = Vector3(26.4, 1.2, 22.0); t_cs.shape = t_bx; t_sb.add_child(t_cs); gate.add_child(t_sb)
 
 		var spec: Dictionary = DesertMath.HUB_SPECS[str(p["hub"])]
 		var lbl := Label3D.new()
@@ -229,10 +360,10 @@ func _build_pass_arches_and_roads() -> void:
 		# Buggy summon post right beside every Valley exit gate (so players can grab a buggy immediately!)
 		var post := Node3D.new(); post.name = "GateBuggyPost_%s" % pid.to_upper()
 		post.position = Vector3(8.2, 0.0, 0.0); gate.add_child(post)
-		var p_steel := PbrMat.make_shared("steel_brushed", Color(0.84, 0.86, 0.90), Vector3.ONE, 0.35, 0.85)
-		var p_gold := PbrMat.make_shared("gold_polished", Color(1.0, 0.85, 0.38), Vector3.ONE, 0.25, 0.92)
-		var pm1 := MeshInstance3D.new(); var pbm1 := BoxMesh.new(); pbm1.size = Vector3(0.45, 1.8, 0.45)
-		pm1.mesh = pbm1; pm1.material_override = p_steel; pm1.position = Vector3(0.0, 0.9, 0.0); post.add_child(pm1)
+		var p_steel := DesertHubBase._make_matte("steel_brushed", Color(0.62, 0.64, 0.68), Vector3.ONE, 0.48)
+		var p_gold := DesertHubBase._make_gold()
+		var pm1 := MeshInstance3D.new(); var pbm1 := BoxMesh.new(); pbm1.size = Vector3(0.45, 2.6, 0.45)
+		pm1.mesh = pbm1; pm1.material_override = p_steel; pm1.position = Vector3(0.0, 0.5, 0.0); post.add_child(pm1)
 		var pm2 := MeshInstance3D.new(); var pbm2 := BoxMesh.new(); pbm2.size = Vector3(1.1, 0.55, 0.16)
 		pm2.mesh = pbm2; pm2.material_override = p_gold; pm2.position = Vector3(0.0, 1.85, 0.0); post.add_child(pm2)
 		var psb := StaticBody3D.new(); psb.collision_layer = 2; psb.collision_mask = 0; psb.position = Vector3(0.0, 1.1, 0.0)
@@ -452,10 +583,15 @@ func _dist_to_hub_sector(p: Vector2, spec: Dictionary) -> float:
 func _process(delta: float) -> void:
 	if _frozen:
 		return
+	_gust_t += delta
 	var focus: Node3D = _buggy if (_buggy and _buggy.active) else (_horse if (_horse and _horse.active) else _player)
 	if focus == null:
 		return
 	var fp := focus.global_position
+	if is_instance_valid(_wind_dust_fx):
+		_wind_dust_fx.global_position = Vector3(fp.x - 10.0, fp.y + 1.5, fp.z - 2.0)
+	if is_instance_valid(_storm_veil_fx):
+		_storm_veil_fx.global_position = Vector3(fp.x - 14.0, fp.y + 4.8, fp.z - 3.0)
 	if fp.y >= PlayerController.ASTEROID_MIN_Y or fp.y < -6.0:
 		return
 

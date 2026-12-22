@@ -42,20 +42,35 @@ func _build_curved_arch(arch: Node3D, rock: Material, span_r: float, base_drop: 
 
 
 func _build_architecture() -> void:
-	var rock := PbrMat.make_shared("rock_cliff", Color(0.82, 0.64, 0.42), Vector3(0.24, 0.24, 0.24), 0.90, 0.0, true)
-	var stone_base := PbrMat.make_shared("travertine", Color(0.76, 0.68, 0.56), Vector3(2, 2, 1), 0.88, 0.0)
-	var wood := PbrMat.make_shared("wood_planks_dirt", Color(0.68, 0.50, 0.34), Vector3(2, 2, 1), 0.86, 0.0)
-	var cloth := PbrMat.make_shared("fabric_velvet", Color(0.92, 0.88, 0.78), Vector3(2, 2, 1), 0.88, 0.0)
-	var copper := PbrMat.make_shared("bronze_brushed", Color(0.34, 0.60, 0.52), Vector3.ONE, 0.34, 0.80)
-	var gold := PbrMat.make_shared("gold_polished", Color(0.96, 0.82, 0.32), Vector3.ONE, 0.22, 0.92)
+	var rock := _make_matte("travertine", Color(0.84, 0.62, 0.36), Vector3(0.24, 0.24, 0.24), 0.94, true)
+	var stone_base := _make_matte("travertine", Color(0.80, 0.68, 0.50), Vector3(2, 2, 1), 0.92)
+	var wood := _make_matte("wood_planks_dirt", Color(0.68, 0.50, 0.34), Vector3(2, 2, 1), 0.90)
+	var cloth := _make_matte("fabric_velvet", Color(0.92, 0.88, 0.78), Vector3(2, 2, 1), 0.92)
+	var copper := _make_gold(Color(0.28, 0.54, 0.46), 0.42, 0.36)
+	var gold := _make_gold()
 
-	# Plateau Windmill Launch Tower grounded cleanly
+	# Enterable Windmill Launch Tower Ground Hall + upper mill shaft & glider workshop
 	var ty := DesertMath.sample_desert_height(1160.0, -1160.0)
 	var tw := Node3D.new(); tw.name = "WindmillTower"; tw.position = Vector3(1160.0, ty, -1160.0); tw.rotation.y = PI * 0.25
 	_active_root.add_child(tw)
-	_add_mesh_part(tw, _cyl_mesh(7.0, 8.6, 8.0, 12), stone_base, Vector3(0.0, 2.0, 0.0), Vector3.ZERO, true)
-	_add_mesh_part(tw, _cyl_mesh(4.3, 6.4, 21.0, 12), stone_base, Vector3(0.0, 15.5, 0.0), Vector3.ZERO, true)
-	_add_static_box_col(tw, Vector3(0.0, 12.0, 0.0), Vector3(10.0, 24.0, 10.0))
+	_build_hollow_room(tw, Vector3(12.4, 8.2, 12.4), 0.75, 3.4, 3.6, "+z", stone_base, wood, wood, true)
+	# Workshop furnishings inside Windmill Tower: central gear shaft, workbench, glider wings & lantern
+	_add_mesh_part(tw, _cyl_mesh(0.9, 1.0, 8.0, 10), wood, Vector3(0.0, 4.0, 0.0))
+	_add_mesh_part(tw, _box_mesh(Vector3(4.2, 1.0, 1.3)), wood, Vector3(-3.4, 0.5, -3.5))
+	_add_mesh_part(tw, _box_mesh(Vector3(4.8, 0.22, 1.6)), cloth, Vector3(3.2, 1.6, -3.8), Vector3(0, 0, 22))
+	_add_crate(tw, Vector3(3.8, 0.0, 2.8), 1.1, wood)
+	_add_barrel(tw, Vector3(-4.0, 0.0, 3.2), wood)
+	_add_lamp_orb(tw, Vector3(0.0, 6.2, 2.4), Color(1.0, 0.80, 0.36), 0.28, 3.2)
+	_add_light_anchor(Vector3(1160.0, ty + 4.8, -1160.0), Color(1.0, 0.78, 0.34), 4.4, 24.0)
+	# Cantilevered launch ramp deck + colorful windsock poles + stone lookout campfire
+	_add_mesh_part(tw, _box_mesh(Vector3(5.4, 0.45, 13.0)), wood, Vector3(0.0, 0.35, 11.5), Vector3(-6, 0, 0), true)
+	_add_static_box_col(tw, Vector3(0.0, 0.35, 11.5), Vector3(5.4, 0.45, 13.0), 1, Vector3(-6, 0, 0))
+	for sx: float in [-4.5, 4.5]:
+		_add_mesh_part(tw, _cyl_mesh(0.09, 0.12, 6.2, 6), wood, Vector3(sx, 3.1, 8.2))
+		_add_mesh_part(tw, _cyl_mesh(0.18, 0.55, 2.8, 7), _make_matte("fabric_velvet", Color(1.0, 0.42, 0.14), Vector3.ONE, 0.9), Vector3(sx + 1.4, 5.8, 8.2), Vector3(0, 0, 82))
+	_add_campfire(_active_root, Vector3(1152.0, ty, -1172.0))
+	_add_mesh_part(tw, _cyl_mesh(4.3, 6.4, 17.8, 12), stone_base, Vector3(0.0, 17.1, 0.0), Vector3.ZERO, true)
+	_add_static_box_col(tw, Vector3(0.0, 17.1, 0.0), Vector3(10.0, 17.8, 10.0))
 	# Timber cantilevered gallery deck + rail
 	_add_mesh_part(tw, _cyl_mesh(6.8, 6.2, 0.9, 12), wood, Vector3(0.0, 8.4, 0.0))
 	_add_mesh_part(tw, _torus_mesh(6.3, 6.65, 16, 6), wood, Vector3(0.0, 9.7, 0.0))
@@ -98,6 +113,11 @@ func _build_architecture() -> void:
 	_add_beam(sp, Vector3(0.0, 25.0, 0.0), 135.0, 3.6, 7.0, Color(0.45, 0.95, 1.0), 0.24)
 	_add_interact_box(_active_root, Vector3(1760.0, 45.0, -1690.0), Vector3(4.5, 4.5, 4.5), "ne_spire_seal", ConfigManager.t("d_ne_spire_seal"))
 	_add_interact_box(_active_root, Vector3(1752.0, 45.0, -1684.0), Vector3(4.2, 4.2, 4.2), "ne_super_thermal", ConfigManager.t("d_ne_thermal"))
+
+
+func is_player_indoors(p: Vector3) -> bool:
+	var ty := DesertMath.sample_desert_height(1160.0, -1160.0)
+	return Vector2(p.x - 1160.0, p.z + 1160.0).length() <= 6.2 and p.y >= ty - 0.5 and p.y <= ty + 8.4
 
 
 func _build_interactives() -> void:

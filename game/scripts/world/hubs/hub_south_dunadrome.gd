@@ -25,32 +25,63 @@ func _build_proxy() -> void:
 
 
 func _build_architecture() -> void:
-	var concrete := PbrMat.make_shared("concrete_clean", Color(0.86, 0.84, 0.80), Vector3(3, 3, 1), 0.85, 0.0)
-	var asphalt := PbrMat.make_shared("track_asphalt", Color(0.32, 0.32, 0.34), Vector3(4, 18, 1), 0.86, 0.0)
-	var orange := PbrMat.make_shared("f1_livery", Color(1.0, 0.50, 0.14), Vector3(2, 2, 1), 0.36, 0.65)
-	var steel := PbrMat.make_shared("steel_brushed", Color(0.85, 0.87, 0.92), Vector3(2, 2, 1), 0.28, 0.92)
+	var concrete := _make_matte("concrete_clean", Color(0.92, 0.84, 0.72), Vector3(3, 3, 1), 0.92)
+	var asphalt := _make_matte("track_asphalt", Color(0.28, 0.28, 0.30), Vector3(4, 18, 1), 0.92)
+	var orange := _make_matte("painted_plaster_wall", Color(0.92, 0.40, 0.12), Vector3(2, 2, 1), 0.94)
+	var steel := _make_matte("steel_brushed", Color(0.64, 0.66, 0.70), Vector3(2, 2, 1), 0.48)
 
-	# Pit-Cafe at (12, ground_y, 520) with striped awning canopy, poles & tire stacks
+	# Enterable Dune-Drom Diner & Pit Garage at (12, ground_y, 520)
 	var cy := DesertMath.sample_desert_height(12.0, 520.0)
-	var cream := PbrMat.make_shared("marble_01", Color(0.88, 0.86, 0.80), Vector3(2, 2, 1), 0.72, 0.0)
-	var rubber := PbrMat.make_shared("track_asphalt", Color(0.18, 0.18, 0.20), Vector3(1, 1, 1), 0.92, 0.0)
-	var cafe := Node3D.new(); cafe.name = "DuneCafe"; cafe.position = Vector3(12.0, cy, 520.0)
+	var cream := _make_matte("travertine", Color(0.86, 0.80, 0.68), Vector3(2, 2, 1), 0.88)
+	var rubber := _make_matte("track_asphalt", Color(0.16, 0.16, 0.18), Vector3(1, 1, 1), 0.94)
+	var floor_m := _make_matte("marble_01", Color(0.76, 0.72, 0.66), Vector3(6, 4, 1), 0.62)
+	var wood_m := _make_matte("oak_wood", Color(0.54, 0.36, 0.22), Vector3(2, 2, 1), 0.86)
+	var cafe := Node3D.new(); cafe.name = "DuneCafe"; cafe.position = Vector3(12.0, cy + 0.65, 520.0)
 	_active_root.add_child(cafe)
-	_add_mesh_part(cafe, _box_mesh(Vector3(18.0, 5.8, 11.0)), concrete, Vector3(0.0, 2.7, 0.0), Vector3.ZERO, true)
-	_add_mesh_part(cafe, _box_mesh(Vector3(21.4, 0.85, 13.8)), orange, Vector3(0.0, 5.95, 0.0))
-	_add_mesh_part(cafe, _box_mesh(Vector3(21.6, 0.35, 14.0)), cream, Vector3(0.0, 6.45, 0.0))
+	_build_hollow_room(cafe, Vector3(20.0, 6.2, 13.0), 0.55, 4.4, 3.8, "+z", concrete, floor_m, concrete, true)
+	_add_mesh_part(cafe, _box_mesh(Vector3(22.4, 0.85, 14.8)), orange, Vector3(0.0, 6.75, 0.0))
+	_add_mesh_part(cafe, _box_mesh(Vector3(22.6, 0.35, 15.0)), cream, Vector3(0.0, 7.25, 0.0))
+	# Interior furnishings: Diner bar counter, 4 barstools, Slot-777 machine, garage workbench & racks
+	_add_mesh_part(cafe, _box_mesh(Vector3(7.6, 1.15, 1.2)), wood_m, Vector3(-4.2, 0.58, -3.6))
+	_add_mesh_part(cafe, _box_mesh(Vector3(7.9, 0.14, 1.45)), cream, Vector3(-4.2, 1.18, -3.6))
+	for si in range(4):
+		var sx := -6.8 + float(si) * 1.7
+		_add_mesh_part(cafe, _cyl_mesh(0.24, 0.24, 0.10, 8), orange, Vector3(sx, 0.82, -2.2))
+		_add_mesh_part(cafe, _cyl_mesh(0.06, 0.09, 0.80, 6), steel, Vector3(sx, 0.40, -2.2))
+	# Glowing retro Slot-777 cabinet inside back wall
+	_add_mesh_part(cafe, _box_mesh(Vector3(1.5, 2.3, 1.0)), orange, Vector3(0.2, 1.15, -5.2))
+	_add_lamp_orb(cafe, Vector3(0.2, 1.65, -4.65), Color(1.0, 0.86, 0.24), 0.22, 3.0)
+	_add_mesh_part(cafe, _box_mesh(Vector3(4.6, 1.0, 1.1)), wood_m, Vector3(6.2, 0.50, -5.0))
+	_add_crate(cafe, Vector3(7.8, 0.0, -2.0), 1.1, wood_m, 14.0)
+	_add_barrel(cafe, Vector3(8.2, 0.0, 1.2))
+	_add_table_chairs(cafe, Vector3(-5.2, 0.0, 1.8), wood_m, false)
+	_add_table_chairs(cafe, Vector3(4.4, 0.0, 1.8), wood_m, false)
+	for lx: float in [-4.5, 4.5]:
+		_add_mesh_part(cafe, _cyl_mesh(0.05, 0.05, 1.5, 6), steel, Vector3(lx, 5.4, 0.0))
+		_add_lamp_orb(cafe, Vector3(lx, 4.55, 0.0), Color(1.0, 0.78, 0.36), 0.30, 3.2)
 	# Extended front awning canopy + steel poles
 	for si in range(5):
 		var sx := lerpf(-8.4, 8.4, float(si) / 4.0)
 		var stripe_m := orange if (si % 2 == 0) else cream
-		_add_mesh_part(cafe, _box_mesh(Vector3(4.1, 0.28, 6.2)), stripe_m, Vector3(sx, 4.1, 8.4), Vector3(10, 0, 0))
-	for px: float in [-8.5, 0.0, 8.5]:
-		_add_mesh_part(cafe, _cyl_mesh(0.14, 0.14, 3.8, 6), steel, Vector3(px, 1.9, 11.1))
+		_add_mesh_part(cafe, _box_mesh(Vector3(4.1, 0.28, 6.2)), stripe_m, Vector3(sx, 4.55, 9.4), Vector3(10, 0, 0))
+	for px: float in [-8.5, 8.5]:
+		_add_mesh_part(cafe, _cyl_mesh(0.14, 0.14, 4.8, 6), steel, Vector3(px, 1.8, 12.1))
+	# Exterior terrace tables + umbrellas, tire stacks, bleachers & racing flags
+	for tx: float in [-6.8, 6.8]:
+		_add_table_chairs(cafe, Vector3(tx, 0.0, 9.4), wood_m, true, Color(0.92, 0.40, 0.12))
 	for ti in range(4):
-		_add_mesh_part(cafe, _torus_mesh(0.32, 0.65, 10, 6), rubber, Vector3(11.4, 0.35 + float(ti) * 0.45, 4.5))
-		_add_mesh_part(cafe, _torus_mesh(0.32, 0.65, 10, 6), rubber, Vector3(-11.4, 0.35 + float(ti) * 0.45, 4.5))
-	_add_static_box_col(cafe, Vector3(0.0, 2.8, 0.0), Vector3(18.0, 5.6, 11.0))
-	_add_light_anchor(Vector3(12.0, cy + 5.0, 528.0), Color(1.0, 0.65, 0.26), 4.0, 28.0)
+		_add_mesh_part(cafe, _torus_mesh(0.32, 0.65, 10, 6), rubber, Vector3(11.8, 0.35 + float(ti) * 0.45, 4.5))
+		_add_mesh_part(cafe, _torus_mesh(0.32, 0.65, 10, 6), rubber, Vector3(-11.8, 0.35 + float(ti) * 0.45, 4.5))
+	# Spectator bleacher bench & checkered flags near rally start
+	var b_pos := Vector3(-16.0, DesertMath.sample_desert_height(-16.0, 540.0), 540.0)
+	for bi in range(3):
+		_add_mesh_part(_active_root, _box_mesh(Vector3(11.0, 0.45, 1.1)), wood_m, b_pos + Vector3(0.0, 0.6 + float(bi) * 0.72, -float(bi) * 1.15))
+	for fx: float in [-10.0, 10.0]:
+		var fp := Vector3(12.0 + fx, DesertMath.sample_desert_height(12.0 + fx, 535.0), 535.0)
+		_add_mesh_part(_active_root, _cyl_mesh(0.08, 0.10, 6.8, 6), steel, fp + Vector3(0, 3.4, 0))
+		_add_mesh_part(_active_root, _box_mesh(Vector3(2.2, 1.1, 0.12)), orange, fp + Vector3(1.1, 6.2, 0))
+	_add_light_anchor(Vector3(12.0, cy + 4.4, 520.0), Color(1.0, 0.76, 0.36), 4.6, 26.0)
+	_add_light_anchor(Vector3(12.0, cy + 5.0, 529.0), Color(1.0, 0.65, 0.26), 4.0, 28.0)
 
 	# Salt Flats 800m Drag Strip markers (-390..+390 at Z=860) with checkered gantries
 	var strip := _add_mesh_part(_active_root, _box_mesh(Vector3(780.0, 0.14, 22.0)), asphalt, Vector3(0.0, DesertMath.SALT_Y + 0.04, 860.0))
@@ -90,12 +121,12 @@ func _build_architecture() -> void:
 	_cp_marker.visible = false
 
 	# 3 animated AI rally buggies orbiting the loop (chassis + rollcage + 4 wheels)
-	var ai_cols := [Color(0.22, 0.65, 1.0), Color(0.95, 0.22, 0.30), Color(0.24, 0.90, 0.45)]
+	var ai_cols := [Color(0.86, 0.28, 0.16), Color(0.92, 0.68, 0.18), Color(0.24, 0.52, 0.64)]
 	for bi in range(3):
 		var b_node := Node3D.new()
-		var bm := PbrMat.make_shared("f1_livery", ai_cols[bi], Vector3(1, 1, 1), 0.35, 0.65)
-		_add_mesh_part(b_node, _box_mesh(Vector3(1.9, 0.65, 3.8)), bm, Vector3(0.0, 0.72, 0.0))
-		_add_mesh_part(b_node, _box_mesh(Vector3(1.45, 0.65, 1.6)), steel, Vector3(0.0, 1.28, -0.25))
+		var bm := PbrMat.make_shared("steel_brushed", ai_cols[bi], Vector3(1, 1, 1), 0.48, 0.26)
+		_add_mesh_part(b_node, _box_mesh(Vector3(1.9, 0.52, 3.8)), bm, Vector3(0.0, 0.72, 0.0))
+		_add_mesh_part(b_node, _box_mesh(Vector3(1.42, 0.58, 1.55)), PbrMat.make_shared("iron_wrought", Color(0.22, 0.23, 0.26), Vector3.ONE, 0.62, 0.32), Vector3(0.0, 1.24, 0.15))
 		for wx: float in [-1.05, 1.05]:
 			for wz: float in [-1.2, 1.2]:
 				_add_mesh_part(b_node, _cyl_mesh(0.45, 0.45, 0.40, 8), rubber, Vector3(wx, 0.45, wz), Vector3(0, 0, 90))
@@ -110,7 +141,7 @@ func _build_props_mm() -> void:
 		var bx := lerpf(-380.0, 380.0, float(i) / 47.0)
 		for bz: float in [846.0, 874.0]:
 			bollard_tfs.append(Transform3D(Basis.IDENTITY, Vector3(bx, DesertMath.SALT_Y + 0.7, bz)))
-	_populate_mm(_active_root, "SaltBollards", _cyl_mesh(0.22, 0.28, 1.4, 6), PbrMat.make_shared("f1_livery", Color(1.0, 0.35, 0.14)), bollard_tfs, 320.0, false)
+	_populate_mm(_active_root, "SaltBollards", _cyl_mesh(0.22, 0.28, 1.4, 6), _make_matte("painted_plaster_wall", Color(0.94, 0.34, 0.12), Vector3.ONE, 0.78), bollard_tfs, 320.0, false)
 
 	var hoop_mat := StandardMaterial3D.new()
 	hoop_mat.albedo_color = Color(0.20, 0.96, 1.0); hoop_mat.emission_enabled = true
@@ -136,7 +167,7 @@ func _build_props_mm() -> void:
 		var tmp := rm.instantiate()
 		var mi := _find_first_mesh(tmp)
 		if mi:
-			_populate_mm(_active_root, "SouthRocks", mi, PbrMat.make_shared("rock_cliff", Color(0.92, 0.78, 0.58), Vector3(0.4, 0.4, 0.4), 0.90, 0.0, true), r_tfs, 360.0, false)
+			_populate_mm(_active_root, "SouthRocks", mi, _make_matte("travertine", Color(0.82, 0.64, 0.42), Vector3(0.45, 0.45, 0.45), 0.94, true), r_tfs, 360.0, false)
 		tmp.queue_free()
 
 
@@ -149,14 +180,20 @@ func _find_first_mesh(n: Node) -> Mesh:
 	return null
 
 
+func is_player_indoors(p: Vector3) -> bool:
+	var cy := DesertMath.sample_desert_height(12.0, 520.0)
+	return absf(p.x - 12.0) <= 9.6 and absf(p.z - 520.0) <= 6.2 and p.y >= cy - 0.5 and p.y <= cy + 6.4
+
+
 func _build_interactives() -> void:
 	# Rally start stand
 	var start_pos := _rally_pts[0] + Vector3(8.0, 0.0, 0.0)
+	var cy := DesertMath.sample_desert_height(12.0, 520.0)
 	_add_interact_box(_active_root, start_pos + Vector3(0, 1.5, 0), Vector3(4.5, 3.5, 4.5), "s_rally_start", ConfigManager.t("d_s_rally_start"))
-	_add_interact_box(_active_root, Vector3(12.0, 15.5, 526.5), Vector3(2.8, 2.8, 2.4), "s_slot_777", ConfigManager.t("d_s_slot"))
+	_add_interact_box(_active_root, Vector3(12.2, cy + 1.5, 515.4), Vector3(2.8, 2.8, 2.4), "s_slot_777", ConfigManager.t("d_s_slot"))
 	# Winner Podium Seal pedestal
 	var p_pos := Vector3(28.0, 14.0, 526.0)
-	_add_mesh_part(_active_root, _box_mesh(Vector3(3.2, 1.0, 3.2)), PbrMat.make_shared("gold_polished", Color(1, 0.85, 0.25), Vector3.ONE, 0.22, 0.94), p_pos + Vector3(0, 0.5, 0))
+	_add_mesh_part(_active_root, _box_mesh(Vector3(3.2, 1.4, 3.2)), _make_gold(), p_pos + Vector3(0, 0.3, 0))
 	_add_interact_box(_active_root, p_pos + Vector3(0, 1.6, 0), Vector3(3.4, 3.0, 3.4), "s_seal_podium", ConfigManager.t("d_s_seal_podium"))
 	# Minigame Altars at Cafe
 	_add_altar(Vector3(-4.0, 14.0, 520.0), "desert_altar_tanks", ConfigManager.t("d_alt_tanks"), Color(1.0, 0.45, 0.16))

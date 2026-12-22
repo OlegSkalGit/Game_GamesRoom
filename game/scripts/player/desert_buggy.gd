@@ -65,14 +65,14 @@ func _build_mesh() -> void:
 	add_child(_body_pivot)
 
 	# 100% existing PBR textures (0 KB new files). Matte tactical steel default; Gold when Turbo unlocked.
-	_chassis_mat = PbrMat.make("steel_brushed", Color(0.26, 0.27, 0.30), Vector3(1.5, 1.5, 1.0), 0.48, 0.56)
-	var frame_mat := PbrMat.make_shared("iron_wrought", Color(0.22, 0.23, 0.26), Vector3(2.0, 2.0, 1.0), 0.56, 0.72)
-	var carbon := PbrMat.make_shared("iron_wrought", Color(0.16, 0.17, 0.19), Vector3(3.0, 3.0, 1.0), 0.68, 0.35)
-	var rim_mat := PbrMat.make_shared("steel_brushed", Color(0.46, 0.48, 0.52), Vector3.ONE, 0.34, 0.86)
-	var chrome := PbrMat.make_shared("steel_clean", Color(0.84, 0.87, 0.92), Vector3.ONE, 0.20, 0.94)
+	_chassis_mat = PbrMat.make("steel_brushed", Color(0.34, 0.35, 0.38), Vector3(1.5, 1.5, 1.0), 0.58, 0.28)
+	var frame_mat := PbrMat.make_shared("iron_wrought", Color(0.24, 0.25, 0.28), Vector3(2.0, 2.0, 1.0), 0.64, 0.35)
+	var carbon := PbrMat.make_shared("iron_wrought", Color(0.16, 0.17, 0.19), Vector3(3.0, 3.0, 1.0), 0.72, 0.22)
+	var rim_mat := PbrMat.make_shared("steel_brushed", Color(0.54, 0.56, 0.60), Vector3.ONE, 0.42, 0.52)
+	var chrome := PbrMat.make_shared("steel_clean", Color(0.84, 0.87, 0.90), Vector3.ONE, 0.26, 0.68)
 	var tire_mat := StandardMaterial3D.new()
-	tire_mat.albedo_color = Color(0.16, 0.16, 0.18)
-	tire_mat.roughness = 0.90; tire_mat.metallic = 0.05
+	tire_mat.albedo_color = Color(0.14, 0.14, 0.15)
+	tire_mat.roughness = 0.94; tire_mat.metallic = 0.0
 	var seat_mat := PbrMat.make_shared("leather_fine", Color(0.14, 0.14, 0.16), Vector3(2.0, 2.0, 1.0), 0.78, 0.04)
 	var accent := StandardMaterial3D.new()
 	accent.albedo_color = Color(1.0, 0.42, 0.06)
@@ -529,9 +529,9 @@ func _add_tube(parent: Node3D, p0: Vector3, p1: Vector3, r: float, mat: Material
 func set_turbo_unlocked(unlocked: bool) -> void:
 	turbo_unlocked = unlocked
 	if is_instance_valid(_chassis_mat):
-		_chassis_mat.albedo_color = Color(1.0, 0.78, 0.18) if unlocked else Color(0.26, 0.27, 0.30)
-		_chassis_mat.metallic = 0.92 if unlocked else 0.56
-		_chassis_mat.roughness = 0.22 if unlocked else 0.48
+		_chassis_mat.albedo_color = Color(1.0, 0.74, 0.18) if unlocked else Color(0.34, 0.35, 0.38)
+		_chassis_mat.metallic = 0.58 if unlocked else 0.28
+		_chassis_mat.roughness = 0.32 if unlocked else 0.58
 
 
 func summon_to(pos: Vector3, yaw: float) -> void:
