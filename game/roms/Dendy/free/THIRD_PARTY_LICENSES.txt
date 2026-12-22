@@ -1,0 +1,360 @@
+﻿THIRD-PARTY LICENSES - Dendy / NES Free Homebrew ROMs
+All ROMs in this folder are freely redistributable under MIT or zlib licenses.
+
+====================================================================
+FILE: falling.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/falling.nes
+
+Falling
+by tragicmuffin
+2018/01/07
+
+Falling is a simple NES game written in 6502 assembly.
+
+This is my first go at both assembly programming and designing an entire 
+game from scratch. Start to finish, the project took 130+ hours over 11 days.
+
+
+https://github.com/tragicmuffin/falling-nes
+
+==============================================================================
+
+MIT License
+
+Copyright (c) 2018 tragicmuffin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+====================================================================
+FILE: fff.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/fff.nes
+
+F-FF (f-ff_v1.nes)
+by Pubby
+2018/01/29
+
+
+A basic racing game. Hit select on the menu to get 2p split screen.
+
+D-Pad: Steer
+B: Accelerate
+A: Boost
+Start: Start Game
+Select: Enable second player (on menu) 
+
+
+http://forums.nesdev.com/viewtopic.php?f=33&t=16993
+
+==================================================================================
+
+MIT License
+
+Copyright (c) 2018 Pubby
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+====================================================================
+FILE: lunarlimit.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/lunarlimit.nes
+
+Lunar Limit
+by Pubby
+
+An early 80s arcade shooter for the NES. Play it on an emulator or NES hardware!
+Lunar Limit puts you in control of a miniature version of planet earth, "Mini Earth", and your faithful satellite, "The Moon Cannon", in an all-out-war against evil Atari invaders.
+
+https://www.youtube.com/watch?v=_zgmGm-lZfE
+
+MIT License
+
+Copyright (c) 2017 Pubby
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+====================================================================
+FILE: ralph4.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/ralph4.nes
+
+RALPH 4
+by pubby
+
+A top-down game where the player controls Ralph, a happy dwarf in a blue outfit, and must guide him through 20 floors of the Evil Bear Lair.
+Be careful to not run Ralph into the bears that roam the Lair, as doing so kills Ralph and he will have to restart the floor.
+Release Date	18 April 2016
+
+https://www.youtube.com/watch?v=zyHMiZsOfa0
+
+MIT License
+
+Copyright (c) 2016 pubby
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+====================================================================
+FILE: robotfindskitten.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/robotfindskitten.nes
+
+RobotFindsKitten for NES 0.10.122 (robotfindskitten.nes)
+by  Damian Yerrick
+20 Oct 2018
+
+https://github.com/pinobatch/rfk-nes
+robotfindskitten is a "Zen simulation" originally written by Leonard Richardson as an entry to a game jam in 1997. It won by default.
+
+This program implements robotfindskitten on the Nintendo Entertainment System, mostly following the RFK RFC with a few minor willful deviations to fit NES constraints.
+Build
+
+Install ca65, GNU Make, Python 3, and Pillow per instructions at https://github.com/pinobatch/nrom-template/
+Play
+
+In this game, you are robot (#). Your job is to find a kitten hiding from Sirhan. This task is complicated by the existence of various things which are not kitten. Robot must touch items to determine if they are kitten or not. The game ends when robotfindskitten.
+
+Use the Control Pad on controller 1 or controller 2 to move robot. Bump into an object to see if it is kitten. If it is, you win! If not, the description of a non-kitten item (NKI) will appear on your side of the status.
+Customize
+
+The files src/*.nki define non-kitten items. The makefile defines which files are used. Each nonblank line in these files that does not start with a # (robot) defines one NKI and MUST NOT exceed 72 characters nor use code points outside Basic Latin (ASCII).
+Deviations
+
+There are two instances of robot, one for each controller port. Each moves independently and has its own half of the Status. As robot is not kitten, finding robot displays a special NKI.
+
+Because of the reduced width available for NKI text in a two-robot simulation, the Status is four lines instead of three, with the NKI occupying the second through fourth lines. The underscores separating the Status from the Field overlap the fourth line.
+
+The Field consists of 48 by 24 cells, each occupying 5 by 7 pixels. NKI count cannot be configured, nor is diagonal movement possible. Because items in the Field are drawn as sprites, there is a limit on how many items can occupy one row of the Field.
+
+To quit the simulation, turn off the power, or if the simulation has been exit patched, press the Reset button on the Control Deck. (Examples of exit patched simulations include the one included in Action 53.)
+
+NKI descriptions are hardcoded because the NES has no file system. Because this port of robotfindskitten was developed for Action 53, more included NKIs allude to the first two volumes of Action 53 than one might expect otherwise. As described in "Customize", one can edit the NKI files and reassemble the program for a larger pool, but this pool cannot exceed 28 KiB once compressed with digram tree encoding (DTE), also called byte pair encoding (BPE).
+Legal
+
+Copyright 2014 Damian Yerrick
+
+The zlib License
+================
+
+Copyright (c) 2017 Damian Yerrick
+
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use of
+this software.
+
+Permission is granted to anyone to use this software for any purpose, including
+commercial applications, and to alter it and redistribute it freely, subject to
+the following restrictions:
+
+1.  The origin of this software must not be misrepresented; you must not claim
+    that you wrote the original software. If you use this software in a product,
+    an acknowledgment in the product documentation would be appreciated but is
+    not required.
+
+2.  Altered source versions must be plainly marked as such, and must not be
+    misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+
+https://github.com/pinobatch/rfk-nes
+
+====================================================================
+FILE: starevil.nes
+SOURCE: https://github.com/retrobrews/nes-games/blob/master/starevil.nes
+
+Star Evil (star_evil_v2.nes)
+by Pubby
+2018/01/29
+
+
+A simple remake of the A52 game. I tried to make it faster paced and less glitchy, while still keeping some the original charm.
+
+D-Pad: Move
+A/B: Shoot
+Start: Start Game
+
+
+http://forums.nesdev.com/viewtopic.php?f=33&t=16993
+
+==================================================================================
+
+MIT License
+
+Copyright (c) 2018 Pubby
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+====================================================================
+SECTION 2: GPL-3.0 OPEN-SOURCE ROMs (SEPARATE FROM MIT/ZLIB ABOVE)
+NOTE: These ROMs are licensed under GNU GPL v3.0 (not MIT/zlib).
+If redistributing or publishing a commercial build, review GPL-3.0
+obligations and keep links to the corresponding upstream source repos.
+Full GPL-3.0 text: https://www.gnu.org/licenses/gpl-3.0.txt
+====================================================================
+
+FILE: novathesquirrel.nes
+TITLE/LICENSE: Nova the Squirrel by NovaSquirrel (GPL-3.0 - see upstream repo for full source code)
+SOURCE REPO: https://github.com/NovaSquirrel/NovaTheSquirrel
+
+FILE: dabg.nes
+TITLE/LICENSE: Double Action Blaster Guys by NovaSquirrel (GPL-3.0)
+SOURCE REPO: https://github.com/retrobrews/nes-games/blob/master/dabg.txt
+
+FILE: croom.nes
+TITLE/LICENSE: Concentration Room 0.02a by Damian Yerrick (GPL-3.0 with verbatim .nes exception)
+SOURCE REPO: https://github.com/pinobatch/croom-nes
+
+FILE: thwaite.nes
+TITLE/LICENSE: Thwaite v0.04 by Damian Yerrick (GPL-3.0)
+SOURCE REPO: https://github.com/pinobatch/thwaite-nes
+
+FILE: megamountain.nes
+TITLE/LICENSE: Mega Mountain NES port by AdrianMakesGames & Damian Yerrick (GPL-3.0)
+SOURCE REPO: https://github.com/pinobatch/MegaMountainNES
+
+--- Concentration Room Legal Notice ---
+
+"What's that font?"
+
+    The font in the game's logo is called Wasted Collection. The font in Multiboot Menu for Game Boy Advance was based on it. Multiboot Menu was based on it.
+    The monospace font for menu text originally appeared in the "Who's Cuter" demo and is based on Apple Chicago by Susan Kare.
+
+"Are you a Nazi?" No, and that's why this game is called Concentration Room, not Concentration Camp.
+
+
+Legal
+
+© 2010 Damian Yerrick <croom@pineight.com>
+
+Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved. This file is offered as-is, without any warranty.
+
+The accompanying program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or later. As a special exception, you may copy and distribute exact copies of the program, as published by Damian Yerrick, in iNES or UNIF executable form without source code.
+
+This product is not sponsored or endorsed by Nintendo, Ravensburger, Hasbro, Mattel, Quaker Oats, NBCUniversal, GameTek, or Apple.
+
+https://github.com/pinobatch/croom-nes
+
+--- Double Action Blaster Guys (dabg.txt / GPL-3.0 notice) ---
+Double Action Blaster Guys
+by NovaSquirrel
+
+Double Action Blaster Guys is the sequel to my contribution to the 2011 compo, Forehead Block Guy.
+It's completely rewritten so it's nowhere near as buggy as FHBG was, and I took the opportunity to rewrite 
+it with two simultaneous players in mind, hence pluralizing Guy in the title.
+
+Features:
+* Simultaneous two-player support (either player can join in at any time by pressing A+B)
+* 32 levels
+* Over a dozen enemy types, plus a final boss
+* Several types of blocks (not just solid and empty like the original FHBG)
+* 4 different level goal types
+* Level editor
+* Open source
+
+http://forums.nesdev.com/viewtopic.php?f=22&t=10325
+https://www.youtube.com/watch?v=CZo4vLEujBA
+
+
+                    GNU GENERAL PUBLIC LICENSE
+                       Version 3, 29 June 2007
+
+ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+                            Preamble
+
+  The GNU General Public License is a free, copyleft license for
+software and other kinds of works.
+
+  The licenses for most software and other practical works are designed
+to take away your freedom to share and change the works.  By contrast,
+the GNU General Public License is intended to guarantee your freedom to
+share and change all versions of a program--to make sure it remains free
+software for all its users.  We, the Free Software Foundation, use the
+GNU General Public License for most of our software; it applies also to
+any other work released this way by its authors.  You can apply it to
+your programs, too.
+
+  When we speak of free software, we are referring to freedom, not
+price.  Our General Public Licenses are designed to make sure that you
+have the freedom to distribute copies of free software (and charge for
+them if you wish), that you receive source code or can get it if you
+
+NOTE ON fabioware / fizzbuzz-nes: No prebuilt .nes binaries are published in
+pubby/fabioware (BSL-1.0) or pinobatch/fizzbuzz-nes (zlib); source only.

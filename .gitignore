@@ -17,7 +17,14 @@ game/config.cfg
 game/minigame_states.cfg
 game/savegame.cfg
 game/saves/
-game/roms/
+game/roms/*
+!game/roms/.gdignore
+!game/roms/Dendy/
+game/roms/Dendy/*
+!game/roms/Dendy/free/
+!game/roms/Sega/
+game/roms/Sega/*
+!game/roms/Sega/free/
 game/retro_favorites.cfg
 game/retro_states/
 *.tmp
