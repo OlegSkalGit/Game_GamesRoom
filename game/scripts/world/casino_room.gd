@@ -1947,7 +1947,7 @@ func _build_interior_reflection_probe() -> void:
 func _is_dynamic_subtree(node: Node) -> bool:
 	if not (node is Node3D):
 		return false
-	return node == _roulette_wheel or node == _roulette_ball or node == _roulette_chips_root or _slot_levers.has(node) or node.name.begins_with("RoofSearchlight")
+	return node == _roulette_wheel or node == _roulette_ball or node == _roulette_chips_root or node == _vault_door_left or node == _vault_door_right or _slot_levers.has(node) or node.name.begins_with("RoofSearchlight")
 
 
 func _collect_batch_candidates(node: Node, out: Array[MeshInstance3D]) -> void:

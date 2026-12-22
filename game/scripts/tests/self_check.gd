@@ -533,6 +533,9 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	var cr_vd := world.casino_room
 	var req_vd: int = main._get_vault_unlock_required()
 	if not _check(req_vd == int(MinigameHost.GAME_SCRIPTS.size() / 2) + 1 and not cr_vd._vault_door_unlocked and not cr_vd._vault_door_prompt_shape.disabled, "Vault sliding door must start locked (req=%d)" % req_vd): return
+	var left_meshes := cr_vd._vault_door_left.find_children("*", "MeshInstance3D", false, false).size()
+	var right_meshes := cr_vd._vault_door_right.find_children("*", "MeshInstance3D", false, false).size()
+	if not _check(left_meshes >= 5 and right_meshes >= 5, "Vault sliding door visual meshes were stripped by static batching (L=%d R=%d)" % [left_meshes, right_meshes]): return
 	var left_closed_z: float = cr_vd._vault_door_left.position.z
 	var right_closed_z: float = cr_vd._vault_door_right.position.z
 	var vd_keys: Array = MinigameHost.GAME_SCRIPTS.keys()
