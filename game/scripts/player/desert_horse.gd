@@ -156,6 +156,29 @@ func _physics_process(delta: float) -> void:
 	_vel.x = lerpf(_vel.x, fwd.x * spd, clampf(delta * 8.0, 0.0, 1.0))
 	_vel.z = lerpf(_vel.z, fwd.z * spd, clampf(delta * 8.0, 0.0, 1.0))
 	var next_p := global_position + _vel * delta
+	# Solid horizontal obstacle collision (trees, cacti, cairns, posts, buildings, rocks, camels)
+	if is_inside_tree() and get_world_3d():
+		var sq := PhysicsShapeQueryParameters3D.new()
+		var sp := SphereShape3D.new(); sp.radius = 0.72
+		sq.shape = sp
+		sq.collision_mask = 1
+		sq.transform = Transform3D(Basis.IDENTITY, Vector3(next_p.x, global_position.y + 1.35, next_p.z))
+		var hits := get_world_3d().direct_space_state.intersect_shape(sq, 3)
+		if not hits.is_empty():
+			var ri := get_world_3d().direct_space_state.get_rest_info(sq)
+			if not ri.is_empty():
+				var hn: Vector3 = ri["normal"]
+				hn.y = 0.0
+				if hn.length_squared() > 0.001:
+					hn = hn.normalized()
+					if _vel.dot(hn) < 0.0:
+						_vel -= hn * (_vel.dot(hn) * 1.15)
+						_vel.x *= 0.75; _vel.z *= 0.75
+					next_p.x = global_position.x + _vel.x * delta + hn.x * 0.08
+					next_p.z = global_position.z + _vel.z * delta + hn.z * 0.08
+				else:
+					next_p.x = global_position.x; next_p.z = global_position.z
+					_vel.x = 0.0; _vel.z = 0.0
 	var gy := _sample_y(next_p.x, next_p.z, next_p.y)
 	var wy := DesertMath.get_water_level_at(next_p.x, next_p.z)
 	var floor_y := maxf(gy, wy - 0.65)

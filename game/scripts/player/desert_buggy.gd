@@ -646,6 +646,32 @@ func _physics_process(delta: float) -> void:
 
 	# Move & align cleanly to desert/valley ground height (supports dune jumps!)
 	var next_p := global_position + _vel * delta
+	# Solid horizontal obstacle collision (trees, cacti, cairns, posts, buildings, rocks, camels)
+	if is_inside_tree() and get_world_3d():
+		var sq := PhysicsShapeQueryParameters3D.new()
+		var sp := SphereShape3D.new(); sp.radius = 1.18
+		sq.shape = sp
+		sq.collision_mask = 1
+		sq.transform = Transform3D(Basis.IDENTITY, Vector3(next_p.x, global_position.y + 1.65, next_p.z))
+		var hits := get_world_3d().direct_space_state.intersect_shape(sq, 4)
+		if not hits.is_empty():
+			var ri := get_world_3d().direct_space_state.get_rest_info(sq)
+			if not ri.is_empty():
+				var hn: Vector3 = ri["normal"]
+				hn.y = 0.0
+				if hn.length_squared() > 0.001:
+					hn = hn.normalized()
+					var cur_spd := Vector2(_vel.x, _vel.z).length()
+					if _vel.dot(hn) < 0.0:
+						if cur_spd > 6.0:
+							AudioSfx.play_car_bump(clampf(cur_spd / 28.0, 0.22, 0.85))
+						_vel -= hn * (_vel.dot(hn) * 1.28)
+						_vel.x *= 0.78; _vel.z *= 0.78
+					next_p.x = global_position.x + _vel.x * delta + hn.x * 0.14
+					next_p.z = global_position.z + _vel.z * delta + hn.z * 0.14
+				else:
+					next_p.x = global_position.x; next_p.z = global_position.z
+					_vel.x *= -0.2; _vel.z *= -0.2
 	var r_vec := Vector2(next_p.x, next_p.z)
 	var r_len := maxf(r_vec.length(), 0.001)
 	var max_r := DesertMath.coast_radius(r_vec / r_len) + 12.0

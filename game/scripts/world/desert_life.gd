@@ -218,70 +218,111 @@ static func get_tumbleweed_mesh() -> ArrayMesh:
 
 
 static func build_camel_node(coat_variant: int = 0, with_saddle: bool = true) -> Node3D:
-	# Dromedary camel: 1.95m shoulder height, ~2.45m hump peak, ~2.9m length, S-curve neck, padded feet
+	# Organic dromedary camel (Camelus dromedarius): warm chestnut/amber coat, seamless S-curved neck
+	# with throat mane, sloped Roman nose, sculpted haunches/shoulders, blended single hump,
+	# calloused knees, broad two-toed sand pads, draped Bedouin blanket & rounded leather bags.
 	var root := Node3D.new()
 	root.name = "DesertCamel"
-	var coats := [Color(0.68, 0.52, 0.34), Color(0.78, 0.64, 0.46), Color(0.54, 0.38, 0.24)]
-	var coat := _get_mat("camel_coat_%d" % coat_variant, coats[coat_variant % coats.size()], 0.90)
-	var pad := _get_mat("camel_pad", Color(0.32, 0.24, 0.18), 0.92)
-	var saddle := _get_mat("camel_saddle", Color(0.68, 0.18, 0.16), 0.86)
-	var trim := _get_mat("camel_trim", Color(0.92, 0.70, 0.22), 0.58)
+	var coats := [Color(0.56, 0.36, 0.19), Color(0.66, 0.46, 0.27), Color(0.43, 0.26, 0.13)]
+	var coat := _get_mat("camel_coat_%d" % coat_variant, coats[coat_variant % coats.size()], 0.95)
+	var coat_dk := _get_mat("camel_dk_%d" % coat_variant, (coats[coat_variant % coats.size()] as Color).darkened(0.28), 0.96)
+	var pad := _get_mat("camel_pad", Color(0.24, 0.17, 0.12), 0.94)
+	var saddle := _get_mat("camel_saddle", Color(0.62, 0.14, 0.13), 0.90)
+	var trim := _get_mat("camel_trim", Color(0.86, 0.62, 0.18), 0.62)
+	var leather := _get_mat("camel_leather", Color(0.32, 0.18, 0.10), 0.84)
+	var eye_m := _get_mat("camel_eye", Color(0.04, 0.04, 0.05), 0.24)
 
 	var body := Node3D.new(); body.name = "Body"; root.add_child(body)
-	var barrel := SphereMesh.new(); barrel.radius = 0.56; barrel.height = 1.95; barrel.radial_segments = 10; barrel.rings = 7
-	_add_part(body, barrel, coat, Vector3(0, 1.56, 0), Vector3(90, 0, 0), Vector3(0.94, 1.0, 1.12))
-	# Single iconic central-rear dromedary hump!
-	var hump := SphereMesh.new(); hump.radius = 0.46; hump.height = 0.98; hump.radial_segments = 10; hump.rings = 6
-	_add_part(body, hump, coat, Vector3(0, 2.08, 0.10), Vector3.ZERO, Vector3(0.86, 1.08, 1.15))
-	# Deep chest pad
-	var chest := SphereMesh.new(); chest.radius = 0.40; chest.height = 0.76; chest.radial_segments = 8; chest.rings = 5
-	_add_part(body, chest, coat, Vector3(0, 1.44, -0.68))
+	# Blended torso: deep barrel, muscular chest, sloped hindquarters & seamless single teardrop hump
+	var rib := SphereMesh.new(); rib.radius = 0.50; rib.height = 1.68; rib.radial_segments = 12; rib.rings = 8
+	_add_part(body, rib, coat, Vector3(0.0, 1.56, -0.05), Vector3(88, 0, 0), Vector3(0.92, 1.0, 1.12))
+	var chest := SphereMesh.new(); chest.radius = 0.42; chest.height = 0.92; chest.radial_segments = 10; chest.rings = 6
+	_add_part(body, chest, coat, Vector3(0.0, 1.48, -0.62), Vector3(72, 0, 0), Vector3(0.88, 1.0, 1.08))
+	var rump := SphereMesh.new(); rump.radius = 0.43; rump.height = 0.94; rump.radial_segments = 10; rump.rings = 6
+	_add_part(body, rump, coat, Vector3(0.0, 1.50, 0.58), Vector3(106, 0, 0), Vector3(0.90, 1.0, 1.04))
+	# Single smooth teardrop dromedary hump (no pinched tier step!)
+	var hump := SphereMesh.new(); hump.radius = 0.48; hump.height = 1.24; hump.radial_segments = 14; hump.rings = 8
+	_add_part(body, hump, coat, Vector3(0.0, 2.02, 0.06), Vector3(4, 0, 0), Vector3(0.80, 1.0, 1.14))
 
-	# Long muscular S-curved neck & head facing -Z
-	var neck_piv := Node3D.new(); neck_piv.name = "NeckPivot"; neck_piv.position = Vector3(0, 1.56, -0.82); body.add_child(neck_piv)
-	var n1 := CylinderMesh.new(); n1.top_radius = 0.19; n1.bottom_radius = 0.27; n1.height = 0.82; n1.radial_segments = 8
-	_add_part(neck_piv, n1, coat, Vector3(0, 0.08, -0.34), Vector3(68, 0, 0))
-	var n2 := CylinderMesh.new(); n2.top_radius = 0.15; n2.bottom_radius = 0.20; n2.height = 0.92; n2.radial_segments = 8
-	_add_part(neck_piv, n2, coat, Vector3(0, 0.62, -0.68), Vector3(14, 0, 0))
-	# Head + Roman nose muzzle + ears + dark eyes
-	var skull := BoxMesh.new(); skull.size = Vector3(0.26, 0.26, 0.44)
-	_add_part(neck_piv, skull, coat, Vector3(0, 1.06, -0.84), Vector3(12, 0, 0))
-	var muzzle := BoxMesh.new(); muzzle.size = Vector3(0.20, 0.19, 0.28)
-	_add_part(neck_piv, muzzle, pad, Vector3(0, 1.00, -1.14), Vector3(18, 0, 0))
-	for ex: float in [-0.14, 0.14]:
-		var ear := BoxMesh.new(); ear.size = Vector3(0.06, 0.13, 0.08)
-		_add_part(neck_piv, ear, coat, Vector3(ex, 1.22, -0.72), Vector3(-16, 0, -ex * 2.2))
+	# Seamless S-curved neck built from overlapping tapered capsules + joint spheres (facing -Z!)
+	var neck_piv := Node3D.new(); neck_piv.name = "NeckPivot"; neck_piv.position = Vector3(0.0, 1.50, -0.78); body.add_child(neck_piv)
+	var n_pts := [
+		Vector3(0.0, 0.06, 0.12),
+		Vector3(0.0, -0.04, -0.26),
+		Vector3(0.0, 0.24, -0.58),
+		Vector3(0.0, 0.72, -0.76),
+		Vector3(0.0, 1.08, -0.84),
+	]
+	var n_rads := [0.27, 0.22, 0.18, 0.15, 0.13]
+	var j_sp := SphereMesh.new(); j_sp.radius = 1.0; j_sp.height = 2.0; j_sp.radial_segments = 10; j_sp.rings = 6
+	var n_st := SurfaceTool.new(); n_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	n_st.set_smooth_group(0)
+	for ni in range(n_pts.size() - 1):
+		_add_taper_limb(n_st, n_pts[ni], n_pts[ni + 1], n_rads[ni], n_rads[ni + 1], 12, coats[coat_variant % coats.size()], coats[coat_variant % coats.size()])
+		_append_mesh(n_st, j_sp, Transform3D(Basis.from_scale(Vector3.ONE * n_rads[ni + 1] * 0.98), n_pts[ni + 1]), coats[coat_variant % coats.size()])
+	_append_mesh(n_st, j_sp, Transform3D(Basis.from_scale(Vector3.ONE * n_rads[0] * 0.98), n_pts[0]), coats[coat_variant % coats.size()])
+	n_st.generate_normals()
+	# Soft throat hair / mane tuft along lower S-curve
+	var neck_mi := MeshInstance3D.new()
+	neck_mi.mesh = n_st.commit()
+	neck_mi.material_override = coat
+	neck_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	neck_piv.add_child(neck_mi)
+	var mane := SphereMesh.new(); mane.radius = 0.085; mane.height = 0.44; mane.radial_segments = 7; mane.rings = 4
+	_add_part(neck_piv, mane, coat_dk, Vector3(0.0, -0.10, -0.34), Vector3(68, 0, 0), Vector3(0.55, 1.0, 1.15))
 
-	# Tufted desert tail
-	var tail := CylinderMesh.new(); tail.top_radius = 0.04; tail.bottom_radius = 0.025; tail.height = 0.68; tail.radial_segments = 5
-	_add_part(body, tail, coat, Vector3(0, 1.32, 0.98), Vector3(-16, 0, 0))
-	var tip := SphereMesh.new(); tip.radius = 0.065; tip.height = 0.15; tip.radial_segments = 5; tip.rings = 3
-	_add_part(body, tip, pad, Vector3(0, 0.98, 1.08))
+	# Sculpted camel head: tapered cranium, brow ridge, sloped Roman nose, rounded lips, ears & eyes
+	var head := Node3D.new(); head.position = Vector3(0.0, 1.10, -0.88); head.rotation_degrees = Vector3(14, 0, 0); neck_piv.add_child(head)
+	var cran := SphereMesh.new(); cran.radius = 0.145; cran.height = 0.34; cran.radial_segments = 10; cran.rings = 6
+	_add_part(head, cran, coat, Vector3(0.0, 0.04, -0.02), Vector3(88, 0, 0), Vector3(0.86, 1.0, 0.95))
+	var bridge := CapsuleMesh.new(); bridge.radius = 0.092; bridge.height = 0.36; bridge.radial_segments = 9; bridge.rings = 4
+	_add_part(head, bridge, coat, Vector3(0.0, -0.02, -0.22), Vector3(76, 0, 0), Vector3(0.82, 1.0, 0.92))
+	var muzzle := SphereMesh.new(); muzzle.radius = 0.092; muzzle.height = 0.20; muzzle.radial_segments = 9; muzzle.rings = 5
+	_add_part(head, muzzle, pad, Vector3(0.0, -0.075, -0.37), Vector3(86, 0, 0), Vector3(0.86, 1.0, 0.88))
+	for sx: float in [-0.115, 0.115]:
+		var eye := SphereMesh.new(); eye.radius = 0.022; eye.height = 0.044; eye.radial_segments = 6; eye.rings = 4
+		_add_part(head, eye, eye_m, Vector3(sx, 0.075, -0.08))
+		var ear := CapsuleMesh.new(); ear.radius = 0.032; ear.height = 0.14; ear.radial_segments = 6; ear.rings = 2
+		_add_part(head, ear, coat, Vector3(sx * 0.92, 0.175, 0.08), Vector3(-24, 0, -sx * 165.0))
 
-	# 4 long stilt legs with knees & broad padded sand feet
+	# Smooth tapering tail hanging behind rump with dark switch tuft
+	var tail := CapsuleMesh.new(); tail.radius = 0.032; tail.height = 0.68; tail.radial_segments = 6; tail.rings = 2
+	_add_part(body, tail, coat, Vector3(0.0, 1.24, 0.98), Vector3(-14, 0, 0))
+	var tip := SphereMesh.new(); tip.radius = 0.068; tip.height = 0.19; tip.radial_segments = 7; tip.rings = 4
+	_add_part(body, tip, coat_dk, Vector3(0.0, 0.90, 1.07))
+
+	# 4 articulated dromedary legs: muscular shoulders/thighs, slender cannon bones, calloused knees, split sand pads
 	var legs: Array[Node3D] = []
-	var leg_pts := [Vector3(-0.34, 1.44, -0.58), Vector3(0.34, 1.44, -0.58), Vector3(-0.34, 1.44, 0.62), Vector3(0.34, 1.44, 0.62)]
-	var leg_up := CylinderMesh.new(); leg_up.top_radius = 0.13; leg_up.bottom_radius = 0.08; leg_up.height = 0.78; leg_up.radial_segments = 6
-	var leg_lo := CylinderMesh.new(); leg_lo.top_radius = 0.075; leg_lo.bottom_radius = 0.06; leg_lo.height = 0.72; leg_lo.radial_segments = 6
-	var foot := CylinderMesh.new(); foot.top_radius = 0.11; foot.bottom_radius = 0.16; foot.height = 0.09; foot.radial_segments = 7
+	var leg_pts := [Vector3(-0.25, 1.44, -0.52), Vector3(0.25, 1.44, -0.52), Vector3(-0.25, 1.44, 0.56), Vector3(0.25, 1.44, 0.56)]
+	var thigh := CapsuleMesh.new(); thigh.radius = 0.118; thigh.height = 0.66; thigh.radial_segments = 10; thigh.rings = 4
+	var up_sh := CylinderMesh.new(); up_sh.top_radius = 0.105; up_sh.bottom_radius = 0.068; up_sh.height = 0.78; up_sh.radial_segments = 10
+	var lo_cn := CylinderMesh.new(); lo_cn.top_radius = 0.064; lo_cn.bottom_radius = 0.052; lo_cn.height = 0.68; lo_cn.radial_segments = 10
+	var knee := SphereMesh.new(); knee.radius = 0.082; knee.height = 0.15; knee.radial_segments = 8; knee.rings = 4
+	var foot := CylinderMesh.new(); foot.top_radius = 0.088; foot.bottom_radius = 0.145; foot.height = 0.095; foot.radial_segments = 10
 	for li in range(4):
 		var piv := Node3D.new(); piv.position = leg_pts[li]; body.add_child(piv)
-		_add_part(piv, leg_up, coat, Vector3(0, -0.36, 0))
-		var kn := SphereMesh.new(); kn.radius = 0.095; kn.height = 0.16; kn.radial_segments = 6; kn.rings = 3
-		_add_part(piv, kn, pad, Vector3(0, -0.74, -0.02))
-		_add_part(piv, leg_lo, coat, Vector3(0, -1.08, 0.0))
-		_add_part(piv, foot, pad, Vector3(0, -1.40, -0.04))
+		_add_part(piv, thigh, coat, Vector3(0.0, -0.22, 0.0), Vector3(6 if li < 2 else -8, 0, 0), Vector3(0.88, 1.0, 1.08))
+		_add_part(piv, up_sh, coat, Vector3(0.0, -0.40, -0.02 if li < 2 else 0.04))
+		_add_part(piv, knee, pad, Vector3(0.0, -0.74, -0.02 if li < 2 else 0.06))
+		_add_part(piv, lo_cn, coat, Vector3(0.0, -1.07, -0.01 if li < 2 else 0.03))
+		_add_part(piv, foot, pad, Vector3(0.0, -1.39, -0.04 if li < 2 else 0.00))
 		legs.append(piv)
 
-	# Optional Bedouin woven saddle blanket + gold trim + pack panniers
+	# Draped Bedouin saddle blanket hugging hump curve + gold girth strap + rounded leather panniers
 	if with_saddle:
-		var rug := BoxMesh.new(); rug.size = Vector3(1.12, 0.42, 0.96)
-		_add_part(body, rug, saddle, Vector3(0, 1.88, 0.10))
-		var band := BoxMesh.new(); band.size = Vector3(1.16, 0.09, 0.99)
-		_add_part(body, band, trim, Vector3(0, 1.72, 0.10))
-		for sx: float in [-0.62, 0.62]:
-			var pack := BoxMesh.new(); pack.size = Vector3(0.28, 0.48, 0.56)
-			_add_part(body, pack, pad, Vector3(sx, 1.66, 0.10))
+		var blk_top := SphereMesh.new(); blk_top.radius = 0.49; blk_top.height = 0.88; blk_top.radial_segments = 12; blk_top.rings = 6
+		_add_part(body, blk_top, saddle, Vector3(0.0, 1.88, 0.08), Vector3(90, 0, 0), Vector3(0.95, 1.0, 0.90))
+		var trim_ring := TorusMesh.new(); trim_ring.inner_radius = 0.43; trim_ring.outer_radius = 0.50; trim_ring.rings = 14; trim_ring.ring_segments = 5
+		_add_part(body, trim_ring, trim, Vector3(0.0, 1.72, 0.08), Vector3(0, 0, 0), Vector3(0.95, 0.65, 1.12))
+		var bag := CapsuleMesh.new(); bag.radius = 0.14; bag.height = 0.56; bag.radial_segments = 8; bag.rings = 3
+		for sx: float in [-0.50, 0.50]:
+			_add_part(body, bag, leather, Vector3(sx, 1.66, 0.08), Vector3(90, 0, 0), Vector3(0.82, 1.0, 1.25))
+
+	# Solid body collider so buggy, horse & player bump off camels cleanly!
+	var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0
+	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new()
+	cy.radius = 0.85; cy.height = 2.2; cs.shape = cy; cs.position = Vector3(0.0, 1.1, 0.0)
+	sb.add_child(cs); root.add_child(sb)
 
 	root.set_meta("legs", legs)
 	root.set_meta("neck", neck_piv)
@@ -602,6 +643,21 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 	if not bush_tfs.is_empty():
 		_add_mm(parent, "ThornBushes", get_thorn_bush_mesh(), vcol_mat, bush_tfs, 240.0, false)
 
+	# Single batched StaticBody3D giving solid collision to cacti (layer 1) for player, buggy & horse
+	var flora_sb := StaticBody3D.new(); flora_sb.name = "FloraColliders"; flora_sb.collision_layer = 1; flora_sb.collision_mask = 0
+	var sag_sh := CylinderShape3D.new(); sag_sh.radius = 0.44; sag_sh.height = 5.4
+	var low_sh := CylinderShape3D.new(); low_sh.radius = 0.56; low_sh.height = 1.6
+	for v in range(3):
+		for tf in sag_tfs[v]:
+			var t := tf as Transform3D
+			var cs := CollisionShape3D.new(); cs.shape = sag_sh; cs.position = t.origin + Vector3(0.0, 2.7, 0.0); flora_sb.add_child(cs)
+	for t: Transform3D in pear_tfs:
+		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.8, 0.0); flora_sb.add_child(cs)
+	for t: Transform3D in barrel_tfs:
+		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.7, 0.0); flora_sb.add_child(cs)
+	if flora_sb.get_child_count() > 0:
+		parent.add_child(flora_sb)
+
 	# Rolling wind-driven tumbleweeds
 	var tw_mesh := get_tumbleweed_mesh()
 	for ti in range(tw_cnt):
@@ -688,6 +744,7 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		var cz := fp.y + sin(ang) * orbit_r
 		var cy := maxf(DesertMath.sample_desert_height(cx, cz), DesertMath.OCEAN_Y + 0.5)
 		c.position = Vector3(cx, cy, cz)
+		c.rotation.y = PI - ang
 		parent.add_child(c)
 		actors.append({"kind": "camel", "node": c, "center": fp, "r": orbit_r, "ang": ang, "spd": 0.042 + float(ci % 2) * 0.008, "ph": float(ci) * 1.4})
 
@@ -731,13 +788,14 @@ static func tick_actors(actors: Array[Dictionary], delta: float, anim_t: float, 
 			var nz := c_pt.y + sin(ang) * rr
 			var ny := maxf(DesertMath.sample_desert_height(nx, nz), DesertMath.OCEAN_Y + 0.3)
 			n.global_position = Vector3(nx, ny, nz)
-			n.rotation.y = -ang
+			n.rotation.y = PI - ang # Local -Z aligns cleanly with forward tangent (-sin(ang), +cos(ang))!
 			var ph := anim_t * 3.8 + float(a["ph"])
 			var legs: Array = n.get_meta("legs", [])
 			for li in range(legs.size()):
 				var lp := legs[li] as Node3D
 				if is_instance_valid(lp):
-					lp.rotation.x = sin(ph + (0.0 if (li == 0 or li == 3) else PI)) * 0.24
+					# Authentic camel pacing gait: both legs on same side swing forward together!
+					lp.rotation.x = sin(ph + (0.0 if (li == 0 or li == 2) else PI)) * 0.24
 			var neck := n.get_meta("neck", null) as Node3D
 			if is_instance_valid(neck):
 				neck.rotation.x = sin(ph * 0.5) * 0.08

@@ -476,6 +476,7 @@ func _add_summon_post(pos: Vector3) -> void:
 	var gold := _make_gold()
 	_add_mesh_part(post, _box_mesh(Vector3(0.45, 2.6, 0.45)), steel, Vector3(0.0, 0.5, 0.0))
 	_add_mesh_part(post, _box_mesh(Vector3(1.1, 0.55, 0.16)), gold, Vector3(0.0, 1.85, 0.0))
+	_add_static_box_col(post, Vector3(0.0, 0.8, 0.0), Vector3(0.58, 2.8, 0.58), 1)
 	_add_interact_box(post, Vector3(0.0, 1.1, 0.0), Vector3(1.8, 2.4, 1.8), "desert_summon_buggy_%s" % hub_id, ConfigManager.t("d_summon_buggy"))
 
 
@@ -653,6 +654,11 @@ func _add_palm_grove(parent: Node3D, positions: Array[Vector3], seed_val: int) -
 		sh_tfs.append(Transform3D(Basis.from_scale(Vector3(1.8 * sc, 1.0, 1.8 * sc)), p + Vector3(0.0, 8.2 * sc, 0.0)))
 	_populate_mm(parent, "PalmTrunks", trunk_m, trunk_mat, trunk_tfs, 420.0, false)
 	_populate_mm(parent, "PalmLeaves", canopy_m, leaf_mat, leaf_tfs, 420.0, false)
+	var palm_sb := StaticBody3D.new(); palm_sb.name = "PalmColliders"; palm_sb.collision_layer = 1; palm_sb.collision_mask = 0
+	var p_sh := CylinderShape3D.new(); p_sh.radius = 0.42; p_sh.height = 8.0
+	for tf: Transform3D in trunk_tfs:
+		var cs := CollisionShape3D.new(); cs.shape = p_sh; cs.position = tf.origin; palm_sb.add_child(cs)
+	parent.add_child(palm_sb)
 	# SHADOWS_ONLY proxy discs match Valley optimization pattern
 	var sh_m := _cyl_mesh(1.2, 1.2, 0.5, 6)
 	var sh_mm := _populate_mm(parent, "PalmShadowProxy", sh_m, null, sh_tfs, 220.0, true)

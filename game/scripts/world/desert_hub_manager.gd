@@ -371,6 +371,8 @@ func _build_pass_arches_and_roads() -> void:
 		psb.set_meta("interact_id", "desert_summon_buggy_gate_%s" % pid)
 		psb.set_meta("interact_title", ConfigManager.t("d_summon_buggy"))
 		post.add_child(psb)
+		var ps_col := StaticBody3D.new(); ps_col.collision_layer = 1; ps_col.collision_mask = 0; ps_col.position = Vector3(0.0, 0.8, 0.0)
+		var ps_cs := CollisionShape3D.new(); var ps_bx := BoxShape3D.new(); ps_bx.size = Vector3(0.58, 2.8, 0.58); ps_cs.shape = ps_bx; ps_col.add_child(ps_cs); post.add_child(ps_col)
 
 	# Batched Caravan Ring (r=640) + Coastal Ring (r=1680) + 4 Radial road cairns (1 single MultiMesh!)
 	var tfs: Array[Transform3D] = []
@@ -405,6 +407,11 @@ func _build_pass_arches_and_roads() -> void:
 		mmi.material_override = wood_mat; mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = 420.0
 		root.add_child(mmi)
+		var cairn_sb := StaticBody3D.new(); cairn_sb.name = "DesertRoadCairnCols"; cairn_sb.collision_layer = 1; cairn_sb.collision_mask = 0
+		var c_sh := CylinderShape3D.new(); c_sh.radius = 0.36; c_sh.height = 3.2
+		for tf: Transform3D in tfs:
+			var c_cs := CollisionShape3D.new(); c_cs.shape = c_sh; c_cs.position = tf.origin; cairn_sb.add_child(c_cs)
+		root.add_child(cairn_sb)
 
 
 func _build_geoglyphs() -> void:
