@@ -570,8 +570,9 @@ func _physics_process(delta: float) -> void:
 	_pre_move_vy = velocity.y
 	move_and_slide()
 
-	# Anti-fall-through safety net for outdoor desert terrain (catches unbuilt chunks & dune seams)
-	if (not in_valley) and (not _in_desert_tunnel) and (not on_asteroid) and global_position.y < 140.0:
+	# Anti-fall-through safety net for outdoor desert terrain & Valley pass handoff seams (catches unbuilt chunks & dune seams)
+	var in_pass_seam := in_valley and maxf(absf(global_position.x), absf(global_position.z)) >= 251.5 and DesertMath.is_near_pass(global_position.x, global_position.z, 2.0)
+	if ((not in_valley) or in_pass_seam) and (not _in_desert_tunnel) and (not on_asteroid) and global_position.y < 140.0:
 		var floor_y := NAN
 		var w3d := get_world_3d()
 		if w3d:

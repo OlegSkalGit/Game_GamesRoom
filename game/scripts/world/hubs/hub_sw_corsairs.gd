@@ -69,6 +69,7 @@ func _build_galleon(parent: Node3D, masts: int, idx: int, hull_mat: Material, tr
 	_add_mesh_part(parent, _box_mesh(Vector3(9.2, 4.2, 9.4)), trim_mat, Vector3(0, 6.4, -10.5), Vector3.ZERO, idx < 2)
 	_add_mesh_part(parent, _box_mesh(Vector3(10.2, 0.5, 25.0)), trim_mat, Vector3(0, 5.1, 0.0))
 	_add_mesh_part(parent, _box_mesh(Vector3(10.0, 0.35, 24.0)), rust_mat, Vector3(0, 3.6, 0.0))
+	_add_static_box_col(parent, Vector3(0, 2.7, 0.0), Vector3(10.0, 5.4, 24.0))
 	# Gunwale railings
 	for sx: float in [-4.8, 4.8]:
 		_add_mesh_part(parent, _box_mesh(Vector3(0.45, 1.3, 24.0)), trim_mat, Vector3(sx, 5.8, 0.0))

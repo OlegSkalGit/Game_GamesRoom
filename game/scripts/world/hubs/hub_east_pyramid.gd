@@ -42,8 +42,7 @@ func _build_architecture() -> void:
 		var h_t := 5.0
 		var y_c := float(tier) * h_t + h_t * 0.5
 		_add_mesh_part(pyr, _box_mesh(Vector3(sz, h_t, sz)), stone if (tier % 2 == 0) else stone_dark, Vector3(0.0, y_c, 0.0), Vector3.ZERO, tier < 5)
-		if tier >= 3:
-			_add_static_box_col(pyr, Vector3(0.0, y_c, 0.0), Vector3(sz, h_t, sz))
+		_add_static_box_col(pyr, Vector3(0.0, y_c, 0.0), Vector3(sz, h_t, sz))
 	_add_mesh_part(pyr, _flat_prism_mesh(6.8, 0.02, 8.6, 4), gold, Vector3(0.0, 64.0, 0.0), Vector3.ZERO, true)
 
 	# Sculpted Sphinx guarding West face at (695, 24, 0): paws, chest, nemes headdress, dark portal

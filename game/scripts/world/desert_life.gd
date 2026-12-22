@@ -8,6 +8,8 @@ extends RefCounted
 ## - Desert thorn bushes / creosote scrub + rolling wind-driven tumbleweeds
 ## - Desert collared lizards (broad head, double black/white neck collar, whip tail, darting AI)
 ## - Dromedary camels (single hump, S-curve neck, stilt legs, padded feet, Bedouin saddle packs)
+## - Bare gnarled dead desert trees (flared roots, bleached driftwood bark, skeletal forked twigs)
+## - Desert vultures (two-tone dihedral soaring wings, fingered tips, ruff collar, bald head; circle, swoop near player & perch on tree branches)
 
 static var _mesh_cache: Dictionary = {}
 static var _mat_cache: Dictionary = {}
@@ -323,6 +325,195 @@ static func build_lizard_node(is_male: bool = true) -> Node3D:
 	return root
 
 
+static func _add_taper_limb(st: SurfaceTool, p0: Vector3, p1: Vector3, r0: float, r1: float, segs: int, col0: Color, col1: Color) -> void:
+	var axis := p1 - p0
+	var ln := maxf(axis.length(), 0.001)
+	var up := axis / ln
+	var ref := Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.FORWARD
+	var rx := up.cross(ref).normalized()
+	var rz := up.cross(rx).normalized()
+	for i in range(segs):
+		var a0 := float(i) * TAU / float(segs)
+		var a1 := float(i + 1) * TAU / float(segs)
+		var v00 := p0 + (rx * cos(a0) + rz * sin(a0)) * r0
+		var v10 := p0 + (rx * cos(a1) + rz * sin(a1)) * r0
+		var v01 := p1 + (rx * cos(a0) + rz * sin(a0)) * r1
+		var v11 := p1 + (rx * cos(a1) + rz * sin(a1)) * r1
+		var n := (v10 - v00).cross(v01 - v00).normalized()
+		if n.dot((v00 + v10) * 0.5 - p0) < 0.0:
+			n = -n
+		st.set_normal(n); st.set_color(col0); st.add_vertex(v00)
+		st.set_normal(n); st.set_color(col1); st.add_vertex(v11)
+		st.set_normal(n); st.set_color(col0); st.add_vertex(v10)
+		st.set_normal(n); st.set_color(col0); st.add_vertex(v00)
+		st.set_normal(n); st.set_color(col1); st.add_vertex(v01)
+		st.set_normal(n); st.set_color(col1); st.add_vertex(v11)
+
+
+static func build_dead_tree_node(variant: int = 0) -> Dictionary:
+	# Solitary weathered desert snag (Sossusvlei / Sonoran mesquite silhouette):
+	# exposed flared taproots, twisted driftwood trunk, jagged horizontal limbs & claw-like bare twigs.
+	var key := "dead_tree_%d" % variant
+	var perches: Array[Vector3] = []
+	var mesh: ArrayMesh
+	if _mesh_cache.has(key) and _mesh_cache.has(key + "_perches"):
+		mesh = _mesh_cache[key] as ArrayMesh
+		var cached_p: Array = _mesh_cache[key + "_perches"]
+		for cp in cached_p:
+			perches.append(cp as Vector3)
+	else:
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var c_base := Color(0.28, 0.22, 0.16)
+		var c_mid := Color(0.45, 0.39, 0.30)
+		var c_tip := Color(0.60, 0.54, 0.44)
+		var jnt := SphereMesh.new(); jnt.radius = 1.0; jnt.height = 2.0; jnt.radial_segments = 7; jnt.rings = 4
+		var add_seg := func(a: Vector3, b: Vector3, r0: float, r1: float, c0: Color, c1: Color, segs: int = 7) -> void:
+			_add_taper_limb(st, a, b, r0, r1, segs, c0, c1)
+			_append_mesh(st, jnt, Transform3D(Basis.from_scale(Vector3.ONE * r1 * 0.96), b), c1)
+
+		var lean := 0.58 if variant == 0 else (-0.52 if variant == 1 else 0.36)
+		var h_top := 6.4 if variant == 0 else (5.6 if variant == 1 else 7.2)
+		# Flared gnarled roots hugging & disappearing deeply into the sand slope
+		for ri in range(5):
+			var ra := float(ri) * TAU / 5.0 + float(variant) * 0.42
+			var r_dir := Vector3(cos(ra), 0.0, sin(ra))
+			var r_mid := r_dir * 0.72 + Vector3(0.0, -0.02, 0.0)
+			var r_end := r_dir * 1.48 + Vector3(0.0, -0.78, 0.0)
+			add_seg.call(Vector3(0.0, 0.42, 0.0) + r_dir * 0.12, r_mid, 0.28, 0.18, c_base, c_base, 6)
+			add_seg.call(r_mid, r_end, 0.18, 0.09, c_base, c_base, 5)
+		# Twisted tapered main trunk with gnarled elbow bends
+		var t0 := Vector3(0.0, -0.72, 0.0)
+		var t1 := Vector3(lean * 0.28, 1.35, 0.18 if variant != 1 else -0.22)
+		var t2 := Vector3(lean * 0.78, 3.05, -0.20 if variant == 0 else 0.26)
+		var t3 := Vector3(lean * 0.92, h_top * 0.76, 0.14)
+		var t4 := Vector3(lean * 1.24, h_top, -0.18)
+		add_seg.call(t0, t1, 0.52, 0.36, c_base, c_base, 8)
+		add_seg.call(t1, t2, 0.36, 0.26, c_base, c_mid, 8)
+		add_seg.call(t2, t3, 0.26, 0.17, c_mid, c_mid, 7)
+		add_seg.call(t3, t4, 0.17, 0.065, c_mid, c_tip, 6)
+		# Crooked wide-spreading desert limbs (extra elbow bend for organic camelthorn snag silhouette!)
+		var limbs: Array[Dictionary] = [
+			{"root": t2, "kink": t2 + Vector3(0.85, 0.22, 0.38), "mid": t2 + Vector3(1.72, 0.68, 0.52), "end": t2 + Vector3(2.92, 1.56, 0.98), "r0": 0.20, "perch": true},
+			{"root": t2 + Vector3(0, 0.35, 0), "kink": t2 + Vector3(-0.78, 0.58, -0.22), "mid": t2 + Vector3(-1.58, 0.88, -0.62), "end": t2 + Vector3(-2.62, 2.02, -0.78), "r0": 0.18, "perch": true},
+			{"root": t3, "kink": t3 + Vector3(0.32, 0.34, -0.78), "mid": t3 + Vector3(0.68, 0.88, -1.52), "end": t3 + Vector3(1.12, 1.88, -2.38), "r0": 0.13, "perch": true},
+		]
+		if variant == 2:
+			limbs.append({"root": t3, "kink": t3 + Vector3(-0.38, 0.28, 0.68), "mid": t3 + Vector3(-0.82, 0.78, 1.38), "end": t3 + Vector3(-1.28, 1.72, 2.28), "r0": 0.12, "perch": false})
+		for l_idx in range(limbs.size()):
+			var lb: Dictionary = limbs[l_idx]
+			var lr: Vector3 = lb["root"]
+			var lk: Vector3 = lb["kink"]
+			var lm: Vector3 = lb["mid"]
+			var le: Vector3 = lb["end"]
+			var r0 := float(lb["r0"])
+			add_seg.call(lr, lk, r0, r0 * 0.82, c_mid, c_mid, 6)
+			add_seg.call(lk, lm, r0 * 0.82, r0 * 0.60, c_mid, c_mid, 6)
+			add_seg.call(lm, le, r0 * 0.60, 0.046, c_mid, c_tip, 5)
+			if bool(lb["perch"]):
+				# Exact perch spot right on top of sturdy horizontal mid-elbow!
+				var p_pt := lk.lerp(lm, 0.55) + Vector3(0.0, r0 * 0.70 + 0.04, 0.0)
+				perches.append(p_pt)
+			# Jagged skeletal fork twigs radiating off mid & outer limb
+			var out_d := (le - lm).normalized()
+			var fork_a := lm + Vector3(-out_d.z * 0.85, 0.95, out_d.x * 0.85)
+			var fork_b := le.lerp(lm, 0.35) + Vector3(out_d.z * 0.68, 0.88, -out_d.x * 0.68)
+			var fork_c := le + Vector3(out_d.x * 0.55, 0.72, out_d.z * 0.55)
+			add_seg.call(lm, fork_a, r0 * 0.42, 0.025, c_mid, c_tip, 4)
+			add_seg.call(le.lerp(lm, 0.35), fork_b, r0 * 0.30, 0.022, c_tip, c_tip, 4)
+			add_seg.call(le, fork_c, 0.046, 0.016, c_tip, c_tip, 4)
+		# Small crown fork twigs at top snag tip
+		add_seg.call(t4, t4 + Vector3(0.58, 0.88, 0.32), 0.062, 0.018, c_tip, c_tip, 4)
+		add_seg.call(t4, t4 + Vector3(-0.52, 0.78, -0.38), 0.055, 0.018, c_tip, c_tip, 4)
+		mesh = st.commit()
+		_mesh_cache[key] = mesh
+		_mesh_cache[key + "_perches"] = perches.duplicate()
+
+	var node := Node3D.new()
+	node.name = "DesertDeadTree_%d" % variant
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _get_mat("dead_wood_vcol", Color.WHITE, 0.94, 0.0, true)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	node.add_child(mi)
+	# Slim trunk collider on layer 1 so player/vehicles can't clip through main snag trunk
+	var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0
+	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new()
+	cy.radius = 0.42; cy.height = 5.4; cs.shape = cy; cs.position = Vector3(0.0, 2.7, 0.0)
+	sb.add_child(cs); node.add_child(sb)
+	return {"node": node, "perches": perches}
+
+
+static func build_vulture_node(variant: int = 0) -> Node3D:
+	# Turkey vulture (variant 0: crimson bald head, dark plumage, silver-gray wing trailing edges)
+	# or Griffon-inspired desert vulture (variant 1: dusty pink-gray head, tawny brown coverts, prominent cream ruff).
+	var root := Node3D.new()
+	root.name = "DesertVulture"
+	var is_griffon := (variant % 2 == 1)
+	var body_m := _get_mat("vult_body_%d" % (variant % 2), Color(0.28, 0.21, 0.14) if is_griffon else Color(0.14, 0.11, 0.10), 0.88)
+	var flight_m := _get_mat("vult_flight_%d" % (variant % 2), Color(0.14, 0.11, 0.10) if is_griffon else Color(0.42, 0.40, 0.38), 0.86)
+	var ruff_m := _get_mat("vult_ruff", Color(0.86, 0.80, 0.68), 0.92)
+	var head_m := _get_mat("vult_head_%d" % (variant % 2), Color(0.74, 0.60, 0.52) if is_griffon else Color(0.62, 0.13, 0.11), 0.72)
+	var beak_m := _get_mat("vult_beak", Color(0.86, 0.80, 0.60), 0.62)
+	var leg_m := _get_mat("vult_leg", Color(0.70, 0.62, 0.56), 0.82)
+	var eye_m := _get_mat("vult_eye", Color(0.05, 0.05, 0.06), 0.25)
+
+	var body := Node3D.new(); body.name = "Body"; root.add_child(body)
+	var torso := SphereMesh.new(); torso.radius = 0.21; torso.height = 0.66; torso.radial_segments = 8; torso.rings = 5
+	_add_part(body, torso, body_m, Vector3(0.0, 0.24, 0.0), Vector3(84, 0, 0), Vector3(0.95, 1.0, 0.88))
+	# Prominent fluffy cream/white vulture neck ruff
+	var ruff := TorusMesh.new(); ruff.inner_radius = 0.085; ruff.outer_radius = 0.175; ruff.rings = 9; ruff.ring_segments = 5
+	_add_part(body, ruff, ruff_m, Vector3(0.0, 0.29, -0.24), Vector3(72, 0, 0))
+	# Tail fan extending back (+Z)
+	var tail := BoxMesh.new(); tail.size = Vector3(0.28, 0.04, 0.44)
+	_add_part(body, tail, body_m, Vector3(0.0, 0.20, 0.44), Vector3(-6, 0, 0))
+
+	# Head pivot (facing -Z): slender bare neck emerging from ruff + bald head + forward-hooked ivory bill
+	var head_piv := Node3D.new(); head_piv.name = "HeadPivot"; head_piv.position = Vector3(0.0, 0.30, -0.24); body.add_child(head_piv)
+	var nk := CylinderMesh.new(); nk.top_radius = 0.048; nk.bottom_radius = 0.064; nk.height = 0.20; nk.radial_segments = 7
+	_add_part(head_piv, nk, head_m, Vector3(0.0, 0.02, -0.07), Vector3(-76, 0, 0))
+	var skull := SphereMesh.new(); skull.radius = 0.074; skull.height = 0.15; skull.radial_segments = 8; skull.rings = 5
+	_add_part(head_piv, skull, head_m, Vector3(0.0, 0.055, -0.175), Vector3(90, 0, 0), Vector3(0.92, 1.15, 0.88))
+	var bill := CylinderMesh.new(); bill.top_radius = 0.008; bill.bottom_radius = 0.032; bill.height = 0.12; bill.radial_segments = 6
+	_add_part(head_piv, bill, beak_m, Vector3(0.0, 0.035, -0.285), Vector3(-96, 0, 0))
+	var eye_s := SphereMesh.new(); eye_s.radius = 0.014; eye_s.height = 0.028; eye_s.radial_segments = 5; eye_s.rings = 3
+	for ex: float in [-0.050, 0.050]:
+		_add_part(head_piv, eye_s, eye_m, Vector3(ex, 0.070, -0.205))
+
+	# Articulated broad two-tone soaring wings with 4 spread primary wingtip fingers per side (~2.3m span)
+	var wings: Array[Node3D] = []
+	var cov_in := BoxMesh.new(); cov_in.size = Vector3(0.56, 0.042, 0.34)
+	var fl_in := BoxMesh.new(); fl_in.size = Vector3(0.56, 0.026, 0.24)
+	var cov_out := BoxMesh.new(); cov_out.size = Vector3(0.48, 0.034, 0.28)
+	var fl_out := BoxMesh.new(); fl_out.size = Vector3(0.48, 0.022, 0.20)
+	var finger_m := BoxMesh.new(); finger_m.size = Vector3(0.28, 0.018, 0.052)
+	for side: float in [-1.0, 1.0]:
+		var wp := Node3D.new(); wp.name = "WingL" if side < 0 else "WingR"
+		wp.position = Vector3(side * 0.15, 0.28, -0.04)
+		body.add_child(wp)
+		_add_part(wp, cov_in, body_m, Vector3(side * 0.26, 0.0, -0.04))
+		_add_part(wp, fl_in, flight_m, Vector3(side * 0.26, -0.006, 0.20))
+		_add_part(wp, cov_out, body_m, Vector3(side * 0.72, 0.028, 0.01), Vector3(0, -side * 8.0, side * 6.0))
+		_add_part(wp, fl_out, flight_m, Vector3(side * 0.72, 0.020, 0.21), Vector3(0, -side * 8.0, side * 6.0))
+		for fi in range(4):
+			var fa := lerpf(-20.0, 24.0, float(fi) / 3.0)
+			_add_part(wp, finger_m, flight_m, Vector3(side * 0.96, 0.05, -0.05 + float(fi) * 0.088), Vector3(0.0, side * fa, side * (8.0 + float(fi) * 2.0)))
+		wings.append(wp)
+
+	# Weak pale vulture legs gripping the perch branch when landed
+	var legs := Node3D.new(); legs.name = "Legs"; body.add_child(legs)
+	var lm := CylinderMesh.new(); lm.top_radius = 0.022; lm.bottom_radius = 0.018; lm.height = 0.22; lm.radial_segments = 5
+	for lx: float in [-0.075, 0.075]:
+		_add_part(legs, lm, leg_m, Vector3(lx, 0.10, 0.02))
+		_add_part(legs, BoxMesh.new(), leg_m, Vector3(lx, 0.0, -0.02), Vector3.ZERO, Vector3(0.065, 0.025, 0.11))
+
+	root.set_meta("body", body)
+	root.set_meta("wings", wings)
+	root.set_meta("head", head_piv)
+	root.set_meta("legs", legs)
+	root.set_meta("is_griffon", is_griffon)
+	return root
+
+
 static func _add_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -424,8 +615,71 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		parent.add_child(mi)
 		actors.append({"kind": "tumbleweed", "node": mi, "home": p, "r": rng.randf_range(35.0, 95.0), "ang": rng.randf() * TAU, "spd": rng.randf_range(2.2, 4.2)})
 
-	# Animated dromedary camel caravan orbiting focus area
+	# Isolated bare dry desert trees (snags) with high branch perch anchors for circling vultures
+	var tree_cnt := 5 if hub_id in ["n", "e", "w"] else (4 if hub_id in ["s", "sw", "ne"] else 3)
+	var perches: Array[Dictionary] = []
+	var bp: Vector3 = spec["beacon"]
 	var fp: Vector2 = spec["focus"]
+	for ti in range(tree_cnt):
+		var p_tree := Vector3.ZERO
+		for _t in range(16):
+			var ta := float(ti) * TAU / float(tree_cnt) + rng.randf_range(-0.35, 0.35)
+			var tr := rng.randf_range(30.0, 96.0) if ti < 3 else rng.randf_range(75.0, 145.0)
+			var tx := fp.x + cos(ta) * tr if ti >= 2 else bp.x + cos(ta) * tr
+			var tz := fp.y + sin(ta) * tr if ti >= 2 else bp.z + sin(ta) * tr
+			if DesertMath.is_near_pass(tx, tz, 18.0): continue
+			if hub_id == "s" and (DesertMath.is_on_salt_flat(tx, tz) or (absf(tx - 12.0) < 20.0 and absf(tz - 520.0) < 18.0)): continue
+			if hub_id == "n" and absf(tx + 10.0) < 28.0 and absf(tz + 540.0) < 22.0: continue
+			if hub_id == "se" and Vector2(tx - DesertMath.OASIS_CENTER.x, tz - DesertMath.OASIS_CENTER.y).length() < DesertMath.OASIS_LAG_R + 22.0: continue
+			if hub_id == "w" and Vector2(tx - DesertMath.CRATER_CENTER.x, tz - DesertMath.CRATER_CENTER.y).length() < 120.0: continue
+			var ty := DesertMath.sample_desert_height(tx, tz)
+			if ty < DesertMath.OCEAN_Y + 2.5: continue
+			p_tree = Vector3(tx, ty, tz)
+			break
+		if p_tree == Vector3.ZERO:
+			continue
+		var built := build_dead_tree_node(ti % 3)
+		var tn := built["node"] as Node3D
+		var sc := rng.randf_range(0.95, 1.32)
+		var yaw := rng.randf() * TAU
+		tn.position = p_tree
+		tn.rotation.y = yaw
+		tn.scale = Vector3.ONE * sc
+		parent.add_child(tn)
+		var tf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), p_tree)
+		for lp: Vector3 in (built["perches"] as Array):
+			perches.append({"pos": tf * lp, "yaw": yaw + rng.randf_range(-0.6, 0.6), "busy": false})
+
+	# Desert vultures circling thermals, swooping close to the player & landing on dead tree branches
+	var vult_cnt := 5 if hub_id in ["n", "e", "w"] else (4 if hub_id in ["s", "sw", "ne"] else 3)
+	for vi in range(vult_cnt):
+		var v := build_vulture_node(vi % 2)
+		var vc := Vector2(bp.x, bp.z) if (vi % 2 == 0) else fp
+		var vr := rng.randf_range(22.0, 46.0)
+		var va := float(vi) * TAU / float(vult_cnt)
+		var valt := rng.randf_range(16.0, 29.0)
+		var vx := vc.x + cos(va) * vr
+		var vz := vc.y + sin(va) * vr
+		var vy := maxf(DesertMath.sample_desert_height(vx, vz), DesertMath.OCEAN_Y + 2.0) + valt
+		v.position = Vector3(vx, vy, vz)
+		parent.add_child(v)
+		# Start one vulture already perched on a high branch so players see the iconic silhouette immediately!
+		var init_state := "circle"
+		var p_idx := -1
+		if vi == 0 and not perches.is_empty():
+			init_state = "perch"
+			p_idx = 0
+			perches[0]["busy"] = true
+			v.position = perches[0]["pos"] as Vector3
+			v.rotation.y = float(perches[0]["yaw"])
+		actors.append({
+			"kind": "vulture", "node": v, "center": vc, "r": vr, "ang": va, "alt": valt,
+			"spd": rng.randf_range(0.24, 0.36), "state": init_state, "timer": rng.randf_range(6.0, 14.0),
+			"perches": perches, "perch_idx": p_idx, "swoop_cd": rng.randf_range(8.0, 15.0),
+			"target": Vector3(vx, vy, vz), "ph": float(vi) * 1.9, "flap_t": 0.0,
+		})
+
+	# Animated dromedary camel caravan orbiting focus area
 	for ci in range(camel_cnt):
 		var c := build_camel_node(ci % 3, ci % 2 == 0 or hub_id == "e")
 		var orbit_r := 46.0 + float(ci) * 14.0 if hub_id != "e" else 88.0 + float(ci) * 9.0
@@ -438,7 +692,6 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		actors.append({"kind": "camel", "node": c, "center": fp, "r": orbit_r, "ang": ang, "spd": 0.042 + float(ci % 2) * 0.008, "ph": float(ci) * 1.4})
 
 	# Basking & darting desert collared lizards near rocks/perimeter (never inside buildings!)
-	var bp: Vector3 = spec["beacon"]
 	for li in range(liz_cnt):
 		var lz := build_lizard_node(li % 2 == 0)
 		var l_ang := float(li) * TAU / float(liz_cnt) + 0.55
@@ -534,6 +787,129 @@ static func tick_actors(actors: Array[Dictionary], delta: float, anim_t: float, 
 					a["wait"] = 3.2
 				else:
 					a["wait"] = wt
+		elif kind == "vulture":
+			var vc: Vector2 = a["center"]
+			if Vector2(player_pos.x - vc.x, player_pos.z - vc.y).length() > 420.0:
+				continue
+			var state := str(a["state"])
+			var wings: Array = n.get_meta("wings", [])
+			var body_n := n.get_meta("body", null) as Node3D
+			var head_n := n.get_meta("head", null) as Node3D
+			var legs_n := n.get_meta("legs", null) as Node3D
+			var perches: Array = a["perches"]
+			var cur := n.global_position
+			var ph := float(a["ph"])
+			var t_left := float(a["timer"]) - delta
+			a["timer"] = t_left
+			a["swoop_cd"] = float(a["swoop_cd"]) - delta
+
+			if state == "perch":
+				if is_instance_valid(body_n):
+					body_n.rotation_degrees = Vector3(36.0, 0.0, 0.0)
+				if is_instance_valid(legs_n):
+					legs_n.visible = true
+					legs_n.rotation_degrees = Vector3(-36.0, 0.0, 0.0)
+				for wi in range(wings.size()):
+					var wp := wings[wi] as Node3D
+					var side := -1.0 if wi == 0 else 1.0
+					if is_instance_valid(wp):
+						var pose_open := (bool(n.get_meta("is_griffon", false)) and sin(anim_t * 0.25 + ph) > 0.35)
+						# Fold wings smoothly BACK toward tail (+Z) & slightly down against body flanks (or horaltic open sunning!)
+						var target_rot := Vector3(8.0, side * -18.0, side * -14.0) if pose_open else Vector3(-12.0, side * -78.0, side * -26.0)
+						wp.rotation_degrees = wp.rotation_degrees.lerp(target_rot, clampf(delta * 5.0, 0.0, 1.0))
+				if is_instance_valid(head_n):
+					head_n.rotation_degrees = Vector3(-28.0, sin(anim_t * 0.85 + ph) * 32.0, 0.0)
+				var near_p := cur.distance_to(player_pos) < 8.0
+				if t_left <= 0.0 or near_p:
+					var pi := int(a["perch_idx"])
+					if pi >= 0 and pi < perches.size():
+						perches[pi]["busy"] = false
+					a["perch_idx"] = -1
+					a["state"] = "circle"
+					a["timer"] = 12.0 + fmod(ph * 3.7, 9.0)
+					a["flap_t"] = 2.6
+			else:
+				if is_instance_valid(body_n):
+					body_n.rotation_degrees = body_n.rotation_degrees.lerp(Vector3(0.0, 0.0, 0.0), clampf(delta * 5.0, 0.0, 1.0))
+				if is_instance_valid(legs_n):
+					legs_n.visible = false
+					legs_n.rotation_degrees = Vector3.ZERO
+				if is_instance_valid(head_n):
+					head_n.rotation_degrees = head_n.rotation_degrees.lerp(Vector3(0.0, sin(anim_t * 1.4 + ph) * 14.0, 0.0), clampf(delta * 5.0, 0.0, 1.0))
+				var flap_t := float(a["flap_t"]) - delta
+				a["flap_t"] = maxf(0.0, flap_t)
+				var do_flap := flap_t > 0.0 or fmod(anim_t + ph * 2.1, 10.5) < 2.1
+				var target_pos := cur
+				var move_spd := 11.5
+				if state == "circle":
+					var ang := float(a["ang"]) + float(a["spd"]) * delta
+					a["ang"] = ang
+					var rr := float(a["r"])
+					var tx := vc.x + cos(ang) * rr
+					var tz := vc.y + sin(ang) * rr
+					var ty := maxf(DesertMath.sample_desert_height(tx, tz), DesertMath.OCEAN_Y + 2.0) + float(a["alt"]) + sin(anim_t * 0.6 + ph) * 2.5
+					target_pos = Vector3(tx, ty, tz)
+					move_spd = 14.0
+					# Periodically swoop close past the outdoor player!
+					var p_dist := Vector2(player_pos.x - vc.x, player_pos.z - vc.y).length()
+					if float(a["swoop_cd"]) <= 0.0 and p_dist < 135.0 and player_pos.y > DesertMath.OCEAN_Y + 1.0 and (not DesertMath.is_in_valley_box(player_pos.x, player_pos.z)):
+						var s_off := Vector2(cos(anim_t + ph), sin(anim_t + ph)) * 6.5
+						var sx := player_pos.x + s_off.x; var sz := player_pos.z + s_off.y
+						a["target"] = Vector3(sx, maxf(player_pos.y + 3.6, DesertMath.sample_desert_height(sx, sz) + 3.8), sz)
+						a["state"] = "swoop"
+						a["timer"] = 7.5
+						a["swoop_cd"] = 14.0 + fmod(ph * 4.3, 10.0)
+					elif t_left <= 0.0 and not perches.is_empty():
+						for pi in range(perches.size()):
+							if not bool(perches[pi]["busy"]):
+								perches[pi]["busy"] = true
+								a["perch_idx"] = pi
+								a["target"] = perches[pi]["pos"] as Vector3
+								a["state"] = "approach"
+								a["timer"] = 16.0
+								break
+				elif state == "swoop":
+					target_pos = a["target"] as Vector3
+					move_spd = 16.5
+					if cur.distance_to(target_pos) < 3.0 or t_left <= 0.0:
+						a["state"] = "circle"
+						a["timer"] = 9.0 + fmod(ph * 2.9, 6.0)
+						a["flap_t"] = 2.0
+				elif state == "approach":
+					target_pos = a["target"] as Vector3
+					move_spd = 9.5
+					if cur.distance_to(target_pos) < 0.85:
+						var pi := int(a["perch_idx"])
+						n.global_position = target_pos
+						if pi >= 0 and pi < perches.size():
+							n.rotation.y = float(perches[pi]["yaw"])
+						a["state"] = "perch"
+						a["timer"] = 12.0 + fmod(ph * 5.1, 10.0)
+						continue
+					elif t_left <= 0.0:
+						var pi := int(a["perch_idx"])
+						if pi >= 0 and pi < perches.size():
+							perches[pi]["busy"] = false
+						a["perch_idx"] = -1
+						a["state"] = "circle"
+						a["timer"] = 10.0
+				var diff := target_pos - cur
+				var dlen := diff.length()
+				if dlen > 0.05:
+					var dir := diff / dlen
+					n.global_position = cur + dir * minf(move_spd * delta, dlen)
+					var want_yaw := atan2(-dir.x, -dir.z)
+					n.rotation.y = lerp_angle(n.rotation.y, want_yaw, clampf(delta * 3.8, 0.0, 1.0))
+					# Subtle soaring roll wobble (classic turkey vulture flight!)
+					var roll := (sin(anim_t * 1.45 + ph) * 11.0 + (12.0 if state == "circle" else 0.0))
+					n.rotation.z = lerpf(n.rotation.z, deg_to_rad(roll), clampf(delta * 3.5, 0.0, 1.0))
+				for wi in range(wings.size()):
+					var wp := wings[wi] as Node3D
+					var side := -1.0 if wi == 0 else 1.0
+					if is_instance_valid(wp):
+						# Characteristic Turkey Vulture shallow dihedral V (+13 deg) with occasional slow flaps
+						var flap_ang := sin(anim_t * 6.8 + ph) * 28.0 if do_flap else 13.0
+						wp.rotation_degrees = wp.rotation_degrees.lerp(Vector3(0.0, 0.0, side * flap_ang), clampf(delta * 8.0, 0.0, 1.0))
 
 
 static func _add_mm(parent: Node3D, m_name: String, mesh: Mesh, mat: Material, tfs: Array[Transform3D], vis_end: float, shadow: bool) -> void:

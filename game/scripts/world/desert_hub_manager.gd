@@ -684,6 +684,15 @@ func is_player_indoors(p: Vector3) -> bool:
 	return false
 
 
+func is_player_underground_desert(p: Vector3) -> bool:
+	# Sub-terrain desert chambers whose roof lies below DesertMath surface height
+	var in_tomb := p.x >= 728.0 and p.x <= 824.0 and absf(p.z) <= 14.5 and p.y >= 7.0 and p.y <= 21.0
+	var in_grotto_n := absf(p.x) <= 22.0 and absf(p.z + 760.0) <= 16.0 and p.y >= 9.0 and p.y <= 23.0
+	var in_bunker := absf(p.x + 920.0) <= 23.5 and absf(p.z - 35.0) <= 11.5 and p.y >= 6.0 and p.y <= 16.5
+	var in_grotto_sw := absf(p.x + 1590.0) <= 19.5 and absf(p.z - 1340.0) <= 17.5 and p.y >= 2.0 and p.y <= 15.5
+	return in_tomb or in_grotto_n or in_bunker or in_grotto_sw
+
+
 func teleport_to_hub(hid: String, target_node: Node3D) -> bool:
 	if not _hubs.has(hid) or target_node == null:
 		return false

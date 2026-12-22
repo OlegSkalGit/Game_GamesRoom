@@ -181,8 +181,10 @@ func _process(delta: float) -> void:
 	_hub_tick(delta)
 	if not _life_actors.is_empty():
 		var pp := Vector3.ZERO
-		if _manager and _manager._player:
-			pp = _manager._player.global_position
+		if _manager:
+			var focus: Node3D = _manager._buggy if (_manager._buggy and _manager._buggy.active) else (_manager._horse if (_manager._horse and _manager._horse.active) else _manager._player)
+			if focus:
+				pp = focus.global_position
 		var wk := float(_manager.get_wind_factor()) if (_manager and _manager.has_method("get_wind_factor")) else 0.25
 		DesertLifeRef.tick_actors(_life_actors, delta, _anim_t, pp, wk)
 
@@ -292,10 +294,10 @@ func _build_sector_terrain_and_col() -> void:
 	var inner := bool(spec["inner"])
 	var ang0 := float(spec["ang0"])
 	var ang1 := float(spec["ang1"])
-	var ang_segs := 96 if inner else 76
-	var rad_segs := 54 if inner else 58
+	var ang_segs := 112
+	var rad_segs := 64 if inner else 84
 
-	# 1. Visual sector mesh (exact edges, flush with Valley Terrain3D at +-255.0m + vertical wall skirt downward)
+	# 1. Visual sector mesh (exact edges, flush with Valley Terrain3D at +-255.0m)
 	var mesh := _build_sector_grid_mesh(inner, ang0, ang1, ang_segs, rad_segs, 0.0, 0.0, true)
 	if mesh and mesh.get_surface_count() > 0:
 		mesh.surface_set_material(0, _terrain_mat)
@@ -306,11 +308,11 @@ func _build_sector_terrain_and_col() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_active_root.add_child(mi)
 
-	# 2. 1:1 visual-identical interior collision mesh (0.00m mismatch!) + slim perimeter seam-overlap collar
+	# 2. 1:1 visual-identical interior collision mesh + flush (-0.06m) high-res boundary strips
+	#    (prevents hairline ray slips on 45-deg/1180m seams without coarse cliff-slicing triangles or entering Valley box!)
 	var col_faces := mesh.get_faces()
-	var seam_mesh := _build_sector_grid_mesh(inner, ang0, ang1, 32 if inner else 24, 16, 0.014, 18.0, false)
-	var extra_faces := _extract_border_faces(seam_mesh)
-	col_faces.append_array(extra_faces)
+	var seam_pad := _build_flush_seam_strips(inner, ang0, ang1, ang_segs, rad_segs)
+	col_faces.append_array(seam_pad)
 	var col_shape := ConcavePolygonShape3D.new()
 	col_shape.set_faces(col_faces)
 	col_shape.backface_collision = true
@@ -324,39 +326,54 @@ func _build_sector_terrain_and_col() -> void:
 	_active_root.add_child(sb)
 
 
-func _extract_border_faces(m: ArrayMesh) -> PackedVector3Array:
-	# Strictly outside-boundary seam collar lowered -0.45m so interior mesh always governs raycasts (0.00m mismatch!)
-	var src := m.get_faces()
+func _build_flush_seam_strips(inner: bool, ang0: float, ang1: float, ang_segs: int, rad_segs: int) -> PackedVector3Array:
 	var out := PackedVector3Array()
-	var inner := bool(spec["inner"])
-	var ang0 := float(spec["ang0"])
-	var ang1 := float(spec["ang1"])
-	var r_split := DesertMath.HUB_RING_SPLIT_R
-	for i in range(0, src.size(), 3):
-		var a := src[i]; var b := src[i + 1]; var c := src[i + 2]
-		var out_a := _pt_outside_sector(a, inner, ang0, ang1, r_split)
-		var out_b := _pt_outside_sector(b, inner, ang0, ang1, r_split)
-		var out_c := _pt_outside_sector(c, inner, ang0, ang1, r_split)
-		if out_a or out_b or out_c:
-			out.append(a - Vector3(0.0, 1.5, 0.0))
-			out.append(b - Vector3(0.0, 1.5, 0.0))
-			out.append(c - Vector3(0.0, 1.5, 0.0))
+	var ctr := Vector2(-0.5, -0.5)
+	var eps_ang := 0.008
+	var eps_r := 2.4
+	var drop := 0.02
+
+	var add_strip := func(sa0: float, sa1: float, a_steps: int, r_mode: String, r_steps: int) -> void:
+		var pts: Array[Vector3] = []
+		for ri in range(r_steps + 1):
+			var u := float(ri) / float(r_steps)
+			for ai in range(a_steps + 1):
+				var v := float(ai) / float(a_steps)
+				var ang := lerpf(sa0, sa1, v)
+				var dir := Vector2(cos(ang), sin(ang))
+				var sq_inv := 1.0 / maxf(absf(dir.x), absf(dir.y))
+				var r_lo: float
+				var r_hi: float
+				if r_mode == "full":
+					r_lo = (254.6 * sq_inv) if inner else DesertMath.HUB_RING_SPLIT_R
+					r_hi = DesertMath.HUB_RING_SPLIT_R if inner else minf(DesertMath.coast_radius(dir) + 210.0, DesertMath.OUTER_HORIZON_R)
+				elif r_mode == "split_out":
+					r_lo = DesertMath.HUB_RING_SPLIT_R - 2.0
+					r_hi = DesertMath.HUB_RING_SPLIT_R + eps_r
+				else:
+					r_lo = DesertMath.HUB_RING_SPLIT_R - eps_r
+					r_hi = DesertMath.HUB_RING_SPLIT_R + 2.0
+				var r := lerpf(r_lo, r_hi, u)
+				var wx := (ctr.x if inner else 0.0) + dir.x * r
+				var wz := (ctr.y if inner else 0.0) + dir.y * r
+				var h := DesertMath.sample_desert_height(wx, wz) - drop
+				pts.append(Vector3(wx, h, wz))
+		var strd := a_steps + 1
+		for ri in range(r_steps):
+			for ai in range(a_steps):
+				var i00 := ri * strd + ai
+				var i01 := (ri + 1) * strd + ai
+				var i10 := i00 + 1
+				var i11 := i01 + 1
+				out.append(pts[i00]); out.append(pts[i01]); out.append(pts[i10])
+				out.append(pts[i01]); out.append(pts[i11]); out.append(pts[i10])
+
+	# Angular side strips (flush, outside ang0 & ang1)
+	add_strip.call(ang0 - eps_ang, ang0 + 0.002, 2, "full", rad_segs)
+	add_strip.call(ang1 - 0.002, ang1 + eps_ang, 2, "full", rad_segs)
+	# Radial split strip (never pokes inside +-254.6 Valley box!)
+	add_strip.call(ang0 - eps_ang, ang1 + eps_ang, ang_segs, "split_out" if inner else "split_in", 2)
 	return out
-
-
-func _pt_outside_sector(p: Vector3, inner: bool, ang0: float, ang1: float, r_split: float) -> bool:
-	var rr := sqrt(p.x * p.x + p.z * p.z)
-	if inner and maxf(absf(p.x + 0.5), absf(p.z + 0.5)) < 254.4:
-		return true
-	if inner and rr > r_split + 0.2:
-		return true
-	if (not inner) and rr < r_split - 0.2:
-		return true
-	var ang := fposmod(atan2(p.z, p.x), TAU)
-	var a0 := fposmod(ang0, TAU)
-	var a1 := fposmod(ang1, TAU)
-	var inside := (ang >= a0 and ang <= a1) if a0 <= a1 else (ang >= a0 or ang <= a1)
-	return not inside
 
 
 func _build_sector_grid_mesh(inner: bool, ang0: float, ang1: float, ang_segs: int, rad_segs: int, ang_pad: float, r_pad: float, with_skirt: bool) -> ArrayMesh:

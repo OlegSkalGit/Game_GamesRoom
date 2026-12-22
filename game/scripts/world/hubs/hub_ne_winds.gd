@@ -31,6 +31,7 @@ func _build_curved_arch(arch: Node3D, rock: Material, span_r: float, base_drop: 
 	# Twin tapered sandstone piers sunk deep into terrain/seabed
 	for sx: float in [-span_r, span_r]:
 		_add_mesh_part(arch, _flat_prism_mesh(6.8, 4.6, base_drop + 16.0, 6), rock, Vector3(sx, 8.0 - base_drop * 0.5, 0.0), Vector3.ZERO, true)
+		_add_static_box_col(arch, Vector3(sx, 8.0 - base_drop * 0.5, 0.0), Vector3(9.0, base_drop + 16.0, 9.0))
 	# 7-segment true curved golden-honey coastal stone arch crown
 	var segs := 7
 	for si in range(segs):

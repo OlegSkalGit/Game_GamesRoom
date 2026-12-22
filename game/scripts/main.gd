@@ -860,6 +860,8 @@ func _process(delta: float) -> void:
 					_quests.record_step("stunt_driver", "loop")
 
 		var in_val_main := DesertMath.is_in_valley_box(p.x, p.z)
+		if _world.desert_manager and _player:
+			_player.set_in_desert_tunnel((not in_val_main) and _world.desert_manager.is_player_underground_desert(p))
 		var deep_underground := in_val_main and p.y < -6.0
 		var in_labyrinth := deep_underground and p.y >= -36.0
 		if deep_underground:

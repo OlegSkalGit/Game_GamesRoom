@@ -580,9 +580,10 @@ func is_airborne() -> bool:
 	return _airborne
 
 
-func _sample_y(x: float, z: float) -> float:
+func _sample_y(x: float, z: float, ref_y: float = NAN) -> float:
 	if is_inside_tree() and get_world_3d():
-		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 140.0, z), Vector3(x, -30.0, z), 4)
+		var top_y := (ref_y + 4.5) if not is_nan(ref_y) else 140.0
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, top_y, z), Vector3(x, -30.0, z), 5)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty():
 			return float((hit["position"] as Vector3).y)
@@ -653,7 +654,7 @@ func _physics_process(delta: float) -> void:
 		next_p.x = clamped.x; next_p.z = clamped.y
 		_vel.x *= 0.35; _vel.z *= 0.35
 
-	var gy := _sample_y(next_p.x, next_p.z)
+	var gy := _sample_y(next_p.x, next_p.z, next_p.y)
 	var g_norm := DesertMath.sample_desert_normal(next_p.x, next_p.z, 2.2) if not DesertMath.is_in_valley_box(next_p.x, next_p.z) else Vector3.UP
 	if next_p.y <= gy + 0.25 and _vel.y <= 1.2:
 		if _airborne and _vel.y < -5.5:
