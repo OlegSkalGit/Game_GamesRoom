@@ -138,8 +138,9 @@ func _build_horizon_sectors() -> void:
 		var inner := bool(spec["inner"])
 		var ang0 := float(spec["ang0"])
 		var ang1 := float(spec["ang1"])
-		var ang_segs := 16
-		var rad_segs := 10 if inner else 14
+		var ang_segs := 48 if inner else 20
+		var rad_segs := 14 if inner else 14
+		var ctr := Vector2(-0.5, -0.5)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -150,15 +151,13 @@ func _build_horizon_sectors() -> void:
 				var ang := lerpf(ang0, ang1, v)
 				var dir := Vector2(cos(ang), sin(ang))
 				var sq_inv := 1.0 / maxf(absf(dir.x), absf(dir.y))
-				var r_in := (248.0 * sq_inv) if inner and ri == 0 else ((254.0 * sq_inv) if inner else DesertMath.HUB_RING_SPLIT_R)
+				var r_in := (254.6 * sq_inv) if inner else DesertMath.HUB_RING_SPLIT_R
 				var r_out := DesertMath.HUB_RING_SPLIT_R if inner else DesertMath.OUTER_HORIZON_R
 				var r := lerpf(r_in, r_out, pow(u, 1.35) if not inner else u)
-				if inner and ri == 0:
-					r = 248.0 * sq_inv
-				var wx := dir.x * r
-				var wz := dir.y * r
+				var wx := (ctr.x if inner else 0.0) + dir.x * r
+				var wz := (ctr.y if inner else 0.0) + dir.y * r
 				var d := DesertMath.sample_desert_data(wx, wz)
-				var h := float(d["h"]) - (2.4 if (inner and ri == 0) else 0.0)
+				var h := float(d["h"]) + (0.04 if (inner and ri == 0) else 0.0)
 				st.set_uv(Vector2(wx * 0.062, wz * 0.062))
 				st.set_uv2(Vector2(float(d["basalt"]), float(d["salt_glass"])))
 				st.set_color(d["col"] as Color)
@@ -205,12 +204,17 @@ func _build_pass_arches_and_roads() -> void:
 		root.add_child(gate)
 
 		for sx: float in [-11.5, 11.5]:
-			var pil := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(3.2, 13.5, 3.2)
-			pil.mesh = bm; pil.material_override = stone_mat; pil.position = Vector3(sx, 6.75, 0.0); gate.add_child(pil)
-			var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0; sb.position = Vector3(sx, 6.75, 0.0)
-			var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(3.2, 13.5, 3.2); cs.shape = bx; sb.add_child(cs); gate.add_child(sb)
+			var pil := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(3.2, 17.0, 3.2)
+			pil.mesh = bm; pil.material_override = stone_mat; pil.position = Vector3(sx, 5.0, 0.0); gate.add_child(pil)
+			var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0; sb.position = Vector3(sx, 5.0, 0.0)
+			var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(3.2, 17.0, 3.2); cs.shape = bx; sb.add_child(cs); gate.add_child(sb)
 		var lintel := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(26.5, 2.4, 3.4)
 		lintel.mesh = lm; lintel.material_override = stone_mat; lintel.position = Vector3(0.0, 14.2, 0.0); gate.add_child(lintel)
+		# Solid stone threshold slab bridging Terrain3D (+/-255m) <-> Desert sector seam under every ValleyGate
+		var thresh := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(26.2, 1.2, 14.0)
+		thresh.mesh = tm; thresh.material_override = stone_mat; thresh.position = Vector3(0.0, -0.58, 0.0); gate.add_child(thresh)
+		var t_sb := StaticBody3D.new(); t_sb.collision_layer = 1; t_sb.collision_mask = 0; t_sb.position = Vector3(0.0, -0.58, 0.0)
+		var t_cs := CollisionShape3D.new(); var t_bx := BoxShape3D.new(); t_bx.size = Vector3(26.2, 1.2, 14.0); t_cs.shape = t_bx; t_sb.add_child(t_cs); gate.add_child(t_sb)
 
 		var spec: Dictionary = DesertMath.HUB_SPECS[str(p["hub"])]
 		var lbl := Label3D.new()
@@ -218,9 +222,24 @@ func _build_pass_arches_and_roads() -> void:
 		lbl.font_size = 42; lbl.pixel_size = 0.032; lbl.outline_size = 8
 		lbl.modulate = (spec["accent"] as Color).lightened(0.35)
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lbl.position = Vector3(0.0, 17.6, 0.0)
+		lbl.position = Vector3(0.0, 18.8, 0.0)
 		lbl.visibility_range_end = 260.0
 		gate.add_child(lbl)
+
+		# Buggy summon post right beside every Valley exit gate (so players can grab a buggy immediately!)
+		var post := Node3D.new(); post.name = "GateBuggyPost_%s" % pid.to_upper()
+		post.position = Vector3(8.2, 0.0, 0.0); gate.add_child(post)
+		var p_steel := PbrMat.make_shared("steel_brushed", Color(0.84, 0.86, 0.90), Vector3.ONE, 0.35, 0.85)
+		var p_gold := PbrMat.make_shared("gold_polished", Color(1.0, 0.85, 0.38), Vector3.ONE, 0.25, 0.92)
+		var pm1 := MeshInstance3D.new(); var pbm1 := BoxMesh.new(); pbm1.size = Vector3(0.45, 1.8, 0.45)
+		pm1.mesh = pbm1; pm1.material_override = p_steel; pm1.position = Vector3(0.0, 0.9, 0.0); post.add_child(pm1)
+		var pm2 := MeshInstance3D.new(); var pbm2 := BoxMesh.new(); pbm2.size = Vector3(1.1, 0.55, 0.16)
+		pm2.mesh = pbm2; pm2.material_override = p_gold; pm2.position = Vector3(0.0, 1.85, 0.0); post.add_child(pm2)
+		var psb := StaticBody3D.new(); psb.collision_layer = 2; psb.collision_mask = 0; psb.position = Vector3(0.0, 1.1, 0.0)
+		var pcs := CollisionShape3D.new(); var pbx := BoxShape3D.new(); pbx.size = Vector3(1.8, 2.4, 1.8); pcs.shape = pbx; psb.add_child(pcs)
+		psb.set_meta("interact_id", "desert_summon_buggy_gate_%s" % pid)
+		psb.set_meta("interact_title", ConfigManager.t("d_summon_buggy"))
+		post.add_child(psb)
 
 	# Batched Caravan Ring (r=640) + Coastal Ring (r=1680) + 4 Radial road cairns (1 single MultiMesh!)
 	var tfs: Array[Transform3D] = []

@@ -950,10 +950,8 @@ func _input(event: InputEvent) -> void:
 	if _is_driving:
 		return
 
-	if _in_buggy:
-		_exit_buggy()
-	if _in_horse:
-		_exit_horse()
+	if _in_buggy or _in_horse:
+		return
 	if _in_binoculars:
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			var mm := event as InputEventMouseMotion

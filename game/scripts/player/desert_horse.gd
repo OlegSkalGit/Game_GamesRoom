@@ -17,6 +17,7 @@ var _anim: AnimationPlayer
 var _cam: Camera3D
 var _interact_body: StaticBody3D
 var _step_t: float = 0.0
+var _enter_lock_ms: int = 0
 
 
 func setup(p_height_fn: Callable) -> void:
@@ -89,9 +90,18 @@ func _play_state(gallop: bool, moving: bool) -> void:
 		_anim.play(target)
 
 
+func _sample_y(x: float, z: float) -> float:
+	if is_inside_tree() and get_world_3d():
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 140.0, z), Vector3(x, -30.0, z), 4)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			return float((hit["position"] as Vector3).y)
+	return float(_height_fn.call(x, z)) if _height_fn.is_valid() else DesertMath.sample_desert_height(x, z)
+
+
 func summon_to(pos: Vector3, yaw: float) -> void:
 	_yaw = yaw
-	var gy := float(_height_fn.call(pos.x, pos.z)) if _height_fn.is_valid() else DesertMath.sample_desert_height(pos.x, pos.z)
+	var gy := _sample_y(pos.x, pos.z)
 	global_position = Vector3(pos.x, maxf(gy, DesertMath.get_water_level_at(pos.x, pos.z) - 0.5), pos.z)
 	rotation = Vector3(0.0, _yaw, 0.0)
 	_vel = Vector3.ZERO
@@ -100,6 +110,7 @@ func summon_to(pos: Vector3, yaw: float) -> void:
 
 func enter_mount() -> void:
 	active = true
+	_enter_lock_ms = Time.get_ticks_msec() + 320
 	_interact_body.collision_layer = 0
 	_cam.current = true
 	_cam_yaw_off = 0.0
@@ -123,6 +134,9 @@ func _input(event: InputEvent) -> void:
 		_cam_pitch_off = clampf(_cam_pitch_off - event.relative.y * 0.0022, -0.55, 0.35)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_E or event.physical_keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			if Time.get_ticks_msec() < _enter_lock_ms:
+				return
 			exit_requested.emit()
 
 
@@ -141,7 +155,7 @@ func _physics_process(delta: float) -> void:
 	_vel.x = lerpf(_vel.x, fwd.x * spd, clampf(delta * 8.0, 0.0, 1.0))
 	_vel.z = lerpf(_vel.z, fwd.z * spd, clampf(delta * 8.0, 0.0, 1.0))
 	var next_p := global_position + _vel * delta
-	var gy := float(_height_fn.call(next_p.x, next_p.z)) if _height_fn.is_valid() else DesertMath.sample_desert_height(next_p.x, next_p.z)
+	var gy := _sample_y(next_p.x, next_p.z)
 	var wy := DesertMath.get_water_level_at(next_p.x, next_p.z)
 	var floor_y := maxf(gy, wy - 0.65)
 	if not _airborne and Input.is_physical_key_pressed(KEY_SPACE):

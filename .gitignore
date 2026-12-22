@@ -18,6 +18,8 @@ game/minigame_states.cfg
 game/savegame.cfg
 game/saves/
 game/roms/
+game/retro_favorites.cfg
+game/retro_states/
 *.tmp
 *.log
 .run_mode

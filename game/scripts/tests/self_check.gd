@@ -3771,4 +3771,20 @@ func _check_desert_hubs(main: Node, world: WorldBuilder, player: PlayerControlle
 	sh._beacon_unlocked = false
 	dm.apply_save_state(sv_st)
 	if not _check(sh.is_beacon_unlocked(), "Desert save/load failed to restore hub beacon"): return
+	# Verify entering buggy and horse resists mouse/key/same-frame E input and exits after lock window
+	var mm := InputEventMouseMotion.new()
+	var kw := InputEventKey.new(); kw.pressed = true; kw.physical_keycode = KEY_W
+	var ke := InputEventKey.new(); ke.pressed = true; ke.physical_keycode = KEY_E
+	main._enter_buggy()
+	main._input(mm); main._input(kw); dm.get_buggy()._input(ke)
+	if not _check(main._in_buggy and dm.get_buggy().active, "Buggy kicked player out on immediate input"): return
+	dm.get_buggy()._enter_lock_ms = 0
+	dm.get_buggy()._input(ke)
+	if not _check(not main._in_buggy and not dm.get_buggy().active, "Buggy failed to exit on KEY_E after lock"): return
+	main._enter_horse()
+	main._input(mm); main._input(kw); dm.get_horse()._input(ke)
+	if not _check(main._in_horse and dm.get_horse().active, "Horse kicked player out on immediate input"): return
+	dm.get_horse()._enter_lock_ms = 0
+	dm.get_horse()._input(ke)
+	if not _check(not main._in_horse and not dm.get_horse().active, "Horse failed to exit on KEY_E after lock"): return
 	print("[PASS] Desert Hubs (8 streaming hubs, proxy/active culling, buggy/horse, water levels, saves)")

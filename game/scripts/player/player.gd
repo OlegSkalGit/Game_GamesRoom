@@ -570,6 +570,26 @@ func _physics_process(delta: float) -> void:
 	_pre_move_vy = velocity.y
 	move_and_slide()
 
+	# Anti-fall-through safety net for outdoor desert terrain (catches unbuilt chunks & dune seams)
+	if (not in_valley) and (not _in_desert_tunnel) and (not on_asteroid) and global_position.y < 140.0:
+		var floor_y := NAN
+		var w3d := get_world_3d()
+		if w3d:
+			var dq := PhysicsRayQueryParameters3D.create(
+				Vector3(global_position.x, global_position.y + 18.0, global_position.z),
+				Vector3(global_position.x, global_position.y - 2.0, global_position.z),
+				4
+			)
+			var dhit := w3d.direct_space_state.intersect_ray(dq)
+			if not dhit.is_empty():
+				floor_y = float((dhit["position"] as Vector3).y)
+		if is_nan(floor_y):
+			floor_y = DesertMath.sample_desert_height(global_position.x, global_position.z)
+		if global_position.y < floor_y - 0.12:
+			global_position.y = floor_y + 0.04
+			if velocity.y < 0.0:
+				velocity.y = 0.0
+
 	var horiz_bounds := _get_world_horiz_bounds()
 	var bound_trigger := horiz_bounds.x
 	var bound_clamp := horiz_bounds.y

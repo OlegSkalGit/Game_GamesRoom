@@ -283,25 +283,55 @@ func _build_sector_terrain_and_col() -> void:
 	var inner := bool(spec["inner"])
 	var ang0 := float(spec["ang0"])
 	var ang1 := float(spec["ang1"])
-	var ang_segs := 52 if inner else 56
-	var rad_segs := 40 if inner else 44
+	var ang_segs := 96 if inner else 76
+	var rad_segs := 54 if inner else 58
+
+	# 1. Visual sector mesh (exact edges, flush with Valley Terrain3D at +-255.0m + vertical wall skirt downward)
+	var mesh := _build_sector_grid_mesh(inner, ang0, ang1, ang_segs, rad_segs, 0.0, 0.0, true)
+	if mesh and mesh.get_surface_count() > 0:
+		mesh.surface_set_material(0, _terrain_mat)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "SectorTerrain"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_active_root.add_child(mi)
+
+	# 2. Watertight overlapping collision mesh (no drop gap, overlaps every angular/radial seam, backface_collision ON)
+	var col_mesh := _build_sector_grid_mesh(inner, ang0, ang1, ang_segs, rad_segs, 0.014, 18.0, false)
+	var col_shape := col_mesh.create_trimesh_shape()
+	col_shape.backface_collision = true
+	var sb := StaticBody3D.new()
+	sb.name = "SectorTerrainCol"
+	sb.collision_layer = 4
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	cs.shape = col_shape
+	sb.add_child(cs)
+	_active_root.add_child(sb)
+
+
+func _build_sector_grid_mesh(inner: bool, ang0: float, ang1: float, ang_segs: int, rad_segs: int, ang_pad: float, r_pad: float, with_skirt: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a0 := ang0 - ang_pad
+	var a1 := ang1 + ang_pad
+	var ctr := Vector2(-0.5, -0.5)
 
 	for ri in range(rad_segs + 1):
 		var u := float(ri) / float(rad_segs)
 		for ai in range(ang_segs + 1):
 			var v := float(ai) / float(ang_segs)
-			var ang := lerpf(ang0, ang1, v)
+			var ang := lerpf(a0, a1, v)
 			var dir := Vector2(cos(ang), sin(ang))
 			var sq_inv := 1.0 / maxf(absf(dir.x), absf(dir.y))
-			var r_inner := (250.0 * sq_inv) if inner else DesertMath.HUB_RING_SPLIT_R
-			var r_outer := DesertMath.HUB_RING_SPLIT_R if inner else minf(DesertMath.coast_radius(dir) + 210.0, DesertMath.OUTER_HORIZON_R)
+			var r_inner := ((254.6 if with_skirt else 246.0) * sq_inv) if inner else (DesertMath.HUB_RING_SPLIT_R - r_pad)
+			var r_outer := (DesertMath.HUB_RING_SPLIT_R + r_pad) if inner else minf(DesertMath.coast_radius(dir) + 210.0, DesertMath.OUTER_HORIZON_R)
 			var r := lerpf(r_inner, r_outer, u)
-			var wx := dir.x * r
-			var wz := dir.y * r
+			var wx := (ctr.x if (inner and with_skirt) else 0.0) + dir.x * r
+			var wz := (ctr.y if (inner and with_skirt) else 0.0) + dir.y * r
 			var d := DesertMath.sample_desert_data(wx, wz)
-			var h := float(d["h"]) - (1.6 if (inner and ri == 0) else 0.0)
+			var h := float(d["h"]) + (0.04 if (inner and ri == 0) else 0.0)
 			st.set_uv(Vector2(wx * 0.062, wz * 0.062))
 			st.set_uv2(Vector2(float(d["basalt"]), float(d["salt_glass"])))
 			st.set_color(d["col"] as Color)
@@ -318,25 +348,7 @@ func _build_sector_terrain_and_col() -> void:
 			st.add_index(i01); st.add_index(i11); st.add_index(i10)
 
 	st.generate_normals()
-	var mesh := st.commit()
-	if mesh and mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, _terrain_mat)
-
-	var mi := MeshInstance3D.new()
-	mi.name = "SectorTerrain"
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_active_root.add_child(mi)
-
-	# 1:1 Jolt Physics collision on layer 4 (same layer as Valley Terrain3D so Player & IK work natively!)
-	var sb := StaticBody3D.new()
-	sb.name = "SectorTerrainCol"
-	sb.collision_layer = 4
-	sb.collision_mask = 0
-	var cs := CollisionShape3D.new()
-	cs.shape = mesh.create_trimesh_shape()
-	sb.add_child(cs)
-	_active_root.add_child(sb)
+	return st.commit()
 
 
 func _build_interactives_and_beacon() -> void:
