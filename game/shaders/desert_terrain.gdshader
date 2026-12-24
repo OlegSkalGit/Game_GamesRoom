@@ -209,7 +209,7 @@ void fragment() {
 	// Subtle macro shadow variation across dune ergs
 	float macro_var = 0.93 + 0.07 * sin(p.x * 0.0085 - p.y * 0.0062);
 	base_col *= macro_var;
-	base_col = mix(base_col, vec3(0.84, 0.64, 0.40), sandstorm_k * 0.24);
+	base_col = mix(base_col, vec3(0.58, 0.39, 0.20), sandstorm_k * 0.26);
 
 	// Warm bleached coral beach sand fading into glossy dark wet swash near OCEAN_Y
 	float beach_band = (1.0 - smoothstep(ocean_y + 1.4, ocean_y + 15.0, v_wpos.y)) * (1.0 - basalt_w) * (1.0 - salt_glass_w);

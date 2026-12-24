@@ -104,7 +104,11 @@ func _sample_y(x: float, z: float, ref_y: float = NAN) -> float:
 		var q := PhysicsRayQueryParameters3D.create(Vector3(x, top_y, z), Vector3(x, -30.0, z), 5)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty():
-			return float((hit["position"] as Vector3).y)
+			if hit.get("collider") is CharacterBody3D:
+				q.exclude = [hit["rid"]]
+				hit = get_world_3d().direct_space_state.intersect_ray(q)
+			if not hit.is_empty():
+				return float((hit["position"] as Vector3).y)
 	return float(_height_fn.call(x, z)) if _height_fn.is_valid() else DesertMath.sample_desert_height(x, z)
 
 

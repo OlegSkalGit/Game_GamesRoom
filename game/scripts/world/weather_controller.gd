@@ -559,6 +559,8 @@ func _apply_visual_state(rate: float) -> void:
 		if ml:
 			ml.light_energy = _base_moon_e * (1.0 - ug_t)
 
+	var desert_storm_target := 0.0
+	var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
 	if env != null and sky3d != null:
 		if not env.fog_enabled:
 			env.fog_enabled = true
@@ -591,13 +593,11 @@ func _apply_visual_state(rate: float) -> void:
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)
 		surf_fog = surf_fog.lerp(overcast_col, overcast_t)
-		var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
 		var in_desert_sheltered := false
 		if wb != null and player_node != null:
 			var dm_s = wb.get("desert_manager")
 			if dm_s != null and dm_s.has_method("is_player_indoors"):
 				in_desert_sheltered = bool(dm_s.call("is_player_indoors", player_node.global_position))
-		var desert_storm_target := 0.0
 		if in_desert_r and not in_desert_sheltered:
 			match _target_weather:
 				WeatherType.CLEAR: desert_storm_target = 0.08
@@ -606,7 +606,8 @@ func _apply_visual_state(rate: float) -> void:
 				WeatherType.RAIN: desert_storm_target = 0.42
 				WeatherType.STORM: desert_storm_target = 0.96
 		if desert_storm_target > 0.01:
-			surf_fog = surf_fog.lerp(Color(0.76, 0.54, 0.28), minf(1.0, desert_storm_target * 0.94))
+			var dust_col := Color(0.18, 0.12, 0.07).lerp(Color(0.58, 0.36, 0.16), day_w)
+			surf_fog = surf_fog.lerp(dust_col, minf(1.0, desert_storm_target * 0.94))
 		if wb != null:
 			var dm_n = wb.get("desert_manager")
 			if dm_n != null and dm_n.has_method("set_desert_weather"):
@@ -622,8 +623,9 @@ func _apply_visual_state(rate: float) -> void:
 			env.fog_density = 0.0052 if in_lava else lerpf(0.002, 0.011, ug_t)
 		else:
 			env.fog_mode = Environment.FOG_MODE_DEPTH
-			env.fog_sky_affect = 0.0
-			env.fog_aerial_perspective = 0.98
+			env.fog_sky_affect = clampf(desert_storm_target * 0.85, 0.0, 0.85)
+			env.fog_aerial_perspective = lerpf(0.98, 0.04, desert_storm_target)
+			env.fog_light_energy = lerpf(1.0, 0.68, desert_storm_target)
 			env.fog_depth_curve = 1.15
 			var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
 			var py := player_node.global_position.y if player_node else 6.0
@@ -670,7 +672,7 @@ func _apply_visual_state(rate: float) -> void:
 	if sky3d.sky and ug_t <= 0.001:
 		var clouds_tier := clampi(int(ConfigManager.graphics.get("clouds_quality", 1)), 0, 2)
 		sky3d.clouds_enabled = clouds_tier > 0
-		var want_fog := _target_weather != WeatherType.CLEAR or _rain_amount > 0.05
+		var want_fog := (_target_weather != WeatherType.CLEAR or _rain_amount > 0.05) and (not (in_desert_r and desert_storm_target > 0.35))
 		if sky3d.sky.fog_visible != want_fog:
 			sky3d.sky.fog_visible = want_fog
 		if rate >= 0.999 or absf(sky3d.sky.cumulus_coverage - _cloud_cov) > 0.003:

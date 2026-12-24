@@ -194,7 +194,7 @@ func _build_desert_weather_fx() -> void:
 	# 2. Dense rolling Haboob sandstorm dust veil (visible in FOGGY haze & STORM sandstorm!)
 	_storm_veil_fx = GPUParticles3D.new()
 	_storm_veil_fx.name = "DesertStormVeil"
-	_storm_veil_fx.amount = 420
+	_storm_veil_fx.amount = 280
 	_storm_veil_fx.lifetime = 2.4
 	_storm_veil_fx.visibility_aabb = AABB(Vector3(-50, -10, -50), Vector3(100, 32, 100))
 	_storm_veil_fx.emitting = false
@@ -206,14 +206,14 @@ func _build_desert_weather_fx() -> void:
 	vpm.initial_velocity_min = 16.0
 	vpm.initial_velocity_max = 26.0
 	vpm.gravity = Vector3.ZERO
-	vpm.scale_min = 2.6
-	vpm.scale_max = 6.2
+	vpm.scale_min = 1.8
+	vpm.scale_max = 3.8
 	_storm_veil_fx.process_material = vpm
 	var puff := SphereMesh.new(); puff.radius = 0.85; puff.height = 1.1; puff.radial_segments = 6; puff.rings = 4
 	var pm2 := StandardMaterial3D.new()
 	pm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pm2.albedo_color = Color(0.82, 0.62, 0.36, 0.14)
+	pm2.albedo_color = Color(0.46, 0.28, 0.12, 0.055)
 	puff.material = pm2
 	_storm_veil_fx.draw_pass_1 = puff
 	add_child(_storm_veil_fx)
