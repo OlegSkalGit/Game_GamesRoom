@@ -35,13 +35,6 @@ func _ready() -> void:
 		add_child(inst)
 		_anim = _find_anim(inst)
 		_play_state(false, false)
-	var bsm := QuadMesh.new(); bsm.size = Vector2(1.4, 2.8)
-	var bs_mat := StandardMaterial3D.new()
-	bs_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bs_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bs_mat.albedo_color = Color(0.05, 0.04, 0.03, 0.36)
-	var sh := MeshInstance3D.new(); sh.mesh = bsm; sh.material_override = bs_mat
-	sh.rotation_degrees = Vector3(-90, 0, 0); sh.position = Vector3(0, 0.07, 0); add_child(sh)
 
 	_cam = Camera3D.new(); _cam.fov = 76.0; _cam.far = 6500.0; add_child(_cam)
 	_interact_body = StaticBody3D.new()
@@ -55,8 +48,23 @@ func _ready() -> void:
 
 
 func _hide_lod1(n: Node) -> void:
-	if n is Node3D and n.name.to_lower().contains("lod1"):
-		(n as Node3D).visible = false
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		if mi.name.to_lower().contains("lod1"):
+			mi.visible = false
+		elif mi.mesh != null:
+			var coat_mat := PbrMat.make_shared("coat_horse", Color(0.92, 0.68, 0.44), Vector3(3.0, 3.0, 1.0), 0.72, 0.0).duplicate() as StandardMaterial3D
+			coat_mat.normal_enabled = false # Horse.glb lacks tangents -> silence normal-map tangent warnings
+			coat_mat.normal_texture = null
+			for s in range(mi.mesh.get_surface_count()):
+				var arr := mi.mesh.surface_get_arrays(s)
+				var has_vcol := arr[Mesh.ARRAY_COLOR] != null
+				if has_vcol:
+					var dup := coat_mat.duplicate() as StandardMaterial3D
+					dup.vertex_color_use_as_albedo = true
+					mi.set_surface_override_material(s, dup)
+				else:
+					mi.set_surface_override_material(s, coat_mat)
 	for c in n.get_children():
 		_hide_lod1(c)
 

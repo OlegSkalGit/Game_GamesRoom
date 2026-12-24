@@ -95,7 +95,7 @@ func _build_architecture() -> void:
 		_add_mesh_part(ob, _flat_prism_mesh(2.6, 1.45, 21.0, 4), stone, Vector3(0, 14.5, 0), Vector3.ZERO, true)
 		_add_mesh_part(ob, _flat_prism_mesh(1.5, 0.02, 4.2, 4), gold, Vector3(0, 27.1, 0), Vector3.ZERO, true)
 		_add_static_box_col(ob, Vector3(0, 11.0, 0), Vector3(5.2, 22.0, 5.2))
-		_add_interact_box(ob, Vector3(0, 2.2, 0), Vector3(6.2, 4.6, 6.2), "e_obelisk_%d" % i, "Повернути дзеркальний обеліск #%d (E)" % (i + 1))
+		_add_interact_box(ob, Vector3(0, 2.2, 0), Vector3(6.2, 4.6, 6.2), "e_obelisk_%d" % i, ConfigManager.t("d_e_obelisk_prompt") % (i + 1))
 		_add_light_anchor(op + Vector3(0, 26.0, 0), Color(1.0, 0.82, 0.28), 3.4, 24.0)
 		var piv := Node3D.new(); piv.position = Vector3(0, 24.0, 0); ob.add_child(piv)
 		_add_mesh_part(piv, _box_mesh(Vector3(2.8, 2.2, 0.4)), gold, Vector3(0, 0, -2.0))
@@ -246,13 +246,13 @@ func _hub_tick(delta: float) -> void:
 				if pm:
 					pm.albedo_color = Color(0.22, 0.96, 0.48); pm.emission = Color(0.22, 0.96, 0.48)
 				if _manager:
-					_manager.toast_requested.emit("Натискна плита активована (%d/2)!" % ((1 if _plate_done[0] else 0) + (1 if _plate_done[1] else 0)))
+					_manager.toast_requested.emit(ConfigManager.t("d_e_plate_on") % ((1 if _plate_done[0] else 0) + (1 if _plate_done[1] else 0)))
 				if _plate_done[0] and _plate_done[1] and is_instance_valid(_inner_gate):
 					_inner_gate.visible = false
 					if is_instance_valid(_inner_gate_col):
 						_inner_gate_col.collision_layer = 0
 					AudioSfx.play_fanfare()
-					if _manager: _manager.toast_requested.emit("Золота брама гробниці відчинилася — рухайся по рунах до саркофага!")
+					if _manager: _manager.toast_requested.emit(ConfigManager.t("d_e_gate_open"))
 	if _sand_active:
 		_sand_timer -= delta
 		if is_instance_valid(_sand_slab):
@@ -263,7 +263,45 @@ func _hub_tick(delta: float) -> void:
 			if is_instance_valid(_sand_slab): _sand_slab.position.y = 11.4
 			if pl and is_player_indoors(pl.global_position):
 				pl.global_position = _tomb_exit_pos
-			if _manager: _manager.toast_requested.emit("Пісок засипав зал! Тебе викинуло до Сфінкса.")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_e_sand_trap"))
+
+
+func _capture_state() -> void:
+	_state = {
+		"obelisk_step": _obelisk_step.duplicate(),
+		"tomb_open": _tomb_open,
+		"digs_done": _digs_done.duplicate(true),
+		"plate_done": _plate_done.duplicate(),
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("obelisk_step") and _state["obelisk_step"] is Array:
+		var arr: Array = _state["obelisk_step"]
+		for i in range(mini(3, arr.size())):
+			_obelisk_step[i] = int(arr[i])
+			_apply_obelisk_orient(i)
+	_tomb_open = bool(_state.get("tomb_open", _tomb_open))
+	if is_instance_valid(_sphinx_door):
+		_sphinx_door.visible = not _tomb_open
+	if _state.has("digs_done") and _state["digs_done"] is Dictionary:
+		_digs_done = (_state["digs_done"] as Dictionary).duplicate(true)
+		if is_instance_valid(_active_root):
+			for k: String in _digs_done.keys():
+				var am := _active_root.get_node_or_null("Amphora_%s" % k.trim_prefix("e_dig_")) as Node3D
+				if am: am.visible = false
+	if _state.has("plate_done") and _state["plate_done"] is Array:
+		var pa: Array = _state["plate_done"]
+		for pi in range(mini(2, pa.size())):
+			_plate_done[pi] = bool(pa[pi])
+			if _plate_done[pi] and pi < _plate_meshes.size() and is_instance_valid(_plate_meshes[pi]):
+				var pm := _plate_meshes[pi].material_override as StandardMaterial3D
+				if pm:
+					pm.albedo_color = Color(0.22, 0.96, 0.48); pm.emission = Color(0.22, 0.96, 0.48)
+		if _plate_done[0] and _plate_done[1] and is_instance_valid(_inner_gate):
+			_inner_gate.visible = false
+			if is_instance_valid(_inner_gate_col):
+				_inner_gate_col.collision_layer = 0
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -280,9 +318,9 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 				_tomb_open = true
 				if is_instance_valid(_sphinx_door): _sphinx_door.visible = false
 				AudioSfx.play_fanfare()
-				return {"chips": 120, "toast": "Усі 3 сонячні промені зійшлися! Паща Сфінкса відчинена!"}
-			var status := "ЗАФІКСОВАНО НА СФІНКСІ!" if _obelisk_aligned[idx] else "повернуто (ще крутити)"
-			return {"toast": "Обеліск #%d: %s (%d/3)" % [idx + 1, status, cnt]}
+				return {"chips": 120, "toast": ConfigManager.t("d_e_beams_ok")}
+			var status := ConfigManager.t("d_e_ob_locked") if _obelisk_aligned[idx] else ConfigManager.t("d_e_ob_turn")
+			return {"toast": ConfigManager.t("d_e_ob_status") % [idx + 1, status, cnt]}
 	elif prop_id == "e_sphinx_door":
 		if not _tomb_open:
 			return {"toast": ConfigManager.t("d_e_door_lock")}
@@ -304,6 +342,9 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		if _digs_done.has(prop_id):
 			return {"toast": ConfigManager.t("d_e_dig_done")}
 		_digs_done[prop_id] = true
+		if is_instance_valid(_active_root):
+			var am := _active_root.get_node_or_null("Amphora_%s" % prop_id.trim_prefix("e_dig_")) as Node3D
+			if am: am.visible = false
 		if quests: quests.record_step("desert_relics", "relic_amphora")
 		AudioSfx.play_coin()
 		return {"chips": 35, "toast": ConfigManager.t("d_e_dig_ok")}

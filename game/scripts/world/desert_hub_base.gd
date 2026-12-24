@@ -120,6 +120,7 @@ func step_build(budget_ms: float = 3.5) -> bool:
 				_built = true
 				_building = false
 				_active = true
+				_restore_state()
 				_apply_active_visibility(true)
 				set_process(true)
 				return true
@@ -269,7 +270,16 @@ func claim_seal(quests) -> bool:
 	return true
 
 
+func _capture_state() -> void:
+	pass
+
+
+func _restore_state() -> void:
+	pass
+
+
 func get_save_state() -> Dictionary:
+	_capture_state()
 	return {
 		"beacon": _beacon_unlocked,
 		"seal": _seal_claimed,
@@ -291,6 +301,7 @@ func apply_save_state(st: Dictionary) -> void:
 			om.albedo_color = ac
 			om.emission = ac
 			om.emission_energy_multiplier = 3.2
+	_restore_state()
 
 
 # --- Shared Geometry, Terrain, Optimization & Visual Helpers ---

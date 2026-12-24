@@ -136,7 +136,7 @@ func _build_architecture() -> void:
 	# Balcony brass binocular pedestal on gallery front edge!
 	_add_mesh_part(tw, _cyl_mesh(0.14, 0.22, 1.35, 8), gold, Vector3(3.6, 9.45, 5.2))
 	_add_mesh_part(tw, _box_mesh(Vector3(0.55, 0.24, 0.72)), gold, Vector3(3.6, 10.2, 5.2))
-	_add_interact_box(tw, Vector3(3.6, 9.8, 5.2), Vector3(2.4, 2.4, 2.4), "ne_binocular", "Оглядовий бінокль (E)")
+	_add_interact_box(tw, Vector3(3.6, 9.8, 5.2), Vector3(2.4, 2.4, 2.4), "ne_binocular", ConfigManager.t("d_ne_bino_prompt"))
 
 	_add_campfire(_active_root, Vector3(1148.0, ty - 1.15, -1168.0))
 	# Upper tapered stone cylinder & timber gallery deck
@@ -247,7 +247,7 @@ func _hub_tick(_delta: float) -> void:
 			if _manager:
 				if _manager._quests: _manager._quests.record_step("desert_relics", "relic_chime")
 				_manager.chips_awarded.emit(45)
-				_manager.toast_requested.emit("Повітряний дзвіночок спіймано! +45 фішок!")
+				_manager.toast_requested.emit(ConfigManager.t("d_ne_chime_ok"))
 	for th: Dictionary in _thermals:
 		var tp := th["pos"] as Vector3
 		if Vector2(pp.x - tp.x, pp.z - tp.z).length() < float(th["r"]) and pp.y >= tp.y - 2.0 and pp.y <= tp.y + 30.0:
@@ -261,6 +261,27 @@ func _hub_tick(_delta: float) -> void:
 					_manager.toast_requested.emit(ConfigManager.t("d_ne_arch_ok") % _arches_cleared.size())
 
 
+func _capture_state() -> void:
+	var cd: Array[bool] = []
+	for ch: Dictionary in _chimes:
+		cd.append(bool(ch["done"]))
+	_state = {
+		"arches_cleared": _arches_cleared.duplicate(true),
+		"chimes_done": cd,
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("arches_cleared") and _state["arches_cleared"] is Dictionary:
+		_arches_cleared = (_state["arches_cleared"] as Dictionary).duplicate(true)
+	if _state.has("chimes_done") and _state["chimes_done"] is Array:
+		var cd: Array = _state["chimes_done"]
+		for ci in range(mini(_chimes.size(), cd.size())):
+			_chimes[ci]["done"] = bool(cd[ci])
+			if bool(cd[ci]) and is_instance_valid(_chimes[ci]["node"]):
+				(_chimes[ci]["node"] as Node3D).visible = false
+
+
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	var base := super.handle_interact(prop_id, player, quests)
 	if not base.is_empty(): return base
@@ -272,7 +293,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		"ne_binocular":
 			var cl := _arches_cleared.size()
 			AudioSfx.play_ui_click()
-			return {"toast": "Бінокль Хребта: видно 7 арок і шпиль «Орлине Гніздо» попереду (%d/7 пройдено)!" % cl}
+			return {"toast": ConfigManager.t("d_ne_bino_msg") % cl}
 		"ne_super_thermal":
 			player.global_position = Vector3(-56.0, 125.0, 32.0)
 			if "velocity" in player: player.set("velocity", Vector3(0.0, 18.0, 0.0))

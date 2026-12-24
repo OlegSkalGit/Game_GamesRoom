@@ -334,6 +334,12 @@ static func sample_desert_data(x: float, z: float, edge_h_override: float = NAN)
 	salt_glass = maxf(salt_glass, w_glass * 0.85)
 	col = col.lerp(Color(0.76, 0.72, 0.96), w_glass * 0.65)
 
+	# --- 4 Bedouin Caravan Waystation flat terraces on Caravan Ring (r=610m diagonals) ---
+	for wi in range(4):
+		var wa := float(wi) * PI * 0.5 + PI * 0.25
+		var w_camp := _pad_blend(x, z, cos(wa) * 610.0, sin(wa) * 610.0, 14.0, 42.0)
+		h = lerpf(h, 16.0, w_camp)
+
 	# --- 9th Secret Island: Golden Atoll in open ocean ---
 	var w_atoll := _pad_blend(x, z, ATOLL_CENTER.x, ATOLL_CENTER.y, 40.0, 92.0)
 	if w_atoll > 0.001:

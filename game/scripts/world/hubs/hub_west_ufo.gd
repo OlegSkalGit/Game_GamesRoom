@@ -5,6 +5,7 @@ extends DesertHubBase
 ## 3 radar dishes, lazy-built Zone-777 Bunker (Y=+6..+15m), and direct beam portal to AsteroidRealm!
 
 var _cores_found: Dictionary = {}
+var _core_nodes: Dictionary = {}
 var _radars_ok: Array[bool] = [false, false, false]
 var _radar_step: Array[int] = [0, 1, 2]
 var _radar_target: Array[int] = [2, 3, 1]
@@ -65,7 +66,7 @@ func _build_architecture() -> void:
 		_radar_pivs.append(rpiv); _radar_beams.append(beam)
 		_apply_radar_orient(i)
 		_add_static_box_col(rd, Vector3(0, 5.5, 0), Vector3(4.5, 11.0, 4.5))
-		_add_interact_box(rd, Vector3(0, 2.4, 0), Vector3(5.6, 4.4, 5.6), "w_radar_%d" % i, "Навести радар #%d на НЛО (E)" % (i + 1))
+		_add_interact_box(rd, Vector3(0, 2.4, 0), Vector3(5.6, 4.4, 5.6), "w_radar_%d" % i, ConfigManager.t("d_w_radar_prompt") % (i + 1))
 
 	# 4 Gravity Bounce Pads launching player high toward levitating rock shards + flying Courier Drone!
 	_bouncer_pts.clear()
@@ -93,7 +94,7 @@ func _build_architecture() -> void:
 		_anim_nodes.append({"node": sh, "kind": "bob", "base_y": sy, "amp": 0.4, "spd": 1.4, "ph": float(si)})
 		if si in [3, 6, 9, 13, 17]:
 			var c_idx := [3, 6, 9, 13, 17].find(si)
-			_add_mesh_part(_active_root, _cyl_mesh(0.2, 0.9, 2.2, 6), core_mat, sp + Vector3(0, 2.2, 0))
+			_core_nodes["w_core_%d" % c_idx] = _add_mesh_part(_active_root, _cyl_mesh(0.2, 0.9, 2.2, 6), core_mat, sp + Vector3(0, 2.2, 0))
 			_add_interact_box(_active_root, sp + Vector3(0, 2.2, 0), Vector3(2.8, 3.0, 2.8), "w_core_%d" % c_idx, ConfigManager.t("d_w_core") % (c_idx + 1))
 
 	# Enterable Bunker entrance airlock + expanded Crater Rim Research Camp
@@ -197,7 +198,34 @@ func _hub_tick(delta: float) -> void:
 			AudioSfx.play_fanfare()
 			if _manager:
 				_manager.chips_awarded.emit(120)
-				_manager.toast_requested.emit("Дрон-кур’єр перехоплено! +120 фішок!")
+				_manager.toast_requested.emit(ConfigManager.t("d_w_drone_ok"))
+
+
+func _capture_state() -> void:
+	_state = {
+		"cores_found": _cores_found.duplicate(true),
+		"radar_step": _radar_step.duplicate(),
+		"drone_caught": _drone_caught,
+		"reactor_ready": _reactor_ready,
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("cores_found") and _state["cores_found"] is Dictionary:
+		_cores_found = (_state["cores_found"] as Dictionary).duplicate(true)
+		for ck: String in _cores_found.keys():
+			if _core_nodes.has(ck) and is_instance_valid(_core_nodes[ck]):
+				(_core_nodes[ck] as Node3D).visible = false
+	if _state.has("radar_step") and _state["radar_step"] is Array:
+		var ra: Array = _state["radar_step"]
+		for i in range(mini(3, ra.size())):
+			_radar_step[i] = int(ra[i])
+			if i < _radar_pivs.size() and is_instance_valid(_radar_pivs[i]):
+				_apply_radar_orient(i)
+	_drone_caught = bool(_state.get("drone_caught", _drone_caught))
+	if _drone_caught and is_instance_valid(_drone_node):
+		_drone_node.visible = false
+	_reactor_ready = bool(_state.get("reactor_ready", _reactor_ready))
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -205,6 +233,8 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	if not base.is_empty(): return base
 	if prop_id.begins_with("w_core_"):
 		_cores_found[prop_id] = true
+		if _core_nodes.has(prop_id) and is_instance_valid(_core_nodes[prop_id]):
+			(_core_nodes[prop_id] as Node3D).visible = false
 		AudioSfx.play_coin()
 		return {"chips": 60, "toast": ConfigManager.t("d_w_core_ok") % _cores_found.size()}
 	elif prop_id.begins_with("w_radar_"):
@@ -215,7 +245,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 			AudioSfx.play_ui_click()
 			var cnt := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
 			if cnt >= 3 and _cores_found.size() >= 5: _reactor_ready = true
-			return {"toast": "Радар #%d: %s (%d/3)" % [idx + 1, "СІГНАЛ ЗАХОПЛЕНО!" if _radars_ok[idx] else "ще повернути", cnt]}
+			return {"toast": ConfigManager.t("d_w_radar_status") % [idx + 1, ConfigManager.t("d_w_radar_locked") if _radars_ok[idx] else ConfigManager.t("d_w_radar_turn"), cnt]}
 	elif prop_id == "w_ufo_reactor":
 		var rc := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
 		if not _seal_claimed:
@@ -239,10 +269,10 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 				if h and not h.is_seal_claimed():
 					unfound.append(ConfigManager.t(str(h.spec["name_key"]), str(h.spec["name_fb"])))
 			if unfound.is_empty():
-				return {"toast": "РАДІО: Усі 8 Печаток зібрано! Золотий Атол чекає на південному сході!"}
+				return {"toast": ConfigManager.t("d_w_radio_all")}
 			var hint := unfound[_radio_idx % unfound.size()]
 			_radio_idx += 1
 			AudioSfx.play_tone(780.0, 0.14, "square", 920.0, 0.12)
-			return {"toast": "РАДІО-СКАН (%d/8): невідкрита Печатка у «%s»!" % [8 - unfound.size(), hint]}
+			return {"toast": ConfigManager.t("d_w_radio_scan") % [8 - unfound.size(), hint]}
 		return {"toast": ConfigManager.t("d_w_lore")}
 	return {}

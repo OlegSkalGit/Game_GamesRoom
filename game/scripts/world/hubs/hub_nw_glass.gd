@@ -17,6 +17,7 @@ var _song_idx: int = -1
 var _song_mats: Array[StandardMaterial3D] = []
 var _storm_found: Dictionary = {}
 var _storm_mats: Array[StandardMaterial3D] = []
+var _storm_nodes: Array[MeshInstance3D] = []
 var _portal_cd: float = 0.0
 
 
@@ -111,7 +112,7 @@ func _build_architecture() -> void:
 	for pp: Array in [[Vector3(-1352, my + 2.0, -1380), Color(0.20, 0.94, 1.0), "nw_portal_a"], [Vector3(-1408, my + 2.0, -1380), Color(0.96, 0.28, 0.90), "nw_portal_b"]]:
 		var pm_p := StandardMaterial3D.new(); pm_p.albedo_color = pp[1] as Color; pm_p.emission_enabled = true; pm_p.emission = pp[1] as Color; pm_p.emission_energy_multiplier = 2.8
 		_add_mesh_part(_active_root, _torus_mesh(1.8, 2.2, 16, 6), pm_p, pp[0] as Vector3, Vector3(90, 0, 0))
-		_add_interact_box(_active_root, pp[0] as Vector3, Vector3(3.2, 3.6, 3.2), str(pp[2]), "Телепорт крізь призму (E)")
+		_add_interact_box(_active_root, pp[0] as Vector3, Vector3(3.2, 3.6, 3.2), str(pp[2]), ConfigManager.t("d_nw_portal_prompt"))
 
 	# 4 Spectral Prism Switches with faceted crystal heads converging beams onto Observatory
 	var p_cols := [Color(1.0, 0.28, 0.32), Color(0.24, 0.92, 0.46), Color(0.20, 0.82, 1.0), Color(1.0, 0.78, 0.20)]
@@ -177,17 +178,18 @@ func _build_interactives() -> void:
 		_add_interact_box(_active_root, Vector3(sx, sy + 2.0, sz), Vector3(2.4, 4.0, 2.4), "nw_song_%d" % si, ConfigManager.t("d_nw_song") % (si + 1))
 	var r_y := DesertMath.sample_desert_height(-1177.0, -1185.0)
 	_add_mesh_part(_active_root, _flat_prism_mesh(0.95, 0.35, 3.0, 6), _make_gold(), Vector3(-1177.0, r_y + 1.5, -1185.0))
-	_add_interact_box(_active_root, Vector3(-1177.0, r_y + 1.6, -1185.0), Vector3(2.6, 3.4, 2.6), "nw_song_play", "Прослухати мелодію кристалів (E)")
+	_add_interact_box(_active_root, Vector3(-1177.0, r_y + 1.6, -1185.0), Vector3(2.6, 3.4, 2.6), "nw_song_play", ConfigManager.t("d_nw_song_play_prompt"))
 
 	# 6 Storm / Night glowing shards on beach (active at night OR during sandstorm/fog!)
+	_storm_nodes.clear()
 	for gi in range(6):
 		var gx := -1560.0 - float(gi) * 18.0; var gz := -1560.0 + float(gi % 2) * 28.0
 		var gy := maxf(DesertMath.sample_desert_height(gx, gz), 0.6)
 		var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.28, 0.96, 1.0); gm.roughness = 0.12; gm.metallic = 0.25
 		gm.emission_enabled = true; gm.emission = Color(0.24, 0.90, 1.0); gm.emission_energy_multiplier = 0.25
 		_storm_mats.append(gm)
-		_add_mesh_part(_active_root, _flat_prism_mesh(0.68, 0.08, 2.6, 5), gm, Vector3(gx, gy + 1.3, gz))
-		_add_interact_box(_active_root, Vector3(gx, gy + 1.4, gz), Vector3(2.4, 3.0, 2.4), "nw_storm_%d" % gi, "Грозовий кристал (вночі або в бурю!)")
+		_storm_nodes.append(_add_mesh_part(_active_root, _flat_prism_mesh(0.68, 0.08, 2.6, 5), gm, Vector3(gx, gy + 1.3, gz)))
+		_add_interact_box(_active_root, Vector3(gx, gy + 1.4, gz), Vector3(2.4, 3.0, 2.4), "nw_storm_%d" % gi, ConfigManager.t("d_nw_storm_prompt"))
 
 	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
 	_add_interact_box(_active_root, Vector3(-1510.0, oy + 2.2, -1486.0), Vector3(4.5, 4.0, 4.5), "nw_obs_seal", ConfigManager.t("d_nw_obs_seal"))
@@ -225,7 +227,35 @@ func _hub_tick(delta: float) -> void:
 				AudioSfx.play_tone(330.0 + float(note_i) * 110.0, 0.32, "sine", 330.0 + float(note_i) * 110.0, 0.28)
 			else:
 				_song_playing = false; _song_idx = -1
-				if _manager: _manager.toast_requested.emit("Твоя черга! Повтори 5 кристалів у такому ж порядку!")
+				if _manager: _manager.toast_requested.emit(ConfigManager.t("d_nw_song_turn"))
+
+
+func _capture_state() -> void:
+	_state = {
+		"prism_step": _prism_step.duplicate(),
+		"prisms_ok": _prisms_ok.duplicate(),
+		"song_done": _song_done,
+		"storm_found": _storm_found.duplicate(true),
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("prism_step") and _state["prism_step"] is Array:
+		var ps: Array = _state["prism_step"]
+		for i in range(mini(4, ps.size())): _prism_step[i] = int(ps[i])
+	if _state.has("prisms_ok") and _state["prisms_ok"] is Array:
+		var po: Array = _state["prisms_ok"]
+		for i in range(mini(4, po.size())):
+			_prisms_ok[i] = bool(po[i])
+			if i < _prism_beams.size() and is_instance_valid(_prism_beams[i]):
+				_prism_beams[i].visible = _prisms_ok[i]
+	_song_done = bool(_state.get("song_done", _song_done))
+	if _state.has("storm_found") and _state["storm_found"] is Dictionary:
+		_storm_found = (_state["storm_found"] as Dictionary).duplicate(true)
+		for k: String in _storm_found.keys():
+			var idx := k.trim_prefix("nw_storm_").to_int()
+			if idx >= 0 and idx < _storm_nodes.size() and is_instance_valid(_storm_nodes[idx]):
+				_storm_nodes[idx].visible = false
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -237,10 +267,10 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		var ty := DesertMath.sample_desert_height(-1380.0, -1380.0) + 1.2
 		player.global_position = Vector3(-1408.0 if prop_id == "nw_portal_a" else -1352.0, ty, -1380.0)
 		AudioSfx.play_boost_whoosh()
-		return {"toast": "Спектральний телепорт крізь призму!"}
+		return {"toast": ConfigManager.t("d_nw_portal_go")}
 	elif prop_id == "nw_song_play":
 		_song_playing = true; _song_t = 0.0; _song_idx = -1; _song_prog = 0
-		return {"toast": "Слухай мелодію 5 кристалів..."}
+		return {"toast": ConfigManager.t("d_nw_song_listen")}
 	elif prop_id.begins_with("nw_prism_"):
 		var idx := int(prop_id.substr(9))
 		if idx >= 0 and idx < 4:
@@ -250,8 +280,8 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 			AudioSfx.play_powerup() if _prisms_ok[idx] else AudioSfx.play_ui_click()
 			var cnt := (1 if _prisms_ok[0] else 0) + (1 if _prisms_ok[1] else 0) + (1 if _prisms_ok[2] else 0) + (1 if _prisms_ok[3] else 0)
 			if _prisms_ok[idx]:
-				return {"chips": 50, "toast": "Призму #%d сфокусовано! (%d/4)" % [idx + 1, cnt]}
-			return {"toast": "Призму #%d повернуто (ще налаштовувати)" % (idx + 1)}
+				return {"chips": 50, "toast": ConfigManager.t("d_nw_prism_focus") % [idx + 1, cnt]}
+			return {"toast": ConfigManager.t("d_nw_prism_turn") % (idx + 1)}
 	elif prop_id.begins_with("nw_song_"):
 		var idx := int(prop_id.substr(8))
 		AudioSfx.play_tone(330.0 + float(idx) * 110.0, 0.22, "sine", 330.0 + float(idx) * 110.0, 0.25)
@@ -266,12 +296,15 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 				return {"chips": 140, "toast": ConfigManager.t("d_nw_song_win")}
 			return {"toast": ConfigManager.t("d_nw_song_note") % _song_prog}
 		_song_prog = 0
-		return {"toast": "Не та нота! Спробуй ще (або натисни золотий кристал прослухати мелодію)."}
+		return {"toast": ConfigManager.t("d_nw_song_wrong")}
 	elif prop_id.begins_with("nw_storm_"):
 		if _storm_found.has(prop_id): return {"toast": ConfigManager.t("d_nw_storm_done")}
 		if _manager != null and not _manager.is_desert_night_or_storm():
-			return {"toast": "Цей кристал прокидається лише ВНОЧІ або під час БУРІ (вмикай ліхтарик F)!"}
+			return {"toast": ConfigManager.t("d_nw_storm_wait")}
 		_storm_found[prop_id] = true
+		var s_idx := prop_id.trim_prefix("nw_storm_").to_int()
+		if s_idx >= 0 and s_idx < _storm_nodes.size() and is_instance_valid(_storm_nodes[s_idx]):
+			_storm_nodes[s_idx].visible = false
 		AudioSfx.play_coin()
 		return {"chips": 70, "toast": ConfigManager.t("d_nw_storm_ok") % _storm_found.size()}
 	elif prop_id == "nw_obs_seal":

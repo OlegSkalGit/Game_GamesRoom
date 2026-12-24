@@ -668,6 +668,10 @@ func _dist_to_hub_sector(p: Vector2, spec: Dictionary) -> float:
 	return sqrt(dr * dr + d_arc * d_arc)
 
 
+func _exit_tree() -> void:
+	DesertHubBase.DesertLifeRef.clear_cache()
+
+
 func _process(delta: float) -> void:
 	if _frozen:
 		return

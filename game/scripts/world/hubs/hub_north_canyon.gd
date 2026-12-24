@@ -143,11 +143,11 @@ func _build_props_mm() -> void:
 		var rx := cos(a) * rr; var rz := sin(a) * rr
 		var sc := rng.randf_range(2.2, 6.0)
 		var ry := DesertMath.sample_desert_height(rx, rz) - sc * 0.72
-		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 1.3, sc)), Vector3(rx, ry, rz)))
+		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 0.92, sc)), Vector3(rx, ry, rz)))
 		var cs := CollisionShape3D.new(); var sh := SphereShape3D.new(); sh.radius = sc * 0.95; cs.shape = sh
 		cs.position = Vector3(rx, ry + sc * 0.55, rz); r_cols.add_child(cs)
 	var r_mesh: Mesh = _box_mesh(Vector3(2.5, 2.5, 2.5))
-	var rm := load("res://assets/models/generated/RockA.glb") as PackedScene
+	var rm := load("res://assets/models/generated/RockB.glb") as PackedScene
 	if rm:
 		var tmp := rm.instantiate()
 		var stack: Array[Node] = [tmp]
@@ -184,9 +184,9 @@ func _build_interactives() -> void:
 	_add_interact_box(_active_root, Vector3(-35.0, 19.8, -565.0), Vector3(2.8, 3.0, 2.8), "n_zip_w", ConfigManager.t("d_n_zip_w"))
 	_add_interact_box(_active_root, Vector3(20.0, 19.8, -565.0), Vector3(2.8, 3.0, 2.8), "n_zip_e", ConfigManager.t("d_n_zip_e"))
 	# 2 return ziplines from West/East mesas back down to town (4 ziplines total!)
-	_add_interact_box(_active_root, Vector3(-135.0, 49.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_w_back", "Зіплайн униз до містечка (E)")
-	_add_interact_box(_active_root, Vector3(135.0, 53.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_e_back", "Зіплайн униз до містечка (E)")
-	_add_interact_box(_active_root, Vector3(131.5, 39.2, -817.5), Vector3(2.4, 2.8, 2.4), "n_track_switch", "Стрілка колії (бонусна жила)")
+	_add_interact_box(_active_root, Vector3(-135.0, 49.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_w_back", ConfigManager.t("d_n_zip_back"))
+	_add_interact_box(_active_root, Vector3(135.0, 53.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_e_back", ConfigManager.t("d_n_zip_back"))
+	_add_interact_box(_active_root, Vector3(131.5, 39.2, -817.5), Vector3(2.4, 2.8, 2.4), "n_track_switch", ConfigManager.t("d_n_switch_prompt"))
 	var parts := [["n_part_lever", Vector3(-135, 49.2, -730), ConfigManager.t("d_n_part_lever")], ["n_part_gear", Vector3(135, 53.2, -730), ConfigManager.t("d_n_part_gear")], ["n_part_key", Vector3(0, 45.2, -730), ConfigManager.t("d_n_part_key")]]
 	var gold := PbrMat.make_shared("gold_polished", Color(1, 0.84, 0.25), Vector3.ONE, 0.22, 0.94)
 	_part_nodes.clear()
@@ -249,10 +249,10 @@ func _hub_tick(delta: float) -> void:
 		_pan_t += delta
 		if _pan_state == 1 and _pan_t >= 1.1:
 			_pan_state = 2
-			if _manager: _manager.toast_requested.emit("✨ Золотий блиск! Тисни E зараз!")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_n_pan_flash"))
 		elif _pan_state == 2 and _pan_t > 2.35:
 			_pan_state = 0
-			if _manager: _manager.toast_requested.emit("Пісок змило — спробуй намити ще раз!")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_n_pan_miss"))
 	if _zip_active and is_instance_valid(_zip_rider):
 		_zip_t += delta * 0.42
 		var u := clampf(_zip_t, 0.0, 1.0)
@@ -277,10 +277,35 @@ func _hub_tick(delta: float) -> void:
 			_cart_rider.global_position = Vector3(145.0, 25.6, -772.0)
 			if _manager:
 				if _cart_spur_bonus:
-					_manager.toast_requested.emit("Бонусна гілка! +90 фішок з кристалічної жили!")
+					_manager.toast_requested.emit(ConfigManager.t("d_n_spur_win"))
 					_manager.chips_awarded.emit(90)
 				else:
 					_manager.toast_requested.emit(ConfigManager.t("d_n_cart_done"))
+
+
+func _capture_state() -> void:
+	_state = {
+		"parts_found": _parts_found.duplicate(true),
+		"targets_hit": _targets_hit.duplicate(true),
+		"cart_spur_bonus": _cart_spur_bonus,
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("parts_found") and _state["parts_found"] is Dictionary:
+		_parts_found = (_state["parts_found"] as Dictionary).duplicate(true)
+		for pk: String in _parts_found.keys():
+			if _part_nodes.has(pk) and is_instance_valid(_part_nodes[pk]):
+				(_part_nodes[pk] as Node3D).visible = false
+	if _state.has("targets_hit") and _state["targets_hit"] is Dictionary:
+		_targets_hit = (_state["targets_hit"] as Dictionary).duplicate(true)
+		for tk: String in _targets_hit.keys():
+			var idx := tk.trim_prefix("n_target_").to_int()
+			if idx >= 0 and idx < _bottle_nodes.size() and is_instance_valid(_bottle_nodes[idx]):
+				_bottle_nodes[idx].visible = false
+	_cart_spur_bonus = bool(_state.get("cart_spur_bonus", _cart_spur_bonus))
+	if is_instance_valid(_switch_lever):
+		_switch_lever.rotation_degrees.z = 28.0 if _cart_spur_bonus else -28.0
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -298,19 +323,19 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 			for bn in _bottle_nodes:
 				if is_instance_valid(bn): bn.visible = true
 			AudioSfx.play_powerup()
-			return {"chips": 150, "toast": "Усі 6 пляшок збито! +150 фішок (тир оновлено)!"}
+			return {"chips": 150, "toast": ConfigManager.t("d_n_bottles_all")}
 		return {"chips": 25, "toast": ConfigManager.t("d_n_target_ok") % _targets_hit.size()}
 	elif prop_id == "n_gold_pan":
 		if _pan_state == 0:
 			_pan_state = 1; _pan_t = 0.0
-			return {"toast": "Промиваєш лоток... лови золотий блиск!"}
+			return {"toast": ConfigManager.t("d_n_pan_start")}
 		elif _pan_state == 2:
 			_pan_state = 0; AudioSfx.play_powerup()
 			if quests: quests.record_step("desert_relics", "relic_gold")
-			return {"chips": 85, "toast": "Ідеальний момент! Самородок +85 фішок!"}
+			return {"chips": 85, "toast": ConfigManager.t("d_n_pan_gold")}
 		else:
 			_pan_state = 0; AudioSfx.play_coin()
-			return {"chips": 18, "toast": "Поспішив — лише дрібний пісок (+18 фішок)"}
+			return {"chips": 18, "toast": ConfigManager.t("d_n_pan_early")}
 	elif prop_id == "n_zip_w":
 		_zip_active = true; _zip_t = 0.0; _zip_rider = player
 		_zip_p0 = Vector3(-35.0, 20.6, -565.0); _zip_p1 = Vector3(-135.0, 49.0, -720.0)
@@ -325,21 +350,21 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		_zip_active = true; _zip_t = 0.0; _zip_rider = player
 		_zip_p0 = Vector3(-135.0, 49.2, -720.0); _zip_p1 = Vector3(-35.0, 20.6, -565.0)
 		AudioSfx.play_boost_whoosh()
-		return {"toast": "Спуск зіплайном із західної меси!"}
+		return {"toast": ConfigManager.t("d_n_zip_w_back_go")}
 	elif prop_id == "n_zip_e_back":
 		_zip_active = true; _zip_t = 0.0; _zip_rider = player
 		_zip_p0 = Vector3(135.0, 53.2, -720.0); _zip_p1 = Vector3(20.0, 20.6, -565.0)
 		AudioSfx.play_boost_whoosh()
-		return {"toast": "Спуск зіплайном зі східної меси!"}
+		return {"toast": ConfigManager.t("d_n_zip_e_back_go")}
 	elif prop_id == "n_track_switch":
 		_cart_spur_bonus = not _cart_spur_bonus
 		if is_instance_valid(_switch_lever):
 			_switch_lever.rotation_degrees.z = 28.0 if _cart_spur_bonus else -28.0
 		AudioSfx.play_coin()
-		return {"toast": "Стрілка переведена: БОНУСНА ЖИЛА!" if _cart_spur_bonus else "Стрілка переведена: прямий спуск"}
+		return {"toast": ConfigManager.t("d_n_switch_bonus") if _cart_spur_bonus else ConfigManager.t("d_n_switch_main")}
 	elif prop_id.begins_with("n_part_"):
 		if _parts_found.has(prop_id):
-			return {"toast": "Ця деталь уже в рюкзаку"}
+			return {"toast": ConfigManager.t("d_n_part_have")}
 		_parts_found[prop_id] = true
 		if _part_nodes.has(prop_id) and is_instance_valid(_part_nodes[prop_id]):
 			(_part_nodes[prop_id] as Node3D).visible = false

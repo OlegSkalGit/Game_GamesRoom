@@ -10,6 +10,7 @@ var _grotto_open: bool = false
 var _grotto_wall: MeshInstance3D
 var _chests_found: Dictionary = {}
 var _chest_pts: Array[Vector3] = []
+var _chest_nodes: Array[MeshInstance3D] = []
 var _buoys: Array[Dictionary] = []
 var _cannon_yaw: float = 0.0
 var _cannon_piv: Node3D
@@ -186,6 +187,7 @@ func _build_architecture() -> void:
 func _build_props_mm() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 30606
 	_chest_pts.clear()
+	_chest_nodes.clear()
 	var gold := _make_gold()
 	var dir := Vector2(-1.0, 1.0).normalized()
 	var w_r := _find_waterline_r(dir)
@@ -197,14 +199,14 @@ func _build_props_mm() -> void:
 		var pz := dir.y * rr + perp.y * lat
 		var py := maxf(DesertMath.sample_desert_height(px, pz), 0.6)
 		_chest_pts.append(Vector3(px, py, pz))
-		_add_mesh_part(_active_root, _box_mesh(Vector3(1.6, 0.9, 1.1)), gold, Vector3(px, py + 0.25, pz))
+		_chest_nodes.append(_add_mesh_part(_active_root, _box_mesh(Vector3(1.6, 0.9, 1.1)), gold, Vector3(px, py + 0.25, pz)))
 		_add_interact_box(_active_root, Vector3(px, py + 1.0, pz), Vector3(2.4, 2.4, 2.4), "sw_chest_%d" % ci, ConfigManager.t("d_sw_chest"))
 
 
 func _build_interactives() -> void:
 	var fy := DesertMath.sample_desert_height(-1280.0, 1280.0)
-	_add_interact_box(_active_root, Vector3(-1298.5, fy + 18.2, 1298.5), Vector3(4.6, 4.6, 4.6), "sw_cannon", "Вистрілити з гармати (балістика)")
-	_add_interact_box(_active_root, Vector3(-1294.5, fy + 18.2, 1294.5), Vector3(3.4, 3.4, 3.4), "sw_cannon_aim", "Повернути гармату по азимуту (E)")
+	_add_interact_box(_active_root, Vector3(-1298.5, fy + 18.2, 1298.5), Vector3(4.6, 4.6, 4.6), "sw_cannon", ConfigManager.t("d_sw_cannon_prompt"))
+	_add_interact_box(_active_root, Vector3(-1294.5, fy + 18.2, 1294.5), Vector3(3.4, 3.4, 3.4), "sw_cannon_aim", ConfigManager.t("d_sw_aim_prompt"))
 	_add_altar(Vector3(-1286.0, fy, 1269.0), "desert_altar_battleship", ConfigManager.t("d_alt_battleship"), Color(0.95, 0.66, 0.24))
 	_add_altar(Vector3(-1280.0, fy, 1269.2), "desert_altar_solitaire", ConfigManager.t("d_alt_solitaire"), Color(0.28, 0.88, 0.56))
 	_add_altar(Vector3(-1274.0, fy, 1269.0), "desert_altar_bullscows", ConfigManager.t("d_alt_bullscows"), Color(0.92, 0.36, 0.28))
@@ -279,7 +281,7 @@ func _hub_tick(delta: float) -> void:
 				AudioSfx.play_thunder()
 				if _manager:
 					_manager.chips_awarded.emit(65)
-					_manager.toast_requested.emit("Пряме влучання в буй! +65 фішок!")
+					_manager.toast_requested.emit(ConfigManager.t("d_sw_buoy_hit"))
 				break
 		if hit_buoy or bp.y <= DesertMath.OCEAN_Y:
 			if not hit_buoy: AudioSfx.play_step("water")
@@ -301,6 +303,42 @@ func _hub_tick(delta: float) -> void:
 			AudioSfx.play_tone(1280.0, 0.05, "sine", 1420.0, 0.09)
 
 
+func _capture_state() -> void:
+	var bh: Array[bool] = []
+	for by: Dictionary in _buoys:
+		bh.append(bool(by["hit"]))
+	_state = {
+		"maps_found": _maps_found.duplicate(true),
+		"grotto_open": _grotto_open,
+		"chests_found": _chests_found.duplicate(true),
+		"buoys_hit": bh,
+		"cannon_yaw": _cannon_yaw,
+	}
+
+
+func _restore_state() -> void:
+	if _state.has("maps_found") and _state["maps_found"] is Dictionary:
+		_maps_found = (_state["maps_found"] as Dictionary).duplicate(true)
+	_grotto_open = bool(_state.get("grotto_open", _grotto_open))
+	if is_instance_valid(_grotto_wall):
+		_grotto_wall.visible = not _grotto_open
+	if _state.has("chests_found") and _state["chests_found"] is Dictionary:
+		_chests_found = (_state["chests_found"] as Dictionary).duplicate(true)
+		for ck: String in _chests_found.keys():
+			var ci := ck.trim_prefix("sw_chest_").to_int()
+			if ci >= 0 and ci < _chest_nodes.size() and is_instance_valid(_chest_nodes[ci]):
+				_chest_nodes[ci].visible = false
+	if _state.has("buoys_hit") and _state["buoys_hit"] is Array:
+		var bh: Array = _state["buoys_hit"]
+		for bi in range(mini(_buoys.size(), bh.size())):
+			_buoys[bi]["hit"] = bool(bh[bi])
+			if bool(bh[bi]) and is_instance_valid(_buoys[bi]["node"]):
+				(_buoys[bi]["node"] as Node3D).visible = false
+	_cannon_yaw = float(_state.get("cannon_yaw", _cannon_yaw))
+	if is_instance_valid(_cannon_piv):
+		_cannon_piv.rotation_degrees.y = 105.0 + _cannon_yaw
+
+
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	var base := super.handle_interact(prop_id, player, quests)
 	if not base.is_empty(): return base
@@ -314,7 +352,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		if is_instance_valid(_cannon_piv):
 			_cannon_piv.rotation_degrees.y = deg
 		AudioSfx.play_ui_click()
-		return {"toast": "Кут гармати: %.0f°" % (_cannon_yaw - 30.0)}
+		return {"toast": ConfigManager.t("d_sw_cannon_deg") % (_cannon_yaw - 30.0)}
 	elif prop_id == "sw_cannon":
 		AudioSfx.play_thunder()
 		_cannon_hits += 1
@@ -329,7 +367,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 			_grotto_open = true
 			if is_instance_valid(_grotto_wall): _grotto_wall.visible = false
 			return {"chips": 80, "toast": ConfigManager.t("d_sw_cannon_open")}
-		return {"toast": "ЗАЛП! Ядро полетіло по буях!"}
+		return {"toast": ConfigManager.t("d_sw_cannon_fire")}
 	elif prop_id == "sw_grotto_in":
 		if not _grotto_open: return {"toast": ConfigManager.t("d_sw_grotto_lock")}
 		_ensure_interior_built()
@@ -345,6 +383,9 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	elif prop_id.begins_with("sw_chest_"):
 		if _chests_found.has(prop_id): return {"toast": ConfigManager.t("d_sw_chest_done")}
 		_chests_found[prop_id] = true
+		var c_idx := prop_id.trim_prefix("sw_chest_").to_int()
+		if c_idx >= 0 and c_idx < _chest_nodes.size() and is_instance_valid(_chest_nodes[c_idx]):
+			_chest_nodes[c_idx].visible = false
 		if quests: quests.record_step("desert_relics", "relic_chest")
 		AudioSfx.play_coin()
 		return {"chips": 55, "toast": ConfigManager.t("d_sw_chest_ok")}

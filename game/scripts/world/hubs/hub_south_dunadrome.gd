@@ -249,7 +249,7 @@ func _build_interactives() -> void:
 	var start_pos := _rally_pts[0] + Vector3(8.0, 0.0, 0.0)
 	var cy := DesertMath.sample_desert_height(12.0, 520.0)
 	_add_interact_box(_active_root, start_pos + Vector3(0, 1.5, 0), Vector3(4.5, 3.5, 4.5), "s_rally_start", ConfigManager.t("d_s_rally_start"))
-	_add_interact_box(_active_root, Vector3(-378.0, DesertMath.SALT_Y + 2.0, 860.0), Vector3(4.8, 3.8, 6.0), "s_drag_start", "Драг-рейсинг 800 м (світлофор 3-2-1)")
+	_add_interact_box(_active_root, Vector3(-378.0, DesertMath.SALT_Y + 2.0, 860.0), Vector3(4.8, 3.8, 6.0), "s_drag_start", ConfigManager.t("d_s_drag_prompt"))
 	_add_interact_box(_active_root, Vector3(12.2, cy + 1.5, 515.4), Vector3(2.8, 2.8, 2.4), "s_slot_777", ConfigManager.t("d_s_slot"))
 	# Winner Podium Seal pedestal
 	var p_pos := Vector3(28.0, 14.0, 526.0)
@@ -276,7 +276,7 @@ func _hub_tick(delta: float) -> void:
 			if _manager and dist >= 10.0:
 				var bonus := clampi(int(dist * 1.6 + peak_h * 4.0), 15, 140)
 				_manager.chips_awarded.emit(bonus)
-				_manager.toast_requested.emit("Трюковий стрибок! %.1f м (висота %.1f м) +%d фішок!" % [dist, peak_h, bonus])
+				_manager.toast_requested.emit(ConfigManager.t("d_s_jump_bonus") % [dist, peak_h, bonus])
 		)
 
 	# 3-AI Rally Buggies (simultaneous race tracking when _rally_active!)
@@ -306,10 +306,10 @@ func _hub_tick(delta: float) -> void:
 				sm.emission_energy_multiplier = 4.5
 		if _slot_stage == 0 and _slot_t >= 0.45:
 			_slot_stage = 1; AudioSfx.play_ui_click()
-			if _manager: _manager.toast_requested.emit("Слот-777: [ %s | ? | ? ]" % _slot_reels[0])
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_s_slot_r1") % _slot_reels[0])
 		elif _slot_stage == 1 and _slot_t >= 0.95:
 			_slot_stage = 2; AudioSfx.play_ui_click()
-			if _manager: _manager.toast_requested.emit("Слот-777: [ %s | %s | ? ]" % [_slot_reels[0], _slot_reels[1]])
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_s_slot_r2") % [_slot_reels[0], _slot_reels[1]])
 		elif _slot_stage == 2 and _slot_t >= 1.45:
 			_slot_spinning = false
 			var payout := 220 if (_slot_reels[0] == _slot_reels[1] and _slot_reels[1] == _slot_reels[2]) else (55 if (_slot_reels[0] == _slot_reels[1] or _slot_reels[1] == _slot_reels[2] or _slot_reels[0] == _slot_reels[2]) else 10)
@@ -317,7 +317,7 @@ func _hub_tick(delta: float) -> void:
 			else: AudioSfx.play_coin()
 			if _manager:
 				_manager.chips_awarded.emit(payout)
-				_manager.toast_requested.emit("Слот-777: [ %s | %s | %s ] +%d фішок!" % [_slot_reels[0], _slot_reels[1], _slot_reels[2], payout])
+				_manager.toast_requested.emit(ConfigManager.t("d_s_slot_done") % [_slot_reels[0], _slot_reels[1], _slot_reels[2], payout])
 
 	var focus: Node3D = buggy if (buggy and buggy.active) else (_manager._player if _manager else null)
 	if focus == null:
@@ -339,7 +339,7 @@ func _hub_tick(delta: float) -> void:
 			_set_drag_light(2, Color(0.18, 0.98, 0.34), 4.6)
 			_drag_state = "go"; _drag_t = 0.0
 			AudioSfx.play_fanfare()
-			if _manager: _manager.toast_requested.emit("СТАРТ! ГОНИ ДО КІНЦЯ СОЛОНЧАКУ (+380 м)!")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_s_drag_go"))
 	elif _drag_state == "go":
 		_drag_t += delta
 		if fp.x >= 382.0 and absf(fp.z - 860.0) < 22.0:
@@ -352,10 +352,10 @@ func _hub_tick(delta: float) -> void:
 			AudioSfx.play_fanfare()
 			if _manager:
 				_manager.chips_awarded.emit(rw)
-				_manager.toast_requested.emit("Драг фініш! %.1f с • пік %.0f м/с • +%d фішок!" % [_drag_t, pk, rw])
+				_manager.toast_requested.emit(ConfigManager.t("d_s_drag_finish") % [_drag_t, pk, rw])
 		elif _drag_t > 45.0:
 			_drag_state = ""
-			if _manager: _manager.toast_requested.emit("Час драгу вийшов — спробуй ще раз на старті!")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_s_drag_timeout"))
 
 	# Drag strip speed trap bonus (even outside countdown)
 	if buggy and buggy.active and not _drag_done and absf(fp.z - 860.0) < 16.0 and absf(fp.x) < 400.0:
@@ -403,9 +403,34 @@ func _hub_tick(delta: float) -> void:
 					AudioSfx.play_fanfare()
 					if _manager:
 						_manager.chips_awarded.emit(prize)
-						_manager.toast_requested.emit("ФІНІШ! %d місце з 4 (%.1f с) +%d фішок!" % [place, _rally_t, prize])
+						_manager.toast_requested.emit(ConfigManager.t("d_s_rally_finish") % [place, _rally_t, prize])
 				elif _manager:
-					_manager.toast_requested.emit("Коло %d/3 • Позиція: %d/4" % [_rally_lap, place])
+					_manager.toast_requested.emit("%s • #%d/4" % [ConfigManager.t("d_s_rally_lap") % _rally_lap, place])
+
+
+func _capture_state() -> void:
+	var hd: Array[bool] = []
+	for hp: Dictionary in _hoops:
+		hd.append(bool(hp["done"]))
+	_state = {
+		"rally_done": _rally_done,
+		"drag_done": _drag_done,
+		"hoops_done": hd,
+	}
+
+
+func _restore_state() -> void:
+	_rally_done = bool(_state.get("rally_done", _rally_done))
+	_drag_done = bool(_state.get("drag_done", _drag_done))
+	if (_rally_done or _drag_done) and _manager:
+		var bg: DesertBuggy = _manager.get_buggy()
+		if bg: bg.set_turbo_unlocked(true)
+	if _state.has("hoops_done") and _state["hoops_done"] is Array:
+		var hd: Array = _state["hoops_done"]
+		for hi in range(mini(_hoops.size(), hd.size())):
+			_hoops[hi]["done"] = bool(hd[hi])
+			if bool(hd[hi]) and is_instance_valid(_hoops[hi]["node"]):
+				(_hoops[hi]["node"] as Node3D).visible = false
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -420,19 +445,19 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 				_ai_buggies[bi]["finished"] = false
 			_cp_marker.visible = true
 			AudioSfx.play_powerup()
-			return {"toast": "РАЛІ СТАРТ! 3 кола проти 3 AI-багі — тримай курс на помаранчеві кільця!"}
+			return {"toast": ConfigManager.t("d_s_rally_go")}
 		"s_drag_start":
 			_drag_state = "countdown"; _drag_t = 0.0
 			AudioSfx.play_ui_click()
-			return {"toast": "Світлофор 3-2-1... чекай ЗЕЛЕНИЙ і тисни газ + Shift!"}
+			return {"toast": ConfigManager.t("d_s_drag_wait")}
 		"s_slot_777":
 			if _slot_spinning:
-				return {"toast": "Барабани вже крутяться!"}
+				return {"toast": ConfigManager.t("d_s_slot_busy")}
 			var syms := ["🍒", "🍋", "⭐", "💎", "7️⃣"]
 			_slot_reels = [syms[randi() % syms.size()], syms[randi() % syms.size()], syms[randi() % syms.size()]]
 			_slot_spinning = true; _slot_t = 0.0; _slot_stage = 0
 			AudioSfx.play_ui_click()
-			return {"toast": "Слот-777: [ ? | ? | ? ] — крутимо..."}
+			return {"toast": ConfigManager.t("d_s_slot_spin")}
 		"s_seal_podium":
 			if _seal_claimed:
 				return {"toast": ConfigManager.t("d_s_seal_done")}

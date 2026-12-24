@@ -163,7 +163,7 @@ func _build_architecture() -> void:
 		_add_table_chairs(pier, Vector3(-4.8, 0.35, lz), dark_wood, true, Color(0.92, 0.30, 0.24) if li % 2 == 0 else Color(0.20, 0.72, 0.86))
 		_add_brazier(pier, Vector3(5.8, 0.35, lz), 0.75)
 	_add_mesh_part(pier, _box_mesh(Vector3(2.4, 0.85, 5.2)), wood, Vector3(11.5, -1.8, 28.0))
-	_add_interact_box(pier, Vector3(9.5, 0.8, 28.0), Vector3(4.2, 4.2, 5.6), "se_ferry", "Човен до острівців (E)")
+	_add_interact_box(pier, Vector3(9.5, 0.8, 28.0), Vector3(4.2, 4.2, 5.6), "se_ferry", ConfigManager.t("d_se_ferry_prompt"))
 	# Beach Disco Stage & speakers on sandy shore beside pier entrance
 	var stg := Node3D.new(); stg.name = "BeachStage"; stg.position = Vector3(0.0, -0.4, -44.0); pier.add_child(stg)
 	for sx: float in [-5.8, 5.8]:
@@ -231,8 +231,8 @@ func _build_architecture() -> void:
 		var orb := SphereMesh.new(); orb.radius = 0.92; orb.height = 1.9; orb.radial_segments = 10; orb.rings = 6
 		_add_mesh_part(_active_root, orb, fire_m, ip + Vector3(0.0, 3.4, 0.0))
 		_brazier_flames.append(_active_root.get_child(_active_root.get_child_count() - 1) as MeshInstance3D)
-		_add_interact_box(_active_root, ip + Vector3(0.0, 2.0, 0.0), Vector3(3.4, 3.6, 3.4), "se_brazier_%d" % bi, "Запалити вогнище #%d (E)" % (bi + 1))
-		_add_interact_box(_active_root, ip + Vector3(-4.5, 1.8, 0.0), Vector3(3.8, 3.4, 3.8), "se_ferry", "Човен: наступний острівець / пірс (E)")
+		_add_interact_box(_active_root, ip + Vector3(0.0, 2.0, 0.0), Vector3(3.4, 3.6, 3.4), "se_brazier_%d" % bi, ConfigManager.t("d_se_brazier_prompt") % (bi + 1))
+		_add_interact_box(_active_root, ip + Vector3(-4.5, 1.8, 0.0), Vector3(3.8, 3.4, 3.8), "se_ferry", ConfigManager.t("d_se_ferry_next"))
 
 	# Beach Horse Slalom Flags along sandy shoreline (ride through all 5 on DesertHorse!)
 	_slalom_flags.clear()
@@ -432,7 +432,7 @@ func _hub_tick(delta: float) -> void:
 		if _fish_t <= 0.0:
 			_fish_state = 2; _fish_t = 2.2
 			AudioSfx.play_step("water")
-			if _manager: _manager.toast_requested.emit("КЛЮЄ! Тисни E ЗАРАЗ, щоб підсікти рибу!")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_se_fish_bite"))
 	elif _fish_state == 2:
 		_fish_t -= delta
 		if is_instance_valid(_bobber):
@@ -440,7 +440,7 @@ func _hub_tick(delta: float) -> void:
 		if _fish_t <= 0.0:
 			_fish_state = 0
 			if is_instance_valid(_bobber): _bobber.visible = false
-			if _manager: _manager.toast_requested.emit("Риба зірвалась! Закинь вудку ще раз.")
+			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_se_fish_lost"))
 	# Real spinning 3D Wheel of Fortune!
 	if _wheel_spinning and is_instance_valid(_wheel_node):
 		_wheel_node.rotate_x(_wheel_vel * delta)
@@ -450,7 +450,7 @@ func _hub_tick(delta: float) -> void:
 			AudioSfx.play_fanfare() if _wheel_prize >= 100 else AudioSfx.play_coin()
 			if _manager:
 				_manager.chips_awarded.emit(_wheel_prize)
-				_manager.toast_requested.emit("Колесо Фортуни зупинилося! +%d фішок!" % _wheel_prize)
+				_manager.toast_requested.emit(ConfigManager.t("d_se_wheel_win") % _wheel_prize)
 	# Nighttime Beach Disco pulsing RGB pavilion lanterns!
 	var is_disco: bool = (_manager != null and bool(_manager.is_desert_night_or_storm()))
 	var cnt_b := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
@@ -481,12 +481,53 @@ func _hub_tick(delta: float) -> void:
 					done_n += 1
 					(fl["node"] as Node3D).visible = false
 					AudioSfx.play_coin()
-					_manager.toast_requested.emit("Прапорець пляжного слалому %d/5!" % done_n)
+					_manager.toast_requested.emit(ConfigManager.t("d_se_slalom_flag") % done_n)
 			if done_n >= 5:
 				_slalom_done = true
 				_manager.chips_awarded.emit(160)
 				AudioSfx.play_fanfare()
-				_manager.toast_requested.emit("Пляжний слалом пройдено! +160 фішок!")
+				_manager.toast_requested.emit(ConfigManager.t("d_se_slalom_win"))
+
+
+func _capture_state() -> void:
+	var sf: Array[bool] = []
+	for fl: Dictionary in _slalom_flags:
+		sf.append(bool(fl["done"]))
+	_state = {
+		"lens_fixed": _lens_fixed,
+		"lens_step": _lens_step,
+		"braziers_lit": _braziers_lit.duplicate(),
+		"slalom_done": _slalom_done,
+		"slalom_flags_done": sf,
+	}
+
+
+func _restore_state() -> void:
+	_lens_fixed = bool(_state.get("lens_fixed", _lens_fixed))
+	_lens_step = int(_state.get("lens_step", _lens_step))
+	if is_instance_valid(_lh_beam):
+		_lh_beam.visible = _lens_fixed
+	if _state.has("braziers_lit") and _state["braziers_lit"] is Array:
+		var bl: Array = _state["braziers_lit"]
+		for bi in range(mini(3, bl.size())):
+			_braziers_lit[bi] = bool(bl[bi])
+			if _braziers_lit[bi] and bi < _brazier_flames.size() and is_instance_valid(_brazier_flames[bi]):
+				var fm := _brazier_flames[bi].material_override as StandardMaterial3D
+				if fm:
+					fm.albedo_color = Color(1.0, 0.56, 0.14); fm.emission_energy_multiplier = 4.2
+	_slalom_done = bool(_state.get("slalom_done", _slalom_done))
+	if _state.has("slalom_flags_done") and _state["slalom_flags_done"] is Array:
+		var sf: Array = _state["slalom_flags_done"]
+		for fi in range(mini(_slalom_flags.size(), sf.size())):
+			_slalom_flags[fi]["done"] = bool(sf[fi])
+			if bool(sf[fi]) and is_instance_valid(_slalom_flags[fi]["node"]):
+				(_slalom_flags[fi]["node"] as Node3D).visible = false
+	var cnt_b := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
+	if _lens_fixed and cnt_b >= 3 and is_instance_valid(_vip_yacht):
+		_yacht_t = 1.0
+		var wr_y := _find_waterline_r(_pier_dir)
+		_vip_yacht.position.x = _pier_dir.x * (wr_y + 62.0)
+		_vip_yacht.position.z = _pier_dir.y * (wr_y + 62.0)
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -497,7 +538,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		_lens_step += 1
 		if _lens_step < 3:
 			AudioSfx.play_ui_click()
-			return {"toast": "Шестерні лінзи маяка налаштовуються (%d/3)..." % _lens_step}
+			return {"toast": ConfigManager.t("d_se_lens_step") % _lens_step}
 		_lens_fixed = true
 		if is_instance_valid(_lh_beam): _lh_beam.visible = true
 		AudioSfx.play_fanfare()
@@ -505,7 +546,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	elif prop_id.begins_with("se_brazier_"):
 		var idx := int(prop_id.substr(11))
 		if idx >= 0 and idx < 3:
-			if _braziers_lit[idx]: return {"toast": "Вогнище #%d уже палає!" % (idx + 1)}
+			if _braziers_lit[idx]: return {"toast": ConfigManager.t("d_se_brazier_on") % (idx + 1)}
 			_braziers_lit[idx] = true
 			if idx < _brazier_flames.size():
 				var fm := _brazier_flames[idx].material_override as StandardMaterial3D
@@ -513,18 +554,18 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 					fm.albedo_color = Color(1.0, 0.56, 0.14); fm.emission_energy_multiplier = 4.2
 			AudioSfx.play_powerup()
 			var cnt := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
-			return {"chips": 45, "toast": "Вогнище #%d запалено! (%d/3)" % [idx + 1, cnt]}
+			return {"chips": 45, "toast": ConfigManager.t("d_se_brazier_lit") % [idx + 1, cnt]}
 	elif prop_id == "se_fish":
 		if _fish_state == 0:
 			if _fish_cd > 0.0: return {"toast": ConfigManager.t("d_se_fish_wait")}
 			_fish_state = 1; _fish_t = randf_range(1.6, 3.0)
 			if is_instance_valid(_bobber): _bobber.visible = true
 			AudioSfx.play_step("water")
-			return {"toast": "Вудку закинуто! Слідкуй за поплавком і чекай клювання..."}
+			return {"toast": ConfigManager.t("d_se_fish_cast")}
 		elif _fish_state == 1:
 			_fish_state = 0; _fish_cd = 1.0
 			if is_instance_valid(_bobber): _bobber.visible = false
-			return {"toast": "Занадто рано! Дочекайся, поки поплавок пірне!"}
+			return {"toast": ConfigManager.t("d_se_fish_early")}
 		else:
 			_fish_state = 0; _fish_cd = 1.5
 			if is_instance_valid(_bobber): _bobber.visible = false
@@ -538,17 +579,17 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		if _ferry_idx == 0:
 			player.global_position = _pier_center + Vector3(0.0, 1.8, 0.0)
 			AudioSfx.play_step("water")
-			return {"toast": "Човен причалив до Пірсу Оази!"}
+			return {"toast": ConfigManager.t("d_se_ferry_pier")}
 		var ip_f := _island_pts[_ferry_idx - 1]
 		player.global_position = ip_f + Vector3(0.0, 2.4, 0.0)
 		AudioSfx.play_step("water")
-		return {"toast": "Човен приплив до коралового острівця #%d!" % _ferry_idx}
+		return {"toast": ConfigManager.t("d_se_ferry_isle") % _ferry_idx}
 	elif prop_id == "se_wheel":
-		if _wheel_spinning: return {"toast": "Колесо вже крутиться!"}
+		if _wheel_spinning: return {"toast": ConfigManager.t("d_se_wheel_busy")}
 		_wheel_prize = [25, 50, 75, 100, 150, 200][randi() % 6]
 		_wheel_vel = randf_range(8.5, 12.5); _wheel_spinning = true
 		AudioSfx.play_ui_click()
-		return {"toast": "Колесо Фортуни запущено!"}
+		return {"toast": ConfigManager.t("d_se_wheel_go")}
 	elif prop_id == "se_seal_dock":
 		if _seal_claimed: return {"toast": ConfigManager.t("d_se_seal_done")}
 		var cnt := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
