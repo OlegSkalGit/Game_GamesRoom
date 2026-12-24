@@ -77,7 +77,7 @@ const HUB_SPECS: Dictionary = {
 	"ne": {
 		"id": "ne", "inner": false, "ang0": -PI * 0.5, "ang1": 0.0, "idx": 6,
 		"name_key": "hub_ne_name", "name_fb": "Хребет Вітрів і Планер-Парк",
-		"beacon": Vector3(1160.0, 54.0, -1160.0), "focus": Vector2(1420.0, -1400.0),
+		"beacon": Vector3(1176.0, 54.0, -1144.0), "focus": Vector2(1420.0, -1400.0),
 		"accent": Color(0.76, 0.92, 1.0), "seal": "seal_wind", "quest": "desert_ne", "reward": 500,
 		"has_reflection_probe": false, "title_pos": Vector3(1160.0, 54.0, -1160.0),
 		"geoglyph_pos": Vector3(1010.0, 22.0, -960.0), "geoglyph_sym": "≈"

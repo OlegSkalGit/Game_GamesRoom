@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
 
 // Ocean shader tuned to eliminate horizon Moire checkerboard patterns:
 // - Non-orthogonal wave vectors fading smoothly with camera distance
@@ -41,9 +41,9 @@ void fragment() {
 	float shore_band = shore_foam * (0.35 + 0.65 * surf_roll) * (0.50 + 0.50 * close_k);
 	float wave_crest = smoothstep(0.68, 1.25, w1 + w2) * 0.16 * wave_fade;
 
-	vec3 col_shallow = vec3(0.09, 0.64, 0.74);
-	vec3 col_mid = vec3(0.04, 0.36, 0.72);
-	vec3 col_deep = vec3(0.02, 0.21, 0.56);
+	vec3 col_shallow = vec3(0.08, 0.62, 0.78);
+	vec3 col_mid = vec3(0.05, 0.36, 0.76);
+	vec3 col_deep = vec3(0.03, 0.24, 0.60);
 	vec3 base_col = mix(col_shallow, col_mid, smoothstep(0.0, 0.50, offshore));
 	base_col = mix(base_col, col_deep, smoothstep(0.40, 1.0, offshore));
 
@@ -53,10 +53,12 @@ void fragment() {
 	}
 	base_col += vec3(0.24, 0.30, 0.34) * (wave_crest + shore_band * 0.85);
 
-	float light_k = mix(0.24, 1.0, clamp(day_k, 0.0, 1.0));
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.6);
-	ALBEDO = mix(base_col * light_k, horizon_tint, fresnel * 0.56);
+	float light_k = mix(0.42, 1.0, clamp(day_k, 0.0, 1.0));
+	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.2);
+	vec3 sea_col = mix(base_col * light_k, max(horizon_tint, vec3(0.12, 0.22, 0.38)), fresnel * 0.58);
+	ALBEDO = sea_col;
+	EMISSION = sea_col * mix(0.22, 0.06, clamp(day_k, 0.0, 1.0));
 	ROUGHNESS = mix(0.20, 0.08, offshore) + shore_band * 0.22;
-	SPECULAR = 0.76 * light_k;
-	ALPHA = mix(0.78, 1.0, smoothstep(0.02, 0.16, offshore));
+	SPECULAR = 0.78 * light_k;
+	ALPHA = mix(0.56, 1.0, smoothstep(0.03, 0.20, offshore));
 }

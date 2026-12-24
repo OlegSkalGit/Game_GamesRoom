@@ -6,7 +6,16 @@ extends DesertHubBase
 
 var _cores_found: Dictionary = {}
 var _radars_ok: Array[bool] = [false, false, false]
+var _radar_step: Array[int] = [0, 1, 2]
+var _radar_target: Array[int] = [2, 3, 1]
+var _radar_pivs: Array[Node3D] = []
 var _radar_beams: Array[MeshInstance3D] = []
+var _bouncer_pts: Array[Vector3] = []
+var _bounce_cd: float = 0.0
+var _drone_node: Node3D
+var _drone_ang: float = 0.0
+var _drone_caught: bool = false
+var _radio_idx: int = 0
 var _reactor_ready: bool = false
 var _bunker_exit_pos := Vector3(-865.0, 12.2, 35.0)
 
@@ -38,28 +47,38 @@ func _build_architecture() -> void:
 	_add_beam(_active_root, Vector3(-815.0, 16.5, -10.0), 190.0, 4.2, 11.0, Color(0.20, 0.98, 0.54), 0.38)
 	_add_light_anchor(Vector3(-815.0, 22.0, -10.0), Color(0.20, 0.98, 0.56), 5.2, 42.0)
 
-	# 3 Parabolic Radio Telescopes with support masts & feed horns on crater rim
+	# 3 Rotatable Parabolic Radio Telescopes aligning beams onto crashed UFO!
 	var r_pts: Array[Vector3] = [Vector3(-790, 32, -145), Vector3(-790, 32, 145), Vector3(-935, 33, 0)]
-	_radar_beams.clear()
+	_radar_beams.clear(); _radar_pivs.clear()
 	for i in range(3):
 		var rp := r_pts[i]
 		var rd := Node3D.new(); rd.position = rp; _active_root.add_child(rd)
 		_add_mesh_part(rd, _cyl_mesh(2.8, 4.2, 4.0, 8), carbon, Vector3(0, 2.0, 0))
 		_add_mesh_part(rd, _cyl_mesh(1.3, 2.2, 12.0, 10), steel, Vector3(0, 8.5, 0), Vector3.ZERO, true)
-		_add_mesh_part(rd, _cyl_mesh(10.5, 1.4, 4.0, 16), steel, Vector3(0, 14.5, 0), Vector3(32, 0, 0))
-		_add_mesh_part(rd, _cyl_mesh(0.25, 0.45, 7.5, 6), carbon, Vector3(0, 17.8, 3.8), Vector3(32, 0, 0))
-		_add_mesh_part(rd, _box_mesh(Vector3(1.2, 1.2, 1.2)), glow, Vector3(0, 20.8, 5.8))
+		var rpiv := Node3D.new(); rpiv.position = Vector3(0, 14.5, 0); rd.add_child(rpiv)
+		_add_mesh_part(rpiv, _cyl_mesh(10.5, 1.4, 4.0, 16), steel, Vector3.ZERO, Vector3(32, 0, 0))
+		_add_mesh_part(rpiv, _cyl_mesh(0.25, 0.45, 7.5, 6), carbon, Vector3(0, 3.3, 3.8), Vector3(32, 0, 0))
+		_add_mesh_part(rpiv, _box_mesh(Vector3(1.2, 1.2, 1.2)), glow, Vector3(0, 6.3, 5.8))
+		var b_len := rp.distance_to(Vector3(-815.0, 20.0, -10.0))
+		var beam := _add_beam(rpiv, Vector3.ZERO, b_len, 0.52, 1.15, Color(1.0, 0.68, 0.16), 0.42)
+		beam.position = Vector3(0.0, 0.0, -b_len * 0.5); beam.rotation_degrees = Vector3(90, 0, 0)
+		_radar_pivs.append(rpiv); _radar_beams.append(beam)
+		_apply_radar_orient(i)
 		_add_static_box_col(rd, Vector3(0, 5.5, 0), Vector3(4.5, 11.0, 4.5))
-		_add_interact_box(rd, Vector3(0, 2.4, 0), Vector3(5.6, 4.4, 5.6), "w_radar_%d" % i, ConfigManager.t("d_w_radar") % (i + 1))
-		var b_start := rp + Vector3(0, 13.5, 0)
-		var b_end := Vector3(-815.0, 20.0, -10.0)
-		var diff := b_end - b_start
-		var beam := _add_beam(_active_root, Vector3.ZERO, diff.length(), 0.55, 1.2, Color(0.28, 0.96, 1.0), 0.42)
-		beam.global_position = (b_start + b_end) * 0.5
-		beam.look_at_from_position((b_start + b_end) * 0.5, b_end, Vector3.UP)
-		beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
-		beam.visible = _radars_ok[i]
-		_radar_beams.append(beam)
+		_add_interact_box(rd, Vector3(0, 2.4, 0), Vector3(5.6, 4.4, 5.6), "w_radar_%d" % i, "Навести радар #%d на НЛО (E)" % (i + 1))
+
+	# 4 Gravity Bounce Pads launching player high toward levitating rock shards + flying Courier Drone!
+	_bouncer_pts.clear()
+	for bi in range(4):
+		var ba := float(bi) * TAU / 4.0 + PI * 0.25
+		var bp := Vector3(-790.0 + cos(ba) * 44.0, 10.6, sin(ba) * 44.0)
+		_add_mesh_part(_active_root, _cyl_mesh(3.2, 3.6, 0.55, 14), carbon, bp)
+		_add_mesh_part(_active_root, _torus_mesh(2.4, 2.9, 16, 6), glow, bp + Vector3(0, 0.35, 0))
+		_bouncer_pts.append(bp)
+	_drone_node = Node3D.new(); _drone_node.name = "CourierDrone"; _active_root.add_child(_drone_node)
+	_add_mesh_part(_drone_node, _box_mesh(Vector3(1.8, 0.65, 1.8)), steel, Vector3.ZERO)
+	_add_mesh_part(_drone_node, _torus_mesh(1.15, 1.38, 12, 5), glow, Vector3.ZERO)
+	_add_lamp_orb(_drone_node, Vector3(0, 0.65, 0), Color(0.24, 0.98, 0.64), 0.35, 3.4)
 
 	# 18 Levitating Crater Rock Shards spiraling above the bowl for low-gravity parkour
 	var b_mat := _make_matte("rock_cliff", Color(0.32, 0.28, 0.25), Vector3(0.5, 0.5, 0.5), 0.94, true)
@@ -123,9 +142,12 @@ func _build_interior(root: Node3D) -> void:
 		_add_mesh_part(room, _box_mesh(Vector3(1.8, 1.1, 0.14)), scr_c, Vector3(sx, 2.8, -8.42))
 	_add_mesh_part(room, _cyl_mesh(2.6, 2.8, 0.7, 14), dark_m, Vector3(0.0, 0.35, 0.0))
 	_add_mesh_part(room, _cyl_mesh(2.1, 2.1, 6.2, 14), glow_g, Vector3(0.0, 3.8, 0.0))
+	var core_sp := _add_mesh_part(room, _flat_prism_mesh(0.95, 0.15, 2.8, 6), scr_c, Vector3(0.0, 3.8, 0.0))
+	_anim_nodes.append({"node": core_sp, "kind": "spin", "spd": 1.25})
 	_add_mesh_part(room, _cyl_mesh(2.6, 2.6, 0.8, 14), dark_m, Vector3(0.0, 7.2, 0.0))
 	for px: float in [-6.5, 6.5]:
 		_add_mesh_part(room, _box_mesh(Vector3(4.5, 1.1, 1.6)), steel, Vector3(px, 0.55, 7.8))
+		_add_mesh_part(room, _box_mesh(Vector3(2.8, 0.12, 0.75)), scr_c, Vector3(px, 1.16, 7.6))
 	_add_crate(room, Vector3(18.0, 0.0, 7.0), 1.2, dark_m)
 	_add_crate(room, Vector3(19.6, 0.0, 6.8), 0.9, steel)
 	var occ := OccluderInstance3D.new(); var boc := BoxOccluder3D.new(); boc.size = Vector3(46, 9, 22); occ.occluder = boc; occ.position = Vector3(0, 4.5, 0); room.add_child(occ)
@@ -143,6 +165,41 @@ func is_player_indoors(p: Vector3) -> bool:
 	return in_airlock or in_camp or in_bunker
 
 
+func _apply_radar_orient(i: int) -> void:
+	var r_pts: Array[Vector3] = [Vector3(-790, 32, -145), Vector3(-790, 32, 145), Vector3(-935, 33, 0)]
+	var aim := Vector3(-815.0, 20.0, -10.0) - (r_pts[i] + Vector3(0, 14.5, 0))
+	var t_yaw := atan2(-aim.x, -aim.z)
+	_radar_pivs[i].rotation.y = t_yaw + float(_radar_step[i] - _radar_target[i]) * (PI * 0.5)
+	_radars_ok[i] = (_radar_step[i] == _radar_target[i])
+	var bm := _radar_beams[i].material_override as ShaderMaterial
+	if bm:
+		bm.set_shader_parameter("beam_color", Color(0.24, 0.98, 0.72) if _radars_ok[i] else Color(1.0, 0.62, 0.16))
+
+
+func _hub_tick(delta: float) -> void:
+	if _bounce_cd > 0.0:
+		_bounce_cd = maxf(0.0, _bounce_cd - delta)
+	var pl: Node3D = _manager._player if _manager else null
+	if pl and _bounce_cd <= 0.0:
+		for bp: Vector3 in _bouncer_pts:
+			if Vector2(pl.global_position.x - bp.x, pl.global_position.z - bp.z).length() < 3.4 and absf(pl.global_position.y - bp.y) < 2.2:
+				_bounce_cd = 0.65
+				pl.grant_air_impulse(Vector3(0.0, 20.5, 0.0))
+				AudioSfx.play_boost_whoosh()
+				break
+	if is_instance_valid(_drone_node) and not _drone_caught:
+		_drone_ang += delta * 0.85
+		var dp := Vector3(-790.0 + cos(_drone_ang) * 52.0, 16.5 + sin(_drone_ang * 2.3) * 3.8, sin(_drone_ang) * 52.0)
+		_drone_node.global_position = dp
+		_drone_node.rotation.y = -_drone_ang
+		if pl and pl.global_position.distance_to(dp) < 4.5:
+			_drone_caught = true; _drone_node.visible = false
+			AudioSfx.play_fanfare()
+			if _manager:
+				_manager.chips_awarded.emit(120)
+				_manager.toast_requested.emit("Дрон-кур’єр перехоплено! +120 фішок!")
+
+
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	var base := super.handle_interact(prop_id, player, quests)
 	if not base.is_empty(): return base
@@ -153,12 +210,12 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	elif prop_id.begins_with("w_radar_"):
 		var idx := int(prop_id.substr(8))
 		if idx >= 0 and idx < 3:
-			_radars_ok[idx] = true
-			if idx < _radar_beams.size(): _radar_beams[idx].visible = true
-			AudioSfx.play_powerup()
+			_radar_step[idx] = (_radar_step[idx] + 1) % 4
+			_apply_radar_orient(idx)
+			AudioSfx.play_ui_click()
 			var cnt := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
 			if cnt >= 3 and _cores_found.size() >= 5: _reactor_ready = true
-			return {"toast": ConfigManager.t("d_w_radar_ok") % [idx + 1, cnt]}
+			return {"toast": "Радар #%d: %s (%d/3)" % [idx + 1, "СІГНАЛ ЗАХОПЛЕНО!" if _radars_ok[idx] else "ще повернути", cnt]}
 	elif prop_id == "w_ufo_reactor":
 		var rc := (1 if _radars_ok[0] else 0) + (1 if _radars_ok[1] else 0) + (1 if _radars_ok[2] else 0)
 		if not _seal_claimed:
@@ -175,5 +232,17 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		player.global_position = _bunker_exit_pos
 		return {"toast": ConfigManager.t("d_w_bunker_out")}
 	elif prop_id == "w_radio_lore":
+		if _manager:
+			var unfound: Array[String] = []
+			for hid: String in DesertMath.HUB_IDS:
+				var h = _manager.get_hub(hid)
+				if h and not h.is_seal_claimed():
+					unfound.append(ConfigManager.t(str(h.spec["name_key"]), str(h.spec["name_fb"])))
+			if unfound.is_empty():
+				return {"toast": "РАДІО: Усі 8 Печаток зібрано! Золотий Атол чекає на південному сході!"}
+			var hint := unfound[_radio_idx % unfound.size()]
+			_radio_idx += 1
+			AudioSfx.play_tone(780.0, 0.14, "square", 920.0, 0.12)
+			return {"toast": "РАДІО-СКАН (%d/8): невідкрита Печатка у «%s»!" % [8 - unfound.size(), hint]}
 		return {"toast": ConfigManager.t("d_w_lore")}
 	return {}

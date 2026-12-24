@@ -1594,7 +1594,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	player._boundary_cd = 0.0
 	player._boundary_turn_t = 0.0
 	player._yaw = -PI * 0.5 # Facing East (+X toward ocean border)
-	var b_test_r := DesertMath.coast_radius(Vector2.RIGHT) + 92.0
+	var b_test_r := DesertMath.coast_radius(Vector2.RIGHT) + 280.0
 	player.global_position = Vector3(b_test_r, DesertMath.OCEAN_Y + 0.4, 0.0)
 	player.velocity = Vector3.ZERO
 	for _bf in range(52):

@@ -5,12 +5,20 @@ extends DesertHubBase
 ## 12 dune excavation amphoras, shaded colonnade board-game altars.
 
 var _obelisk_aligned: Array[bool] = [false, false, false]
+var _obelisk_step: Array[int] = [0, 2, 3]
+var _obelisk_target: Array[int] = [2, 0, 1]
 var _obelisk_beams: Array[MeshInstance3D] = []
+var _obelisk_pivs: Array[Node3D] = []
 var _sphinx_door: Node3D
 var _tomb_open: bool = false
 var _digs_done: Dictionary = {}
 var _sand_timer: float = 0.0
 var _sand_active: bool = false
+var _sand_slab: MeshInstance3D
+var _plate_done: Array[bool] = [false, false]
+var _plate_meshes: Array[MeshInstance3D] = []
+var _inner_gate: MeshInstance3D
+var _inner_gate_col: StaticBody3D
 var _tomb_exit_pos := Vector3(684.0, 24.4, 0.0)
 
 
@@ -75,9 +83,10 @@ func _build_architecture() -> void:
 		_add_crate(_active_root, Vector3(tx + 4.2, ty, tz), 1.0)
 		_add_brazier(_active_root, Vector3(tx - 4.5, ty, tz + (3.2 if tz < 0 else -3.2)), 0.9)
 
-	# 3 Crisp flat-faceted Square Granite Obelisks with bronze pedestals & sharp pyramidion tips
+	# 3 Rotatable Solar Mirror Obelisks with rotating beam heads targeting the Sphinx!
 	var ob_pts: Array[Vector3] = [Vector3(640, 31, -145), Vector3(640, 31, 145), Vector3(560, 27, 0)]
 	_obelisk_beams.clear()
+	_obelisk_pivs.clear()
 	for i in range(3):
 		var op := ob_pts[i]
 		var ob := Node3D.new(); ob.position = op; _active_root.add_child(ob)
@@ -86,17 +95,17 @@ func _build_architecture() -> void:
 		_add_mesh_part(ob, _flat_prism_mesh(2.6, 1.45, 21.0, 4), stone, Vector3(0, 14.5, 0), Vector3.ZERO, true)
 		_add_mesh_part(ob, _flat_prism_mesh(1.5, 0.02, 4.2, 4), gold, Vector3(0, 27.1, 0), Vector3.ZERO, true)
 		_add_static_box_col(ob, Vector3(0, 11.0, 0), Vector3(5.2, 22.0, 5.2))
-		_add_interact_box(ob, Vector3(0, 2.2, 0), Vector3(6.2, 4.6, 6.2), "e_obelisk_%d" % i, ConfigManager.t("d_e_obelisk") % (i + 1))
+		_add_interact_box(ob, Vector3(0, 2.2, 0), Vector3(6.2, 4.6, 6.2), "e_obelisk_%d" % i, "Повернути дзеркальний обеліск #%d (E)" % (i + 1))
 		_add_light_anchor(op + Vector3(0, 26.0, 0), Color(1.0, 0.82, 0.28), 3.4, 24.0)
-		var b_start := op + Vector3(0, 25.0, 0)
-		var b_end := Vector3(695.0, 39.0, 0.0)
-		var diff := b_end - b_start
-		var beam := _add_beam(_active_root, Vector3.ZERO, diff.length(), 0.7, 1.4, Color(1.0, 0.86, 0.28), 0.45)
-		beam.global_position = (b_start + b_end) * 0.5
-		beam.look_at_from_position((b_start + b_end) * 0.5, b_end, Vector3.UP)
-		beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
-		beam.visible = _obelisk_aligned[i]
+		var piv := Node3D.new(); piv.position = Vector3(0, 24.0, 0); ob.add_child(piv)
+		_add_mesh_part(piv, _box_mesh(Vector3(2.8, 2.2, 0.4)), gold, Vector3(0, 0, -2.0))
+		var b_len := op.distance_to(Vector3(695.0, 39.0, 0.0))
+		var beam := _add_beam(piv, Vector3.ZERO, b_len, 0.65, 1.35, Color(1.0, 0.86, 0.28), 0.48)
+		beam.position = Vector3(0.0, 0.0, -b_len * 0.5)
+		beam.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		_obelisk_pivs.append(piv)
 		_obelisk_beams.append(beam)
+		_apply_obelisk_orient(i)
 
 	# 12 Classical Temple Columns with square bases, capitals & cross lintels
 	for ci in range(6):
@@ -116,8 +125,9 @@ func _build_props_mm() -> void:
 	for bi in range(18):
 		var a := rng.randf() * TAU; var rr := rng.randf_range(120.0, 280.0)
 		var px := 720.0 + cos(a) * rr; var pz := sin(a) * rr
-		bone_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0.3)), Vector3(px, DesertMath.sample_desert_height(px, pz) + 0.3, pz)))
-	_populate_mm(_active_root, "AncientBones", _cyl_mesh(0.18, 0.24, 3.2, 6), PbrMat.make_shared("weathered_bone", Color(0.92, 0.88, 0.78)), bone_tfs, 220.0, false)
+		var sc := rng.randf_range(0.55, 0.92)
+		bone_tfs.append(Transform3D(Basis.from_euler(Vector3(PI * 0.5, rng.randf() * TAU, rng.randf_range(-0.18, 0.18))).scaled(Vector3.ONE * sc), Vector3(px, DesertMath.sample_desert_height(px, pz) + 0.12, pz)))
+	_populate_mm(_active_root, "AncientBones", _cyl_mesh(0.14, 0.18, 2.2, 6), PbrMat.make_shared("weathered_bone", Color(0.92, 0.88, 0.78)), bone_tfs, 220.0, false)
 
 	# 12 Excavation Amphoras in the dunes
 	var amp_mat := PbrMat.make_shared("travertine", Color(0.84, 0.58, 0.32), Vector3.ONE, 0.74, 0.05)
@@ -162,6 +172,28 @@ func _build_interior(root: Node3D) -> void:
 		var ox := -36.0 + float(oi) * 9.5
 		var oz := -11.5 if oi % 2 == 0 else 11.5
 		_add_mesh_part(room, _cyl_mesh(0.42, 0.70, 1.7, 8), amp_m, Vector3(ox, 0.85, oz))
+	# Multi-chamber labyrinth partition walls + 2 pressure plates + inner golden gate + descending sand trap + runic bridge!
+	var w_part1 := _add_mesh_part(room, _box_mesh(Vector3(1.2, 12.0, 18.0)), w_mat, Vector3(-18.0, 6.0, -5.0))
+	_add_static_box_col(room, Vector3(-18.0, 6.0, -5.0), Vector3(1.2, 12.0, 18.0))
+	var _w_part2 := _add_mesh_part(room, _box_mesh(Vector3(1.2, 12.0, 18.0)), w_mat, Vector3(-2.0, 6.0, 5.0))
+	_add_static_box_col(room, Vector3(-2.0, 6.0, 5.0), Vector3(1.2, 12.0, 18.0))
+	var _unused_wp := w_part1.name
+	_inner_gate = _add_mesh_part(room, _box_mesh(Vector3(1.2, 11.4, 14.0)), gold, Vector3(18.0, 5.7, 0.0))
+	_inner_gate_col = _add_static_box_col(room, Vector3(18.0, 5.7, 0.0), Vector3(1.4, 11.4, 14.0))
+	for px_z: float in [-10.0, 10.0]:
+		_add_mesh_part(room, _box_mesh(Vector3(1.4, 12.0, 7.0)), w_mat, Vector3(18.0, 6.0, px_z))
+		_add_static_box_col(room, Vector3(18.0, 6.0, px_z), Vector3(1.4, 12.0, 7.0))
+	_plate_meshes.clear()
+	for pi in range(2):
+		var pm := StandardMaterial3D.new(); pm.albedo_color = Color(0.86, 0.34, 0.14); pm.emission_enabled = true; pm.emission = Color(0.86, 0.34, 0.14); pm.emission_energy_multiplier = 1.6
+		var pp := Vector3(-10.0, 0.14, 9.0) if pi == 0 else Vector3(8.0, 0.14, -9.0)
+		_plate_meshes.append(_add_mesh_part(room, _box_mesh(Vector3(3.8, 0.28, 3.8)), pm, pp))
+	# Glowing runic safe-path stepping tiles leading to the Pharaoh's Sarcophagus
+	var rune_m := StandardMaterial3D.new(); rune_m.albedo_color = Color(0.26, 0.94, 1.0); rune_m.emission_enabled = true; rune_m.emission = Color(0.26, 0.94, 1.0); rune_m.emission_energy_multiplier = 1.8
+	for ri in range(5):
+		_add_mesh_part(room, _box_mesh(Vector3(2.4, 0.12, 2.4)), rune_m, Vector3(20.0 + float(ri) * 3.0, 0.08, -2.5 if ri % 2 == 0 else 2.5))
+	# Physically descending sand-trap ceiling slab over the middle chamber
+	_sand_slab = _add_mesh_part(room, _box_mesh(Vector3(36.0, 0.9, 26.0)), _make_matte("travertine", Color(0.76, 0.56, 0.30), Vector3(4, 4, 1), 0.95), Vector3(-2.0, 11.4, 0.0))
 	# Ornate Pharaoh Sarcophagus under 4-pillar golden canopy
 	var s_pos := Vector3(36.0, 0.0, 0.0)
 	_add_mesh_part(room, _box_mesh(Vector3(10.0, 0.8, 9.0)), f_mat, s_pos + Vector3(0, 0.4, 0))
@@ -189,12 +221,49 @@ func is_player_indoors(p: Vector3) -> bool:
 	return _interior_built and p.x >= 728.0 and p.x <= 824.0 and absf(p.z) <= 14.5 and p.y >= 7.0 and p.y <= 21.0
 
 
+func _apply_obelisk_orient(i: int) -> void:
+	if i < 0 or i >= _obelisk_pivs.size(): return
+	var ob_pts: Array[Vector3] = [Vector3(640, 31, -145), Vector3(640, 31, 145), Vector3(560, 27, 0)]
+	var aim_dir := Vector3(695.0, 39.0, 0.0) - (ob_pts[i] + Vector3(0, 24.0, 0))
+	var target_yaw := atan2(-aim_dir.x, -aim_dir.z)
+	var delta_step := (_obelisk_step[i] - _obelisk_target[i])
+	_obelisk_pivs[i].rotation.y = target_yaw + float(delta_step) * (PI * 0.5)
+	_obelisk_aligned[i] = (_obelisk_step[i] == _obelisk_target[i])
+	var bm := _obelisk_beams[i].material_override as ShaderMaterial
+	if bm:
+		bm.set_shader_parameter("beam_color", Color(0.28, 1.0, 0.62) if _obelisk_aligned[i] else Color(1.0, 0.72, 0.20))
+
+
 func _hub_tick(delta: float) -> void:
+	var pl: Node3D = _manager._player if _manager else null
+	if _interior_built and pl and is_player_indoors(pl.global_position):
+		var p_locs := [Vector3(766.0, 8.0, 9.0), Vector3(784.0, 8.0, -9.0)]
+		for pi in range(2):
+			if not _plate_done[pi] and Vector2(pl.global_position.x - p_locs[pi].x, pl.global_position.z - p_locs[pi].z).length() < 2.5:
+				_plate_done[pi] = true
+				AudioSfx.play_powerup()
+				var pm := _plate_meshes[pi].material_override as StandardMaterial3D
+				if pm:
+					pm.albedo_color = Color(0.22, 0.96, 0.48); pm.emission = Color(0.22, 0.96, 0.48)
+				if _manager:
+					_manager.toast_requested.emit("Натискна плита активована (%d/2)!" % ((1 if _plate_done[0] else 0) + (1 if _plate_done[1] else 0)))
+				if _plate_done[0] and _plate_done[1] and is_instance_valid(_inner_gate):
+					_inner_gate.visible = false
+					if is_instance_valid(_inner_gate_col):
+						_inner_gate_col.collision_layer = 0
+					AudioSfx.play_fanfare()
+					if _manager: _manager.toast_requested.emit("Золота брама гробниці відчинилася — рухайся по рунах до саркофага!")
 	if _sand_active:
 		_sand_timer -= delta
+		if is_instance_valid(_sand_slab):
+			var u := clampf(1.0 - _sand_timer / 45.0, 0.0, 1.0)
+			_sand_slab.position.y = lerpf(11.4, 2.2, u)
 		if _sand_timer <= 0.0:
 			_sand_active = false
-			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_e_timer_up"))
+			if is_instance_valid(_sand_slab): _sand_slab.position.y = 11.4
+			if pl and is_player_indoors(pl.global_position):
+				pl.global_position = _tomb_exit_pos
+			if _manager: _manager.toast_requested.emit("Пісок засипав зал! Тебе викинуло до Сфінкса.")
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -203,17 +272,17 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	if prop_id.begins_with("e_obelisk_"):
 		var idx := int(prop_id.substr(10))
 		if idx >= 0 and idx < 3:
-			_obelisk_aligned[idx] = true
-			if idx < _obelisk_beams.size():
-				_obelisk_beams[idx].visible = true
-			AudioSfx.play_powerup()
+			_obelisk_step[idx] = (_obelisk_step[idx] + 1) % 4
+			_apply_obelisk_orient(idx)
+			AudioSfx.play_ui_click()
 			var cnt := (1 if _obelisk_aligned[0] else 0) + (1 if _obelisk_aligned[1] else 0) + (1 if _obelisk_aligned[2] else 0)
 			if cnt >= 3 and not _tomb_open:
 				_tomb_open = true
 				if is_instance_valid(_sphinx_door): _sphinx_door.visible = false
 				AudioSfx.play_fanfare()
-				return {"chips": 80, "toast": ConfigManager.t("d_e_ob_all")}
-			return {"toast": ConfigManager.t("d_e_ob_one") % [idx + 1, cnt]}
+				return {"chips": 120, "toast": "Усі 3 сонячні промені зійшлися! Паща Сфінкса відчинена!"}
+			var status := "ЗАФІКСОВАНО НА СФІНКСІ!" if _obelisk_aligned[idx] else "повернуто (ще крутити)"
+			return {"toast": "Обеліск #%d: %s (%d/3)" % [idx + 1, status, cnt]}
 	elif prop_id == "e_sphinx_door":
 		if not _tomb_open:
 			return {"toast": ConfigManager.t("d_e_door_lock")}
@@ -235,6 +304,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		if _digs_done.has(prop_id):
 			return {"toast": ConfigManager.t("d_e_dig_done")}
 		_digs_done[prop_id] = true
+		if quests: quests.record_step("desert_relics", "relic_amphora")
 		AudioSfx.play_coin()
 		return {"chips": 35, "toast": ConfigManager.t("d_e_dig_ok")}
 	return {}

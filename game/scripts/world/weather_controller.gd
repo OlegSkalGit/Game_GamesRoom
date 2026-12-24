@@ -646,11 +646,11 @@ func _apply_visual_state(rate: float) -> void:
 			var day_w_now := clampf((sun_y_now + 0.02) / 0.26, 0.0, 1.0)
 			var twi_w_now := clampf(1.0 - absf(sun_y_now - 0.05) / 0.14, 0.0, 1.0)
 			var ov_now := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
-			var h_col := Color(0.06, 0.11, 0.22).lerp(Color(0.42, 0.74, 0.98), day_w_now)
-			h_col = h_col.lerp(Color(0.74, 0.46, 0.34), twi_w_now * 0.62)
-			h_col = h_col.lerp(Color(0.32, 0.38, 0.46), ov_now * 0.55)
+			var h_col := Color(0.14, 0.24, 0.40).lerp(Color(0.44, 0.76, 0.98), day_w_now)
+			h_col = h_col.lerp(Color(0.78, 0.48, 0.36), twi_w_now * 0.62)
+			h_col = h_col.lerp(Color(0.38, 0.46, 0.56), ov_now * 0.55)
 			if is_instance_valid(ocean_mat):
-				ocean_mat.set_shader_parameter("day_k", lerpf(0.22, 1.0, day_w_now) * lerpf(1.0, 0.72, ov_now))
+				ocean_mat.set_shader_parameter("day_k", lerpf(0.42, 1.0, day_w_now) * lerpf(1.0, 0.78, ov_now))
 				ocean_mat.set_shader_parameter("horizon_tint", Vector3(h_col.r, h_col.g, h_col.b))
 			if water_material:
 				water_material.set_shader_parameter("sky_tint", h_col)

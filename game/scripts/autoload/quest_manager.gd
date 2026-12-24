@@ -125,6 +125,27 @@ var quests: Array[Dictionary] = [
 		"reward": 2000,
 		"targets": ["seal_speed", "seal_sun", "seal_earth", "seal_gravity", "seal_tide", "seal_storm", "seal_wind", "seal_mirage", "atoll_crown"],
 		"done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_caravan", "title": "Великий Караванний Шлях",
+		"desc": "Активуйте всі 8 маяків-телепортів у хабах пустелі",
+		"reward": 600,
+		"targets": ["beacon_s", "beacon_e", "beacon_n", "beacon_w", "beacon_se", "beacon_sw", "beacon_ne", "beacon_nw"],
+		"done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_explorer", "title": "Натураліст Пустелі",
+		"desc": "Відвідайте всі 4 біоми життя: Дюна-Дром, Некрополь, Червоні Меси й Оазу",
+		"reward": 400,
+		"targets": ["biome_s", "biome_e", "biome_n", "biome_se"],
+		"done_steps": {}, "completed": false
+	},
+	{
+		"id": "desert_relics", "title": "Мисливець за Реліквіями",
+		"desc": "Зберіть 4 дари пустелі: амфору (Схід), самородок (Північ), скриню корсарів (ПдЗх), дзвіночок вітрів (ПнСх)",
+		"reward": 500,
+		"targets": ["relic_amphora", "relic_gold", "relic_chest", "relic_chime"],
+		"done_steps": {}, "completed": false
 	}
 ]
 

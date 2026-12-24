@@ -182,8 +182,8 @@ func _get_world_horiz_bounds() -> Vector2:
 	var t := clampf((global_position.y - 270.0) / (332.0 - 270.0), 0.0, 1.0)
 	var r2 := Vector2(global_position.x, global_position.z)
 	var dir := r2.normalized() if r2.length_squared() > 0.01 else Vector2.RIGHT
-	var ocean_trigger := DesertMath.coast_radius(dir) + 88.0
-	var ocean_clamp := ocean_trigger + 16.0
+	var ocean_trigger := DesertMath.coast_radius(dir) + 275.0
+	var ocean_clamp := ocean_trigger + 18.0
 	return Vector2(
 		lerpf(ocean_trigger, COMET_BOUND_TRIGGER, t),
 		lerpf(ocean_clamp, COMET_BOUND_CLAMP, t)

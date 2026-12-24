@@ -8,6 +8,8 @@ extends Node3D
 ## steering wheel, and soft radial contact shadow.
 
 signal exit_requested
+signal valley_entry_blocked
+signal jump_landed(dist: float, peak_height: float)
 
 const MAX_SPEED_SAND := 38.0
 const MAX_SPEED_SALT := 58.0
@@ -30,6 +32,9 @@ var _cam_idle_t: float = 0.0
 var _height_fn: Callable = Callable()
 var _peak_speed: float = 0.0
 var _enter_lock_ms: int = 0
+var _air_start_pos: Vector3 = Vector3.ZERO
+var _air_peak_y: float = 0.0
+var _prev_airborne: bool = false
 
 var _cam: Camera3D
 var _body_pivot: Node3D
@@ -561,7 +566,10 @@ func exit_vehicle() -> Vector3:
 	_dust_fx.emitting = false
 	set_physics_process(false)
 	AudioSfx.set_race_audio_state(false)
-	return global_position + global_transform.basis.x * 2.4 + Vector3(0.0, 0.35, 0.0)
+	var ep := global_position + global_transform.basis.x * 2.4 + Vector3(0.0, 0.35, 0.0)
+	var gy := _sample_y(ep.x, ep.z, global_position.y)
+	ep.y = maxf(ep.y, gy + 0.15)
+	return ep
 
 
 func get_speed() -> float:
@@ -628,24 +636,38 @@ func _physics_process(delta: float) -> void:
 
 	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	var fwd_spd := _vel.dot(fwd)
-	var accel := (28.0 if boost else (22.0 if on_salt else 18.0)) * throttle
-	fwd_spd += accel * delta
-	var drag := 0.90 if on_salt else 1.45
-	if absf(throttle) < 0.05:
-		fwd_spd *= maxf(0.0, 1.0 - drag * delta)
-	fwd_spd = clampf(fwd_spd, -14.0, max_spd)
-
-	var turn_k := clampf(absf(fwd_spd) / 6.5, 0.0, 1.0) * (1.0 if fwd_spd >= -0.1 else -1.0)
-	_yaw += steer * 2.05 * turn_k * delta
-	_steer_ang = lerpf(_steer_ang, steer * 0.42, clampf(delta * 10.0, 0.0, 1.0))
-	fwd = Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-	var lat := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-	var lat_v := _vel.dot(lat) * maxf(0.0, 1.0 - (5.8 if on_salt else 4.2) * delta)
-	_vel.x = fwd.x * fwd_spd + lat.x * lat_v
-	_vel.z = fwd.z * fwd_spd + lat.z * lat_v
+	if not _airborne:
+		var accel := (28.0 if boost else (22.0 if on_salt else 18.0)) * throttle
+		fwd_spd += accel * delta
+		var drag := 0.90 if on_salt else 1.45
+		if absf(throttle) < 0.05:
+			fwd_spd *= maxf(0.0, 1.0 - drag * delta)
+		fwd_spd = clampf(fwd_spd, -14.0, max_spd)
+		var turn_k := clampf(absf(fwd_spd) / 6.5, 0.0, 1.0) * (1.0 if fwd_spd >= -0.1 else -1.0)
+		_yaw += steer * 2.05 * turn_k * delta
+		_steer_ang = lerpf(_steer_ang, steer * 0.42, clampf(delta * 10.0, 0.0, 1.0))
+		fwd = Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+		var lat := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+		var lat_v := _vel.dot(lat) * maxf(0.0, 1.0 - (5.8 if on_salt else 4.2) * delta)
+		_vel.x = fwd.x * fwd_spd + lat.x * lat_v
+		_vel.z = fwd.z * fwd_spd + lat.z * lat_v
+	else:
+		# Lock steering & horizontal thrust completely in midair (no turning mid-jump!)
+		_steer_ang = lerpf(_steer_ang, 0.0, clampf(delta * 6.0, 0.0, 1.0))
 
 	# Move & align cleanly to desert/valley ground height (supports dune jumps!)
 	var next_p := global_position + _vel * delta
+	# Auto-dismount when attempting to drive into the central Valley box (prevents Valley fall-through!)
+	var d_cur := maxf(absf(global_position.x), absf(global_position.z))
+	var d_next := maxf(absf(next_p.x), absf(next_p.z))
+	if d_next < 252.0 and d_next < d_cur:
+		_vel = Vector3.ZERO
+		if d_cur >= 250.5:
+			var push_out := Vector2(global_position.x, global_position.z).normalized() * 2.2
+			global_position.x += push_out.x
+			global_position.z += push_out.y
+		valley_entry_blocked.emit()
+		return
 	# Solid horizontal obstacle collision (trees, cacti, cairns, posts, buildings, rocks, camels)
 	if is_inside_tree() and get_world_3d():
 		var sq := PhysicsShapeQueryParameters3D.new()
@@ -683,16 +705,26 @@ func _physics_process(delta: float) -> void:
 	var gy := _sample_y(next_p.x, next_p.z, next_p.y)
 	var g_norm := DesertMath.sample_desert_normal(next_p.x, next_p.z, 2.2) if not DesertMath.is_in_valley_box(next_p.x, next_p.z) else Vector3.UP
 	if next_p.y <= gy + 0.25 and _vel.y <= 1.2:
+		if _prev_airborne:
+			var j_dist := Vector2(next_p.x - _air_start_pos.x, next_p.z - _air_start_pos.z).length()
+			var j_h := maxf(0.0, _air_peak_y - _air_start_pos.y)
+			if j_dist >= 8.0 and j_h >= 1.2:
+				jump_landed.emit(j_dist, j_h)
 		if _airborne and _vel.y < -5.5:
 			AudioSfx.play_car_bump(clampf(-_vel.y / 18.0, 0.2, 0.9))
 		next_p.y = gy
 		_vel.y = maxf(0.0, fwd.dot(Vector3(g_norm.x, 0.0, g_norm.z)) * -absf(fwd_spd) * 0.45)
 		_airborne = false
 	else:
+		if not _prev_airborne:
+			_air_start_pos = global_position
+			_air_peak_y = global_position.y
+		_air_peak_y = maxf(_air_peak_y, next_p.y)
 		_vel.y -= 17.5 * delta
 		_airborne = true
 		if next_p.y < gy:
 			next_p.y = gy; _vel.y = 0.0; _airborne = false
+	_prev_airborne = _airborne
 
 	global_position = next_p
 	var spd_now := Vector2(_vel.x, _vel.z).length()

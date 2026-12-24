@@ -178,6 +178,10 @@ func _ready() -> void:
 		dm.desert_hub_changed.connect(func(_hid: String, hname: String): _show_toast(hname))
 		if dm.get_buggy():
 			dm.get_buggy().exit_requested.connect(_exit_buggy)
+			dm.get_buggy().valley_entry_blocked.connect(func():
+				_exit_buggy()
+				_show_toast("В’їзд у центральну локацію на багі заборонено — автоматична висадка!")
+			)
 		if dm.get_horse():
 			dm.get_horse().exit_requested.connect(_exit_horse)
 
@@ -1647,7 +1651,9 @@ func _on_interact_prop_requested(prop_id: String) -> void:
 			elif prop_id.begins_with("desert_altar_"):
 				_open_minigame_world(prop_id.substr(13), null, false)
 			elif (prop_id.begins_with("hub_beacon_") or prop_id.begins_with("desert_") or prop_id.begins_with("s_") or prop_id.begins_with("e_") or prop_id.begins_with("n_") or prop_id.begins_with("w_") or prop_id.begins_with("se_") or prop_id.begins_with("sw_") or prop_id.begins_with("ne_") or prop_id.begins_with("nw_")) and _world and _world.desert_manager:
-				_world.desert_manager.handle_interact(prop_id, _player, _quests)
+				var dres: Dictionary = _world.desert_manager.handle_interact(prop_id, _player, _quests)
+				if str(dres.get("open_game", "")) != "":
+					_open_minigame_world(str(dres["open_game"]), null, false)
 			elif prop_id.begins_with("lab_game_altar_") and _world and _world.labyrinth and _world.labyrinth.has_method("activate_game_altar"):
 				var lres: Dictionary = _world.labyrinth.activate_game_altar(prop_id, _player)
 				if lres.is_empty():

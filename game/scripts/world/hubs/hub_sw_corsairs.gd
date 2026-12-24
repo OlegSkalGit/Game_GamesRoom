@@ -10,6 +10,10 @@ var _grotto_open: bool = false
 var _grotto_wall: MeshInstance3D
 var _chests_found: Dictionary = {}
 var _chest_pts: Array[Vector3] = []
+var _buoys: Array[Dictionary] = []
+var _cannon_yaw: float = 0.0
+var _cannon_piv: Node3D
+var _balls: Array[Dictionary] = []
 var _ping_t: float = 0.0
 var _cannon_hits: int = 0
 var _ship_specs: Array[Dictionary] = []
@@ -100,7 +104,7 @@ func _build_galleon(parent: Node3D, masts: int, idx: int, hull_mat: Material, tr
 func _build_architecture() -> void:
 	_ensure_ship_coords()
 	var stone := _make_matte("travertine", Color(0.82, 0.68, 0.48), Vector3(0.35, 0.35, 0.35), 0.94, true)
-	var hull_wood := PbrMat.make_shared("wood_planks_dirt", Color(0.68, 0.46, 0.28), Vector3(3, 2, 1), 0.88, 0.0)
+	var hull_wood := PbrMat.make_shared("wood_planks_dirt", Color(0.76, 0.56, 0.36), Vector3(3, 2, 1), 0.86, 0.0)
 	var trim_wood := PbrMat.make_shared("wood_planks_dirt", Color(0.44, 0.30, 0.18), Vector3(2, 2, 1), 0.90, 0.0)
 	var sail_mat := PbrMat.make_shared("denim_fabric", Color(0.84, 0.78, 0.64), Vector3(2, 2, 1), 0.92, 0.0)
 	var rust := PbrMat.make_shared("rusted_iron", Color(0.54, 0.34, 0.24), Vector3(2, 2, 1), 0.68, 0.72)
@@ -114,8 +118,8 @@ func _build_architecture() -> void:
 	# Rear sheltered Captain's Hall inside the courtyard
 	var hall := Node3D.new(); hall.name = "CaptainsHall"; hall.position = Vector3(0.0, 0.0, -11.5); fort.add_child(hall)
 	_build_hollow_room(hall, Vector3(22.0, 6.4, 11.0), 0.7, 3.8, 3.8, "+z", stone, hull_wood, trim_wood, true)
-	_add_mesh_part(hall, _box_mesh(Vector3(5.6, 1.0, 2.2)), trim_wood, Vector3(0.0, 0.5, -1.5))
-	_add_lamp_orb(hall, Vector3(0.0, 1.25, -1.5), Color(1.0, 0.78, 0.34), 0.24, 3.2)
+	_add_mesh_part(hall, _box_mesh(Vector3(5.6, 1.0, 1.6)), trim_wood, Vector3(0.0, 0.5, -3.2))
+	_add_lamp_orb(hall, Vector3(0.0, 1.25, -3.2), Color(1.0, 0.78, 0.34), 0.24, 3.2)
 	_add_crate(hall, Vector3(-7.5, 0.0, -2.5), 1.2, hull_wood)
 	_add_barrel(hall, Vector3(8.0, 0.0, -2.5), trim_wood)
 	# Courtyard props: stacked crates, cannonballs, gunpowder barrels, campfire & wall torches
@@ -135,14 +139,27 @@ func _build_architecture() -> void:
 		_add_mesh_part(fort, _box_mesh(Vector3(2.8, 2.2, 1.4)), stone, Vector3(bo, 11.5, -18.5))
 		_add_mesh_part(fort, _box_mesh(Vector3(1.4, 2.2, 2.8)), stone, Vector3(-18.5, 11.5, bo))
 		_add_mesh_part(fort, _box_mesh(Vector3(1.4, 2.2, 2.8)), stone, Vector3(18.5, 11.5, bo))
-	# Coastal cannon + pennant flagpole + beach wreck camp
-	_add_mesh_part(fort, _cyl_mesh(0.95, 1.25, 8.8, 10), rust, Vector3(-12, 12.2, 15), Vector3(14, 42, 0))
+	# Controllable coastal cannon mounted cleanly atop SW watch turret (unobstructed arc over SW bay!)
+	_cannon_piv = Node3D.new(); _cannon_piv.position = Vector3(-18.5, 18.2, 18.5); fort.add_child(_cannon_piv)
+	_add_mesh_part(_cannon_piv, _cyl_mesh(0.95, 1.25, 8.8, 10), rust, Vector3.ZERO, Vector3(-76, 0, 0))
+	_cannon_piv.rotation_degrees.y = 135.0
+	_buoys.clear()
+	var bay_dir := Vector2(-1.0, 1.0).normalized()
+	var bay_r := _find_waterline_r(bay_dir)
+	var b_perp := Vector2(-bay_dir.y, bay_dir.x)
+	var buoy_m := _make_matte("velvet_crimson", Color(0.92, 0.24, 0.16), Vector3.ONE, 0.65)
+	for bi in range(5):
+		var lat := lerpf(-62.0, 62.0, float(bi) / 4.0)
+		var rr := bay_r + 36.0 + float(bi % 2) * 28.0
+		var bp := Vector3(bay_dir.x * rr + b_perp.x * lat, DesertMath.OCEAN_Y + 1.2, bay_dir.y * rr + b_perp.y * lat)
+		var b_mi := _add_mesh_part(_active_root, _cyl_mesh(1.4, 2.6, 3.6, 8), buoy_m, bp)
+		_buoys.append({"pos": bp, "node": b_mi, "hit": false})
 	_add_mesh_part(fort, _cyl_mesh(0.18, 0.25, 16.0, 6), trim_wood, Vector3(18.5, 23.0, -18.5))
 	_add_mesh_part(fort, _box_mesh(Vector3(6.8, 3.6, 0.2)), flag_m, Vector3(22.0, 28.5, -18.5))
 	_add_light_anchor(Vector3(-1280, fort_y + 4.5, 1268), Color(1.0, 0.74, 0.30), 4.6, 26.0)
 	_add_light_anchor(Vector3(-1280, fort_y + 13.0, 1280), Color(1.0, 0.66, 0.28), 4.0, 30.0)
 
-	# 4 Beached Multi-Part Galleons perched along real Skeleton Coast shoreline + surf
+	# 4 Beached Multi-Part Galleons perched along real Skeleton Coast shoreline + walkable gangplanks to #0 & #1!
 	for si in range(_ship_specs.size()):
 		var sd := _ship_specs[si]
 		var sh := Node3D.new(); sh.name = "Shipwreck_%d" % si
@@ -150,6 +167,15 @@ func _build_architecture() -> void:
 		sh.rotation_degrees = sd["rot"] as Vector3
 		_active_root.add_child(sh)
 		_build_galleon(sh, int(sd["masts"]), si, hull_wood, trim_wood, sail_mat, rust)
+		if si < 2:
+			var deck_pt := sh.position + Vector3(0.0, 5.4, 0.0)
+			var shore_dir := Vector2(sh.position.x, sh.position.z).normalized()
+			var shore_pt := Vector3(sh.position.x - shore_dir.x * 16.0, maxf(DesertMath.sample_desert_height(sh.position.x - shore_dir.x * 16.0, sh.position.z - shore_dir.y * 16.0), 0.4), sh.position.z - shore_dir.y * 16.0)
+			var g_len := shore_pt.distance_to(deck_pt)
+			var gp := Node3D.new(); gp.position = (shore_pt + deck_pt) * 0.5; _active_root.add_child(gp)
+			gp.look_at(deck_pt, Vector3.UP)
+			_add_mesh_part(gp, _box_mesh(Vector3(3.2, 0.4, g_len)), hull_wood, Vector3.ZERO)
+			_add_static_box_col(gp, Vector3.ZERO, Vector3(3.4, 0.45, g_len))
 
 	# Sealed Sea Grotto entrance
 	var gy := maxf(DesertMath.sample_desert_height(-1560.0, 1340.0), 1.0)
@@ -177,10 +203,11 @@ func _build_props_mm() -> void:
 
 func _build_interactives() -> void:
 	var fy := DesertMath.sample_desert_height(-1280.0, 1280.0)
-	_add_interact_box(_active_root, Vector3(-1292.0, fy + 12.0, 1295.0), Vector3(4.2, 4.2, 4.2), "sw_cannon", ConfigManager.t("d_sw_cannon"))
-	_add_altar(Vector3(-1271.0, fy, 1286.0), "desert_altar_battleship", ConfigManager.t("d_alt_battleship"), Color(0.95, 0.66, 0.24))
-	_add_altar(Vector3(-1280.0, fy, 1290.0), "desert_altar_solitaire", ConfigManager.t("d_alt_solitaire"), Color(0.28, 0.88, 0.56))
-	_add_altar(Vector3(-1289.0, fy, 1286.0), "desert_altar_bullscows", ConfigManager.t("d_alt_bullscows"), Color(0.92, 0.36, 0.28))
+	_add_interact_box(_active_root, Vector3(-1298.5, fy + 18.2, 1298.5), Vector3(4.6, 4.6, 4.6), "sw_cannon", "Вистрілити з гармати (балістика)")
+	_add_interact_box(_active_root, Vector3(-1294.5, fy + 18.2, 1294.5), Vector3(3.4, 3.4, 3.4), "sw_cannon_aim", "Повернути гармату по азимуту (E)")
+	_add_altar(Vector3(-1286.0, fy, 1269.0), "desert_altar_battleship", ConfigManager.t("d_alt_battleship"), Color(0.95, 0.66, 0.24))
+	_add_altar(Vector3(-1280.0, fy, 1269.2), "desert_altar_solitaire", ConfigManager.t("d_alt_solitaire"), Color(0.28, 0.88, 0.56))
+	_add_altar(Vector3(-1274.0, fy, 1269.0), "desert_altar_bullscows", ConfigManager.t("d_alt_bullscows"), Color(0.92, 0.36, 0.28))
 
 
 func _build_interior(root: Node3D) -> void:
@@ -190,14 +217,29 @@ func _build_interior(root: Node3D) -> void:
 	var gold := _make_gold()
 	var room := Node3D.new(); room.name = "SeaGrottoHall"; room.position = base; root.add_child(room)
 	_build_hollow_room(room, Vector3(38.0, 12.0, 34.0), 1.0, 0.0, 0.0, "none", rock, rock, rock, true)
-	# Smuggling wooden jetty, braziers, barrels, crates, treasure hoard & skulls
-	_add_mesh_part(room, _box_mesh(Vector3(24.0, 0.45, 6.2)), wood_d, Vector3(2.0, 0.32, 0.0))
+	# Brighter smuggling wooden jetty + detailed Pirate Flagship wreck inside subterranean sea grotto!
+	var plank_l := _make_matte("wood_planks_dirt", Color(0.68, 0.48, 0.30), Vector3(3, 2, 1), 0.88)
+	_add_mesh_part(room, _box_mesh(Vector3(24.0, 0.45, 6.2)), plank_l, Vector3(2.0, 0.32, 0.0))
 	for px: float in [-8.0, 0.0, 8.0]:
 		_add_brazier(room, Vector3(px, 0.4, -5.0), 0.95)
 		_add_brazier(room, Vector3(px, 0.4, 5.0), 0.95)
-	_add_crate(room, Vector3(-12.5, 0.0, -7.0), 1.2, wood_d)
+	_add_crate(room, Vector3(-12.5, 0.0, -7.0), 1.2, plank_l)
 	_add_barrel(room, Vector3(-11.0, 0.0, 8.0), wood_d)
 	_add_mesh_part(room, _box_mesh(Vector3(3.4, 2.0, 2.0)), gold, Vector3(-10, 1.0, 0))
+	for gi in range(6):
+		var ga := float(gi) * TAU / 6.0
+		_add_mesh_part(room, _cyl_mesh(0.32, 0.32, 0.14, 8), gold, Vector3(-10 + cos(ga) * 2.2, 0.55, sin(ga) * 1.9))
+	# Multi-part Pirate Flagship inside subterranean sea grotto!
+	var ship := Node3D.new(); ship.position = Vector3(-1.5, 0.0, -9.5); room.add_child(ship)
+	_add_mesh_part(ship, _box_mesh(Vector3(14.0, 3.0, 5.4)), plank_l, Vector3(0.0, 1.6, 0.0))
+	_add_mesh_part(ship, _flat_prism_mesh(2.3, 0.35, 3.8, 4), plank_l, Vector3(8.8, 1.9, 0.0), Vector3(0, 45, -90))
+	_add_mesh_part(ship, _box_mesh(Vector3(4.6, 2.6, 5.2)), wood_d, Vector3(-5.2, 3.8, 0.0))
+	_add_mesh_part(ship, _box_mesh(Vector3(14.4, 0.4, 5.8)), gold, Vector3(0.0, 3.2, 0.0))
+	_add_mesh_part(ship, _cyl_mesh(0.24, 0.34, 9.6, 8), wood_d, Vector3(0.5, 6.2, 0.0))
+	_add_mesh_part(ship, _cyl_mesh(0.14, 0.16, 7.6, 6), wood_d, Vector3(0.5, 7.8, 0.35), Vector3(0, 90, 90))
+	_add_mesh_part(ship, _box_mesh(Vector3(0.22, 4.2, 6.8)), _make_matte("denim_fabric", Color(0.88, 0.82, 0.70), Vector3.ONE, 0.90), Vector3(0.95, 7.2, 0.0))
+	_add_lamp_orb(ship, Vector3(-7.6, 4.8, 0.0), Color(1.0, 0.76, 0.28), 0.32, 3.4)
+	_add_light_anchor(base + Vector3(2.0, 7.5, -5.0), Color(1.0, 0.76, 0.36), 4.6, 28.0)
 	var sk_sc := load("res://assets/models/generated/labyrinth/skull.glb") as PackedScene
 	if sk_sc:
 		for si in range(3):
@@ -218,16 +260,44 @@ func is_player_indoors(p: Vector3) -> bool:
 
 
 func _hub_tick(delta: float) -> void:
-	var pl: Node3D = _manager._player if _manager else null
+	# Active ballistic cannonballs!
+	var i := _balls.size() - 1
+	while i >= 0:
+		var b: Dictionary = _balls[i]
+		var n := b["node"] as Node3D
+		var v: Vector3 = b["vel"]
+		v.y -= 28.0 * delta
+		b["vel"] = v
+		n.global_position += v * delta
+		var bp := n.global_position
+		var hit_buoy := false
+		for by: Dictionary in _buoys:
+			if not bool(by["hit"]) and bp.distance_to(by["pos"] as Vector3) < 8.5:
+				by["hit"] = true
+				(by["node"] as Node3D).visible = false
+				hit_buoy = true
+				AudioSfx.play_thunder()
+				if _manager:
+					_manager.chips_awarded.emit(65)
+					_manager.toast_requested.emit("Пряме влучання в буй! +65 фішок!")
+				break
+		if hit_buoy or bp.y <= DesertMath.OCEAN_Y:
+			if not hit_buoy: AudioSfx.play_step("water")
+			n.queue_free()
+			_balls.remove_at(i)
+		i -= 1
+
+	# Audio metal detector works on foot, buggy, AND horse!
+	var pl: Node3D = _manager._buggy if (_manager and _manager._buggy and _manager._buggy.active) else (_manager._horse if (_manager and _manager._horse and _manager._horse.active) else (_manager._player if _manager else null))
 	if pl == null: return
 	var best_d := 999.0
-	for i in range(_chest_pts.size()):
-		if _chests_found.has("sw_chest_%d" % i): continue
-		best_d = minf(best_d, pl.global_position.distance_to(_chest_pts[i]))
-	if best_d < 36.0:
+	for ci in range(_chest_pts.size()):
+		if _chests_found.has("sw_chest_%d" % ci): continue
+		best_d = minf(best_d, pl.global_position.distance_to(_chest_pts[ci]))
+	if best_d < 38.0:
 		_ping_t -= delta
 		if _ping_t <= 0.0:
-			_ping_t = lerpf(0.22, 1.35, clampf(best_d / 36.0, 0.0, 1.0))
+			_ping_t = lerpf(0.22, 1.35, clampf(best_d / 38.0, 0.0, 1.0))
 			AudioSfx.play_tone(1280.0, 0.05, "sine", 1420.0, 0.09)
 
 
@@ -238,14 +308,28 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		_maps_found[prop_id] = true
 		AudioSfx.play_coin()
 		return {"chips": 45, "toast": ConfigManager.t("d_sw_map_ok") % _maps_found.size()}
+	elif prop_id == "sw_cannon_aim":
+		_cannon_yaw = fmod(_cannon_yaw + 15.0, 60.0)
+		var deg := 105.0 + _cannon_yaw
+		if is_instance_valid(_cannon_piv):
+			_cannon_piv.rotation_degrees.y = deg
+		AudioSfx.play_ui_click()
+		return {"toast": "Кут гармати: %.0f°" % (_cannon_yaw - 30.0)}
 	elif prop_id == "sw_cannon":
 		AudioSfx.play_thunder()
 		_cannon_hits += 1
+		# Launch visible ballistic cannonball along aimed azimuth toward SW bay!
+		var ang := deg_to_rad(105.0 + _cannon_yaw)
+		var dir := Vector3(-sin(ang), 0.34, -cos(ang)).normalized()
+		var sp := SphereMesh.new(); sp.radius = 0.72; sp.height = 1.44; sp.radial_segments = 8; sp.rings = 5
+		var bm := _add_mesh_part(_active_root, sp, _make_matte("iron_wrought", Color(0.14, 0.14, 0.16), Vector3.ONE, 0.55), Vector3.ZERO)
+		bm.global_position = (_cannon_piv.global_position if is_instance_valid(_cannon_piv) else Vector3(-1298.5, 44.0, 1298.5)) + dir * 4.5
+		_balls.append({"node": bm, "vel": dir * 115.0})
 		if not _grotto_open:
 			_grotto_open = true
 			if is_instance_valid(_grotto_wall): _grotto_wall.visible = false
 			return {"chips": 80, "toast": ConfigManager.t("d_sw_cannon_open")}
-		return {"chips": 25, "toast": ConfigManager.t("d_sw_cannon_hit")}
+		return {"toast": "ЗАЛП! Ядро полетіло по буях!"}
 	elif prop_id == "sw_grotto_in":
 		if not _grotto_open: return {"toast": ConfigManager.t("d_sw_grotto_lock")}
 		_ensure_interior_built()
@@ -261,6 +345,7 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	elif prop_id.begins_with("sw_chest_"):
 		if _chests_found.has(prop_id): return {"toast": ConfigManager.t("d_sw_chest_done")}
 		_chests_found[prop_id] = true
+		if quests: quests.record_step("desert_relics", "relic_chest")
 		AudioSfx.play_coin()
 		return {"chips": 55, "toast": ConfigManager.t("d_sw_chest_ok")}
 	return {}

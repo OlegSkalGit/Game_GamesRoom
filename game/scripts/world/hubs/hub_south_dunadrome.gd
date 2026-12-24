@@ -11,6 +11,15 @@ var _rally_pts: Array[Vector3] = []
 var _ai_buggies: Array[Dictionary] = []
 var _hoops: Array[Dictionary] = []
 var _drag_done: bool = false
+var _drag_state: String = "" # "", "countdown", "go"
+var _drag_t: float = 0.0
+var _drag_lights: Array[MeshInstance3D] = []
+var _slot_spinning: bool = false
+var _slot_t: float = 0.0
+var _slot_stage: int = 0
+var _slot_reels: Array[String] = ["7", "7", "7"]
+var _slot_lamp: MeshInstance3D
+var _jump_hooked: bool = false
 var _rally_done: bool = false
 var _cp_marker: MeshInstance3D
 
@@ -48,9 +57,47 @@ func _build_architecture() -> void:
 		var sx := -6.8 + float(si) * 1.7
 		_add_mesh_part(cafe, _cyl_mesh(0.24, 0.24, 0.10, 8), orange, Vector3(sx, 0.82, -2.2))
 		_add_mesh_part(cafe, _cyl_mesh(0.06, 0.09, 0.80, 6), steel, Vector3(sx, 0.40, -2.2))
-	# Glowing retro Slot-777 cabinet inside back wall
-	_add_mesh_part(cafe, _box_mesh(Vector3(1.5, 2.3, 1.0)), orange, Vector3(0.2, 1.15, -5.2))
-	_add_lamp_orb(cafe, Vector3(0.2, 1.65, -4.65), Color(1.0, 0.86, 0.24), 0.22, 3.0)
+	# Retro Slot-777 cabinet with 3 real 3D cylinder reels, side pull-lever & glowing marquee!
+	_add_mesh_part(cafe, _box_mesh(Vector3(2.2, 2.5, 1.1)), orange, Vector3(0.2, 1.25, -5.2))
+	_add_mesh_part(cafe, _box_mesh(Vector3(1.8, 0.45, 0.25)), cream, Vector3(0.2, 2.35, -4.62))
+	for ri in range(3):
+		var rx := -0.35 + float(ri) * 0.55
+		var reel := _add_mesh_part(cafe, _cyl_mesh(0.24, 0.24, 0.40, 10), cream, Vector3(rx, 1.55, -4.66), Vector3(0, 0, 90))
+		_anim_nodes.append({"node": reel, "kind": "spin_x", "spd": 0.45 + float(ri) * 0.15})
+	_add_mesh_part(cafe, _cyl_mesh(0.05, 0.06, 0.9, 6), steel, Vector3(1.42, 1.55, -5.0), Vector3(18, 0, 0))
+	_slot_lamp = _add_mesh_part(cafe, SphereMesh.new(), _make_matte("travertine", Color(1.0, 0.86, 0.24), Vector3.ONE, 0.4), Vector3(1.42, 2.02, -4.85))
+	var sl_sp := SphereMesh.new(); sl_sp.radius = 0.18; sl_sp.height = 0.36; sl_sp.radial_segments = 8; sl_sp.rings = 5
+	_slot_lamp.mesh = sl_sp
+	var sl_m := StandardMaterial3D.new(); sl_m.albedo_color = Color(1.0, 0.86, 0.24); sl_m.emission_enabled = true; sl_m.emission = Color(1.0, 0.86, 0.24); sl_m.emission_energy_multiplier = 3.2
+	_slot_lamp.material_override = sl_m
+	# Outdoor Retro Drive-In Movie Screen facing the DuneCafe terrace (0 KB procedural sunset cinema frame + back steel trusses!)
+	_add_mesh_part(cafe, _box_mesh(Vector3(16.0, 8.8, 0.7)), steel, Vector3(0.0, 7.6, 26.0))
+	var scr_img := Image.create(128, 64, false, Image.FORMAT_RGB8)
+	for sy in range(64):
+		var v := float(sy) / 63.0
+		var sky_c := Color(0.14, 0.10, 0.34).lerp(Color(0.98, 0.38, 0.16), smoothstep(0.0, 0.62, v)) if v < 0.66 else Color(0.98, 0.72, 0.24).lerp(Color(0.28, 0.10, 0.18), smoothstep(0.66, 1.0, v))
+		for sx in range(128):
+			var u := float(sx) / 127.0
+			var c := sky_c
+			if Vector2((u - 0.5) * 2.0, v - 0.54).length() < 0.24 and v < 0.68:
+				c = Color(1.0, 0.94, 0.50)
+			if v >= 0.66:
+				var dune := 0.67 + sin(u * 8.5) * 0.045 + cos(u * 15.0) * 0.025
+				if v >= dune: c = Color(0.11, 0.06, 0.12)
+			scr_img.set_pixel(sx, sy, c)
+	var scr_tex := ImageTexture.create_from_image(scr_img)
+	var scr_mat := StandardMaterial3D.new()
+	scr_mat.albedo_texture = scr_tex; scr_mat.emission_enabled = true; scr_mat.emission_texture = scr_tex; scr_mat.emission_energy_multiplier = 0.95
+	scr_mat.roughness = 0.42
+	var scr_q := QuadMesh.new(); scr_q.size = Vector2(14.8, 7.6)
+	_add_mesh_part(cafe, scr_q, scr_mat, Vector3(0.0, 7.6, 25.60), Vector3(0, 180, 0))
+	# Structural diagonal X-brace steel trusses tucked cleanly behind screen frame + concrete footings
+	for sx_t: float in [-4.2, 0.0, 4.2]:
+		_add_mesh_part(cafe, _box_mesh(Vector3(0.26, 7.2, 0.26)), steel, Vector3(sx_t, 7.6, 26.46), Vector3(0, 0, 22))
+		_add_mesh_part(cafe, _box_mesh(Vector3(0.26, 7.2, 0.26)), steel, Vector3(sx_t, 7.6, 26.46), Vector3(0, 0, -22))
+	for px_s: float in [-6.5, 6.5]:
+		_add_mesh_part(cafe, _box_mesh(Vector3(0.85, 5.8, 0.85)), steel, Vector3(px_s, 1.4, 26.25))
+		_add_mesh_part(cafe, _box_mesh(Vector3(1.8, 1.2, 1.8)), concrete, Vector3(px_s, -0.6, 26.25))
 	_add_mesh_part(cafe, _box_mesh(Vector3(4.6, 1.0, 1.1)), wood_m, Vector3(6.2, 0.50, -5.0))
 	_add_crate(cafe, Vector3(7.8, 0.0, -2.0), 1.1, wood_m, 14.0)
 	_add_barrel(cafe, Vector3(8.2, 0.0, 1.2))
@@ -94,6 +141,14 @@ func _build_architecture() -> void:
 		for ci in range(6):
 			var cz := lerpf(-11.2, 11.2, float(ci) / 5.0)
 			_add_mesh_part(gate, _box_mesh(Vector3(2.1, 2.4, 4.5)), orange if (ci % 2 == 0) else cream, Vector3(0.0, 12.2, cz))
+		if gx < 0.0:
+			_add_mesh_part(gate, _box_mesh(Vector3(0.45, 7.6, 2.1)), steel, Vector3(0.85, 8.6, 0.0), Vector3.ZERO, true)
+			_drag_lights.clear()
+			for li in range(3):
+				var lm := StandardMaterial3D.new(); lm.albedo_color = Color(0.25, 0.25, 0.28); lm.emission_enabled = true; lm.emission = Color(0.1, 0.1, 0.1); lm.emission_energy_multiplier = 0.5
+				var lsp := SphereMesh.new(); lsp.radius = 0.85; lsp.height = 1.7; lsp.radial_segments = 10; lsp.rings = 6
+				var lmi := _add_mesh_part(gate, lsp, lm, Vector3(1.4, 10.6 - float(li) * 2.1, 0.0))
+				_drag_lights.append(lmi)
 		_add_beam(gate, Vector3(0.0, 13.0, 0.0), 65.0, 0.9, 3.2, Color(0.24, 0.96, 1.0) if gx < 0 else Color(1.0, 0.85, 0.22), 0.24)
 
 	# 6-waypoint Rally Loop around (20, y, 680) + 6 dune jump ramps
@@ -131,7 +186,7 @@ func _build_architecture() -> void:
 			for wz: float in [-1.2, 1.2]:
 				_add_mesh_part(b_node, _cyl_mesh(0.45, 0.45, 0.40, 8), rubber, Vector3(wx, 0.45, wz), Vector3(0, 0, 90))
 		_active_root.add_child(b_node)
-		_ai_buggies.append({"node": b_node, "ang": float(bi) * TAU / 3.0, "spd": 0.12 + float(bi) * 0.018})
+		_ai_buggies.append({"node": b_node, "ang": float(bi) * TAU / 3.0, "spd": 0.13 + float(bi) * 0.015, "prog": 0.0, "finished": false})
 
 
 func _build_props_mm() -> void:
@@ -162,12 +217,16 @@ func _build_props_mm() -> void:
 		var rx := cos(ang) * rad; var rz := sin(ang) * rad
 		if absf(rz - 860.0) < 120.0: continue
 		var sc := rng.randf_range(1.6, 4.2)
-		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * sc), Vector3(rx, DesertMath.sample_desert_height(rx, rz) - 0.5, rz)))
+		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * sc), Vector3(rx, DesertMath.sample_desert_height(rx, rz) - sc * 0.65, rz)))
 	if rm:
 		var tmp := rm.instantiate()
 		var mi := _find_first_mesh(tmp)
 		if mi:
 			_populate_mm(_active_root, "SouthRocks", mi, _make_matte("travertine", Color(0.82, 0.64, 0.42), Vector3(0.45, 0.45, 0.45), 0.94, true), r_tfs, 360.0, false)
+			var rock_sb := StaticBody3D.new(); rock_sb.name = "SouthRockCols"; rock_sb.collision_layer = 1; rock_sb.collision_mask = 0
+			for tf: Transform3D in r_tfs:
+				var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = tf.basis.x.length() * 1.15; cs.shape = sp; cs.position = tf.origin + Vector3(0.0, tf.basis.y.length() * 0.65, 0.0); rock_sb.add_child(cs)
+			_active_root.add_child(rock_sb)
 		tmp.queue_free()
 
 
@@ -190,6 +249,7 @@ func _build_interactives() -> void:
 	var start_pos := _rally_pts[0] + Vector3(8.0, 0.0, 0.0)
 	var cy := DesertMath.sample_desert_height(12.0, 520.0)
 	_add_interact_box(_active_root, start_pos + Vector3(0, 1.5, 0), Vector3(4.5, 3.5, 4.5), "s_rally_start", ConfigManager.t("d_s_rally_start"))
+	_add_interact_box(_active_root, Vector3(-378.0, DesertMath.SALT_Y + 2.0, 860.0), Vector3(4.8, 3.8, 6.0), "s_drag_start", "Драг-рейсинг 800 м (світлофор 3-2-1)")
 	_add_interact_box(_active_root, Vector3(12.2, cy + 1.5, 515.4), Vector3(2.8, 2.8, 2.4), "s_slot_777", ConfigManager.t("d_s_slot"))
 	# Winner Podium Seal pedestal
 	var p_pos := Vector3(28.0, 14.0, 526.0)
@@ -201,22 +261,103 @@ func _build_interactives() -> void:
 	_add_altar(Vector3(-4.0, 14.0, 532.0), "desert_altar_soccer", ConfigManager.t("d_alt_soccer"), Color(0.32, 0.94, 0.45))
 
 
+func _set_drag_light(idx: int, col: Color, energy: float) -> void:
+	if idx < 0 or idx >= _drag_lights.size(): return
+	var lm := _drag_lights[idx].material_override as StandardMaterial3D
+	if lm:
+		lm.albedo_color = col; lm.emission = col; lm.emission_energy_multiplier = energy
+
+
 func _hub_tick(delta: float) -> void:
+	var buggy: DesertBuggy = _manager.get_buggy() if _manager else null
+	if buggy and not _jump_hooked:
+		_jump_hooked = true
+		buggy.jump_landed.connect(func(dist: float, peak_h: float):
+			if _manager and dist >= 10.0:
+				var bonus := clampi(int(dist * 1.6 + peak_h * 4.0), 15, 140)
+				_manager.chips_awarded.emit(bonus)
+				_manager.toast_requested.emit("Трюковий стрибок! %.1f м (висота %.1f м) +%d фішок!" % [dist, peak_h, bonus])
+		)
+
+	# 3-AI Rally Buggies (simultaneous race tracking when _rally_active!)
 	for ai: Dictionary in _ai_buggies:
-		ai["ang"] = float(ai["ang"]) + float(ai["spd"]) * delta
+		var spd := float(ai["spd"])
+		if _rally_active:
+			var dp := spd * delta
+			ai["ang"] = float(ai["ang"]) + dp
+			ai["prog"] = float(ai["prog"]) + dp
+			if float(ai["prog"]) >= TAU * 3.0:
+				ai["finished"] = true
+		else:
+			ai["ang"] = float(ai["ang"]) + spd * delta
 		var a := float(ai["ang"])
 		var ax := 20.0 + cos(a) * 240.0; var az := 680.0 + sin(a) * 145.0
 		var n := ai["node"] as Node3D
 		n.global_position = Vector3(ax, DesertMath.sample_desert_height(ax, az), az)
 		n.rotation.y = -a
 
-	var buggy: DesertBuggy = _manager.get_buggy() if _manager else null
+	# Animated 3-reel Slot-777 machine in DuneCafe
+	if _slot_spinning:
+		_slot_t += delta
+		if is_instance_valid(_slot_lamp):
+			var sm := _slot_lamp.material_override as StandardMaterial3D
+			if sm:
+				sm.emission = Color.from_hsv(fmod(_slot_t * 2.8, 1.0), 0.9, 1.0)
+				sm.emission_energy_multiplier = 4.5
+		if _slot_stage == 0 and _slot_t >= 0.45:
+			_slot_stage = 1; AudioSfx.play_ui_click()
+			if _manager: _manager.toast_requested.emit("Слот-777: [ %s | ? | ? ]" % _slot_reels[0])
+		elif _slot_stage == 1 and _slot_t >= 0.95:
+			_slot_stage = 2; AudioSfx.play_ui_click()
+			if _manager: _manager.toast_requested.emit("Слот-777: [ %s | %s | ? ]" % [_slot_reels[0], _slot_reels[1]])
+		elif _slot_stage == 2 and _slot_t >= 1.45:
+			_slot_spinning = false
+			var payout := 220 if (_slot_reels[0] == _slot_reels[1] and _slot_reels[1] == _slot_reels[2]) else (55 if (_slot_reels[0] == _slot_reels[1] or _slot_reels[1] == _slot_reels[2] or _slot_reels[0] == _slot_reels[2]) else 10)
+			if payout >= 220: AudioSfx.play_fanfare()
+			else: AudioSfx.play_coin()
+			if _manager:
+				_manager.chips_awarded.emit(payout)
+				_manager.toast_requested.emit("Слот-777: [ %s | %s | %s ] +%d фішок!" % [_slot_reels[0], _slot_reels[1], _slot_reels[2], payout])
+
 	var focus: Node3D = buggy if (buggy and buggy.active) else (_manager._player if _manager else null)
 	if focus == null:
 		return
 	var fp := focus.global_position
 
-	# Drag strip speed trap check
+	# Real Drag Strip 3-2-1-GO Light Tree countdown & 800m finish trap!
+	if _drag_state == "countdown":
+		_drag_t += delta
+		if _drag_t < 1.0:
+			_set_drag_light(0, Color(1.0, 0.14, 0.12), 4.0)
+			_set_drag_light(1, Color(0.2, 0.2, 0.2), 0.3)
+			_set_drag_light(2, Color(0.2, 0.2, 0.2), 0.3)
+		elif _drag_t < 2.0:
+			_set_drag_light(0, Color(0.2, 0.2, 0.2), 0.3)
+			_set_drag_light(1, Color(1.0, 0.72, 0.10), 4.0)
+		elif _drag_t < 3.0:
+			_set_drag_light(1, Color(0.2, 0.2, 0.2), 0.3)
+			_set_drag_light(2, Color(0.18, 0.98, 0.34), 4.6)
+			_drag_state = "go"; _drag_t = 0.0
+			AudioSfx.play_fanfare()
+			if _manager: _manager.toast_requested.emit("СТАРТ! ГОНИ ДО КІНЦЯ СОЛОНЧАКУ (+380 м)!")
+	elif _drag_state == "go":
+		_drag_t += delta
+		if fp.x >= 382.0 and absf(fp.z - 860.0) < 22.0:
+			_drag_state = ""
+			var pk := buggy.get_peak_speed() if buggy else 0.0
+			if not _drag_done and pk >= 34.0:
+				_drag_done = true
+				if buggy: buggy.set_turbo_unlocked(true)
+			var rw := clampi(int(260.0 - _drag_t * 6.0), 80, 220)
+			AudioSfx.play_fanfare()
+			if _manager:
+				_manager.chips_awarded.emit(rw)
+				_manager.toast_requested.emit("Драг фініш! %.1f с • пік %.0f м/с • +%d фішок!" % [_drag_t, pk, rw])
+		elif _drag_t > 45.0:
+			_drag_state = ""
+			if _manager: _manager.toast_requested.emit("Час драгу вийшов — спробуй ще раз на старті!")
+
+	# Drag strip speed trap bonus (even outside countdown)
 	if buggy and buggy.active and not _drag_done and absf(fp.z - 860.0) < 16.0 and absf(fp.x) < 400.0:
 		if buggy.get_peak_speed() >= 42.0 or buggy.get_speed() >= 42.0:
 			_drag_done = true
@@ -236,29 +377,35 @@ func _hub_tick(delta: float) -> void:
 				_manager.chips_awarded.emit(40)
 				_manager.toast_requested.emit(ConfigManager.t("d_s_hoop"))
 
-	# Active Rally checkpoint loop
+	# Active Rally checkpoint loop with live race placement vs 3 AI rivals!
 	if _rally_active:
 		_rally_t += delta
 		var target := _rally_pts[_rally_cp]
 		_cp_marker.visible = true
 		_cp_marker.global_position = target + Vector3(0, 5.5, 0)
+		var p_prog := ((float(_rally_lap - 1) * float(_rally_pts.size()) + float(_rally_cp)) / float(_rally_pts.size())) * TAU
 		if Vector2(fp.x - target.x, fp.z - target.z).length() < 18.0:
 			AudioSfx.play_coin()
 			_rally_cp += 1
 			if _rally_cp >= _rally_pts.size():
 				_rally_cp = 0
 				_rally_lap += 1
+				var place := 1
+				for ai: Dictionary in _ai_buggies:
+					if float(ai["prog"]) > p_prog:
+						place += 1
 				if _rally_lap > 3:
 					_rally_active = false
 					_rally_done = true
 					_cp_marker.visible = false
-					if buggy: buggy.set_turbo_unlocked(true)
+					if buggy and place <= 2: buggy.set_turbo_unlocked(true)
+					var prize := 350 if place == 1 else (220 if place == 2 else 110)
 					AudioSfx.play_fanfare()
 					if _manager:
-						_manager.chips_awarded.emit(250)
-						_manager.toast_requested.emit(ConfigManager.t("d_s_rally_win") % _rally_t)
+						_manager.chips_awarded.emit(prize)
+						_manager.toast_requested.emit("ФІНІШ! %d місце з 4 (%.1f с) +%d фішок!" % [place, _rally_t, prize])
 				elif _manager:
-					_manager.toast_requested.emit(ConfigManager.t("d_s_rally_lap") % _rally_lap)
+					_manager.toast_requested.emit("Коло %d/3 • Позиція: %d/4" % [_rally_lap, place])
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -267,13 +414,25 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	match prop_id:
 		"s_rally_start":
 			_rally_active = true; _rally_cp = 0; _rally_lap = 1; _rally_t = 0.0
+			for bi in range(_ai_buggies.size()):
+				_ai_buggies[bi]["ang"] = -0.06 * float(bi + 1)
+				_ai_buggies[bi]["prog"] = -0.06 * float(bi + 1)
+				_ai_buggies[bi]["finished"] = false
 			_cp_marker.visible = true
 			AudioSfx.play_powerup()
-			return {"toast": ConfigManager.t("d_s_rally_go")}
+			return {"toast": "РАЛІ СТАРТ! 3 кола проти 3 AI-багі — тримай курс на помаранчеві кільця!"}
+		"s_drag_start":
+			_drag_state = "countdown"; _drag_t = 0.0
+			AudioSfx.play_ui_click()
+			return {"toast": "Світлофор 3-2-1... чекай ЗЕЛЕНИЙ і тисни газ + Shift!"}
 		"s_slot_777":
-			var won := 100 if randf() < 0.2 else (40 if randf() < 0.45 else 10)
-			AudioSfx.play_coin()
-			return {"chips": won, "toast": ConfigManager.t("d_s_slot_win") % won}
+			if _slot_spinning:
+				return {"toast": "Барабани вже крутяться!"}
+			var syms := ["🍒", "🍋", "⭐", "💎", "7️⃣"]
+			_slot_reels = [syms[randi() % syms.size()], syms[randi() % syms.size()], syms[randi() % syms.size()]]
+			_slot_spinning = true; _slot_t = 0.0; _slot_stage = 0
+			AudioSfx.play_ui_click()
+			return {"toast": "Слот-777: [ ? | ? | ? ] — крутимо..."}
 		"s_seal_podium":
 			if _seal_claimed:
 				return {"toast": ConfigManager.t("d_s_seal_done")}

@@ -4,7 +4,19 @@ extends DesertHubBase
 ## Ghost town saloon target range, gold panning, 4 ziplines, 3 repair parts -> Minecart ride into Crystal Grotto (Y=+20..+38m).
 
 var _parts_found: Dictionary = {}
+var _part_nodes: Dictionary = {}
 var _targets_hit: Dictionary = {}
+var _bottle_nodes: Array[Node3D] = []
+var _bottle_base_x: Array[float] = []
+var _pan_state: int = 0
+var _pan_t: float = 0.0
+var _zip_active: bool = false
+var _zip_t: float = 0.0
+var _zip_p0 := Vector3.ZERO
+var _zip_p1 := Vector3.ZERO
+var _zip_rider: Node3D
+var _cart_spur_bonus: bool = false
+var _switch_lever: Node3D
 var _cart_riding: bool = false
 var _cart_t: float = 0.0
 var _cart_node: Node3D
@@ -101,22 +113,39 @@ func _build_architecture() -> void:
 	for rz: float in [-1.8, 1.8]:
 		_add_mesh_part(bridge, _box_mesh(Vector3(210, 0.35, 0.35)), rust, Vector3(0, 1.0, rz))
 
-	# Mine Depot & cart at (145, 38, -820)
+	# Mine Depot & cart at (145, 38, -820) + track switch lever
 	var depot := Node3D.new(); depot.position = Vector3(145.0, 38.0, -820.0); _active_root.add_child(depot)
 	_add_mesh_part(depot, _box_mesh(Vector3(14, 6.5, 12)), wood, Vector3(0, 3.25, 0))
 	_add_mesh_part(depot, _box_mesh(Vector3(15.5, 1.2, 13.5)), red_rock, Vector3(0, 7.0, 0))
 	_cart_node = _add_mesh_part(_active_root, _box_mesh(Vector3(2.6, 1.8, 3.8)), rust, Vector3(135.0, 39.2, -820.0))
+	_add_mesh_part(_active_root, _box_mesh(Vector3(1.1, 0.5, 1.1)), wood_dark, Vector3(131.5, 38.25, -817.5))
+	_switch_lever = Node3D.new(); _switch_lever.position = Vector3(131.5, 38.5, -817.5); _switch_lever.rotation_degrees.z = -28.0; _active_root.add_child(_switch_lever)
+	_add_mesh_part(_switch_lever, _cyl_mesh(0.08, 0.08, 2.0, 6), rust, Vector3(0, 1.0, 0))
+	var sw_m := StandardMaterial3D.new(); sw_m.albedo_color = Color(0.95, 0.32, 0.18); sw_m.emission_enabled = true; sw_m.emission = Color(0.95, 0.32, 0.18); sw_m.emission_energy_multiplier = 2.0
+	var sw_sp := SphereMesh.new(); sw_sp.radius = 0.24; sw_sp.height = 0.48; sw_sp.radial_segments = 8; sw_sp.rings = 6
+	_add_mesh_part(_switch_lever, sw_sp, sw_m, Vector3(0, 2.05, 0))
+	# Taut steel zipline cables connecting town launch posts to both mesas
+	for zp: Array in [[Vector3(-35.0, 21.8, -565.0), Vector3(-135.0, 50.6, -720.0)], [Vector3(20.0, 21.8, -565.0), Vector3(135.0, 54.6, -720.0)]]:
+		var pa: Vector3 = zp[0]; var pb: Vector3 = zp[1]
+		_add_mesh_part(_active_root, _box_mesh(Vector3(0.45, 3.6, 0.45)), wood_dark, pa - Vector3(0, 1.8, 0))
+		_add_mesh_part(_active_root, _box_mesh(Vector3(0.45, 3.6, 0.45)), wood_dark, pb - Vector3(0, 1.8, 0))
+		var cab := _add_mesh_part(_active_root, _box_mesh(Vector3(0.14, 0.14, pa.distance_to(pb))), rust, (pa + pb) * 0.5)
+		cab.look_at(pb, Vector3.UP)
 
 
 func _build_props_mm() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 30303
 	var r_tfs: Array[Transform3D] = []
+	var r_cols := StaticBody3D.new(); r_cols.name = "RedMesaRockCols"; r_cols.collision_layer = 1; r_cols.collision_mask = 0; _active_root.add_child(r_cols)
 	for i in range(42):
 		var a := rng.randf_range(-PI * 0.72, -PI * 0.28)
 		var rr := rng.randf_range(360.0, 1080.0)
 		var rx := cos(a) * rr; var rz := sin(a) * rr
 		var sc := rng.randf_range(2.2, 6.0)
-		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 1.3, sc)), Vector3(rx, DesertMath.sample_desert_height(rx, rz) - 0.8, rz)))
+		var ry := DesertMath.sample_desert_height(rx, rz) - sc * 0.72
+		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 1.3, sc)), Vector3(rx, ry, rz)))
+		var cs := CollisionShape3D.new(); var sh := SphereShape3D.new(); sh.radius = sc * 0.95; cs.shape = sh
+		cs.position = Vector3(rx, ry + sc * 0.55, rz); r_cols.add_child(cs)
 	var r_mesh: Mesh = _box_mesh(Vector3(2.5, 2.5, 2.5))
 	var rm := load("res://assets/models/generated/RockA.glb") as PackedScene
 	if rm:
@@ -134,24 +163,36 @@ func _build_props_mm() -> void:
 
 
 func _build_interactives() -> void:
-	# 6 Saloon target bottles
+	# 6 moving Saloon target bottles sitting on a wooden fence rail beside the saloon porch (keeps doorway clear!)
+	var rail_y := DesertMath.sample_desert_height(-27.0, -533.0)
+	_add_mesh_part(_active_root, _box_mesh(Vector3(13.2, 1.4, 0.7)), PbrMat.make_shared("oak_wood", Color(0.46, 0.30, 0.18), Vector3(3, 1, 1), 0.90, 0.0), Vector3(-27.0, maxf(rail_y, 18.5) + 0.7, -533.0))
+	var bottle_y := maxf(rail_y, 18.5) + 1.82
 	var bottle_mat := PbrMat.make_shared("crystal_gem", Color(0.32, 0.90, 0.36), Vector3.ONE, 0.16, 0.10)
+	_bottle_nodes.clear(); _bottle_base_x.clear()
 	for ti in range(6):
-		var tp := Vector3(-16.0 + float(ti) * 2.4, 20.5, -533.0)
-		_add_mesh_part(_active_root, _cyl_mesh(0.18, 0.28, 0.85, 8), bottle_mat, tp)
-		_add_interact_box(_active_root, tp, Vector3(1.1, 1.8, 1.1), "n_target_%d" % ti, ConfigManager.t("d_n_target") % (ti + 1))
+		var bx := -32.0 + float(ti) * 2.0
+		var tp := Vector3(bx, bottle_y, -533.0)
+		var bn := _add_mesh_part(_active_root, _cyl_mesh(0.18, 0.28, 0.85, 8), bottle_mat, tp)
+		_bottle_nodes.append(bn); _bottle_base_x.append(bx)
+		_add_interact_box(_active_root, tp, Vector3(2.0, 2.0, 1.4), "n_target_%d" % ti, ConfigManager.t("d_n_target") % (ti + 1))
 
-	# Gold panning trough
+	# Gold panning trough (2-step timing flash)
 	_add_mesh_part(_active_root, _box_mesh(Vector3(4.0, 1.0, 1.8)), PbrMat.make_shared("wood_planks_dirt"), Vector3(-48.0, 19.0, -540.0))
 	_add_interact_box(_active_root, Vector3(-48.0, 19.8, -540.0), Vector3(4.4, 2.4, 2.4), "n_gold_pan", ConfigManager.t("d_n_gold_pan"))
 
-	# 4 Canyon Ziplines & 3 Minecart Repair Parts
+	# 2 Canyon Ziplines, track switch lever & 3 Minecart Repair Parts
 	_add_interact_box(_active_root, Vector3(-35.0, 19.8, -565.0), Vector3(2.8, 3.0, 2.8), "n_zip_w", ConfigManager.t("d_n_zip_w"))
 	_add_interact_box(_active_root, Vector3(20.0, 19.8, -565.0), Vector3(2.8, 3.0, 2.8), "n_zip_e", ConfigManager.t("d_n_zip_e"))
+	# 2 return ziplines from West/East mesas back down to town (4 ziplines total!)
+	_add_interact_box(_active_root, Vector3(-135.0, 49.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_w_back", "Зіплайн униз до містечка (E)")
+	_add_interact_box(_active_root, Vector3(135.0, 53.0, -714.0), Vector3(3.0, 3.2, 3.0), "n_zip_e_back", "Зіплайн униз до містечка (E)")
+	_add_interact_box(_active_root, Vector3(131.5, 39.2, -817.5), Vector3(2.4, 2.8, 2.4), "n_track_switch", "Стрілка колії (бонусна жила)")
 	var parts := [["n_part_lever", Vector3(-135, 49.2, -730), ConfigManager.t("d_n_part_lever")], ["n_part_gear", Vector3(135, 53.2, -730), ConfigManager.t("d_n_part_gear")], ["n_part_key", Vector3(0, 45.2, -730), ConfigManager.t("d_n_part_key")]]
 	var gold := PbrMat.make_shared("gold_polished", Color(1, 0.84, 0.25), Vector3.ONE, 0.22, 0.94)
+	_part_nodes.clear()
 	for pr: Array in parts:
-		_add_mesh_part(_active_root, _box_mesh(Vector3(1.2, 1.2, 1.2)), gold, pr[1] as Vector3)
+		var pn := _add_mesh_part(_active_root, _box_mesh(Vector3(1.2, 1.2, 1.2)), gold, pr[1] as Vector3)
+		_part_nodes[str(pr[0])] = pn
 		_add_interact_box(_active_root, pr[1] as Vector3, Vector3(2.6, 2.6, 2.6), str(pr[0]), ConfigManager.t("d_n_pick_part") % str(pr[2]))
 
 	_add_interact_box(_active_root, Vector3(135.0, 39.8, -820.0), Vector3(3.8, 3.4, 4.2), "n_minecart_go", ConfigManager.t("d_n_cart_prompt"))
@@ -187,7 +228,8 @@ func _build_interior(root: Node3D) -> void:
 	_add_mesh_part(room, _cyl_mesh(0.3, 1.8, 5.2, 6), _make_gold(), Vector3(0, 2.6, 0))
 	_add_interact_box(room, Vector3(0, 2.5, 0), Vector3(4.0, 4.0, 4.0), "n_grotto_seal", ConfigManager.t("d_n_grotto_seal"))
 	_add_interact_box(room, Vector3(-16, 2.0, 0), Vector3(3.0, 3.0, 3.0), "n_grotto_exit", ConfigManager.t("d_n_grotto_exit"))
-	_add_light_anchor(base + Vector3(0, 7.0, 0), Color(0.28, 0.94, 0.98), 4.8, 28.0)
+	_add_light_anchor(base + Vector3(0, 7.0, 0), Color(0.32, 0.94, 1.0), 6.2, 34.0)
+	_add_light_anchor(base + Vector3(0, 7.0, 12.0), Color(1.0, 0.78, 0.36), 4.2, 22.0)
 
 
 func is_player_indoors(p: Vector3) -> bool:
@@ -198,15 +240,47 @@ func is_player_indoors(p: Vector3) -> bool:
 
 
 func _hub_tick(delta: float) -> void:
+	var tt := float(Time.get_ticks_msec()) * 0.001
+	for i in range(_bottle_nodes.size()):
+		var bn := _bottle_nodes[i]
+		if is_instance_valid(bn) and bn.visible:
+			bn.position.x = _bottle_base_x[i] + sin(tt * 1.45 + float(i) * 1.1) * 0.58
+	if _pan_state > 0:
+		_pan_t += delta
+		if _pan_state == 1 and _pan_t >= 1.1:
+			_pan_state = 2
+			if _manager: _manager.toast_requested.emit("✨ Золотий блиск! Тисни E зараз!")
+		elif _pan_state == 2 and _pan_t > 2.35:
+			_pan_state = 0
+			if _manager: _manager.toast_requested.emit("Пісок змило — спробуй намити ще раз!")
+	if _zip_active and is_instance_valid(_zip_rider):
+		_zip_t += delta * 0.42
+		var u := clampf(_zip_t, 0.0, 1.0)
+		var p := _zip_p0.lerp(_zip_p1, u)
+		p.y -= sin(u * PI) * 4.5
+		_zip_rider.global_position = p
+		if _zip_t >= 1.0:
+			_zip_active = false
+			_zip_rider.global_position = _zip_p1
 	if _cart_riding and is_instance_valid(_cart_rider):
-		_cart_t += delta * 0.45
-		var p := Vector3(135.0, 39.2, -820.0).lerp(Vector3(145.0, 25.4, -772.0), clampf(_cart_t, 0.0, 1.0))
-		_cart_node.global_position = p
+		_cart_t += delta * 0.36
+		var u := clampf(_cart_t, 0.0, 1.0)
+		var p0 := Vector3(135.0, 39.2, -820.0)
+		var pm := Vector3(162.0, 34.5, -796.0) if _cart_spur_bonus else Vector3(128.0, 33.5, -796.0)
+		var p1 := Vector3(145.0, 25.4, -772.0)
+		var p := p0.lerp(pm, u).lerp(pm.lerp(p1, u), u)
+		if is_instance_valid(_cart_node):
+			_cart_node.global_position = p
 		_cart_rider.global_position = p + Vector3(0, 1.4, 0)
 		if _cart_t >= 1.0:
 			_cart_riding = false
 			_cart_rider.global_position = Vector3(145.0, 25.6, -772.0)
-			if _manager: _manager.toast_requested.emit(ConfigManager.t("d_n_cart_done"))
+			if _manager:
+				if _cart_spur_bonus:
+					_manager.toast_requested.emit("Бонусна гілка! +90 фішок з кристалічної жили!")
+					_manager.chips_awarded.emit(90)
+				else:
+					_manager.toast_requested.emit(ConfigManager.t("d_n_cart_done"))
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -215,22 +289,60 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	if prop_id.begins_with("n_target_"):
 		if _targets_hit.has(prop_id): return {"toast": ConfigManager.t("d_n_target_done")}
 		_targets_hit[prop_id] = true
+		var idx := prop_id.trim_prefix("n_target_").to_int()
+		if idx >= 0 and idx < _bottle_nodes.size() and is_instance_valid(_bottle_nodes[idx]):
+			_bottle_nodes[idx].visible = false
 		AudioSfx.play_coin()
+		if _targets_hit.size() >= 6:
+			_targets_hit.clear()
+			for bn in _bottle_nodes:
+				if is_instance_valid(bn): bn.visible = true
+			AudioSfx.play_powerup()
+			return {"chips": 150, "toast": "Усі 6 пляшок збито! +150 фішок (тир оновлено)!"}
 		return {"chips": 25, "toast": ConfigManager.t("d_n_target_ok") % _targets_hit.size()}
 	elif prop_id == "n_gold_pan":
-		var g := 20 + randi() % 41
-		AudioSfx.play_coin()
-		return {"chips": g, "toast": ConfigManager.t("d_n_gold_ok") % g}
+		if _pan_state == 0:
+			_pan_state = 1; _pan_t = 0.0
+			return {"toast": "Промиваєш лоток... лови золотий блиск!"}
+		elif _pan_state == 2:
+			_pan_state = 0; AudioSfx.play_powerup()
+			if quests: quests.record_step("desert_relics", "relic_gold")
+			return {"chips": 85, "toast": "Ідеальний момент! Самородок +85 фішок!"}
+		else:
+			_pan_state = 0; AudioSfx.play_coin()
+			return {"chips": 18, "toast": "Поспішив — лише дрібний пісок (+18 фішок)"}
 	elif prop_id == "n_zip_w":
-		player.global_position = Vector3(-135.0, 49.0, -720.0)
+		_zip_active = true; _zip_t = 0.0; _zip_rider = player
+		_zip_p0 = Vector3(-35.0, 20.6, -565.0); _zip_p1 = Vector3(-135.0, 49.0, -720.0)
 		AudioSfx.play_boost_whoosh()
 		return {"toast": ConfigManager.t("d_n_zip_w_go")}
 	elif prop_id == "n_zip_e":
-		player.global_position = Vector3(135.0, 53.0, -720.0)
+		_zip_active = true; _zip_t = 0.0; _zip_rider = player
+		_zip_p0 = Vector3(20.0, 20.6, -565.0); _zip_p1 = Vector3(135.0, 53.0, -720.0)
 		AudioSfx.play_boost_whoosh()
 		return {"toast": ConfigManager.t("d_n_zip_e_go")}
+	elif prop_id == "n_zip_w_back":
+		_zip_active = true; _zip_t = 0.0; _zip_rider = player
+		_zip_p0 = Vector3(-135.0, 49.2, -720.0); _zip_p1 = Vector3(-35.0, 20.6, -565.0)
+		AudioSfx.play_boost_whoosh()
+		return {"toast": "Спуск зіплайном із західної меси!"}
+	elif prop_id == "n_zip_e_back":
+		_zip_active = true; _zip_t = 0.0; _zip_rider = player
+		_zip_p0 = Vector3(135.0, 53.2, -720.0); _zip_p1 = Vector3(20.0, 20.6, -565.0)
+		AudioSfx.play_boost_whoosh()
+		return {"toast": "Спуск зіплайном зі східної меси!"}
+	elif prop_id == "n_track_switch":
+		_cart_spur_bonus = not _cart_spur_bonus
+		if is_instance_valid(_switch_lever):
+			_switch_lever.rotation_degrees.z = 28.0 if _cart_spur_bonus else -28.0
+		AudioSfx.play_coin()
+		return {"toast": "Стрілка переведена: БОНУСНА ЖИЛА!" if _cart_spur_bonus else "Стрілка переведена: прямий спуск"}
 	elif prop_id.begins_with("n_part_"):
+		if _parts_found.has(prop_id):
+			return {"toast": "Ця деталь уже в рюкзаку"}
 		_parts_found[prop_id] = true
+		if _part_nodes.has(prop_id) and is_instance_valid(_part_nodes[prop_id]):
+			(_part_nodes[prop_id] as Node3D).visible = false
 		AudioSfx.play_powerup()
 		return {"chips": 50, "toast": ConfigManager.t("d_n_part_ok") % _parts_found.size()}
 	elif prop_id == "n_minecart_go":

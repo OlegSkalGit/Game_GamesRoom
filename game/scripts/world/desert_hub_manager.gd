@@ -405,13 +405,70 @@ func _build_pass_arches_and_roads() -> void:
 			mm.set_instance_transform(i, tfs[i])
 		var mmi := MultiMeshInstance3D.new(); mmi.name = "DesertRoadCairns"; mmi.multimesh = mm
 		mmi.material_override = wood_mat; mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = 420.0
 		root.add_child(mmi)
 		var cairn_sb := StaticBody3D.new(); cairn_sb.name = "DesertRoadCairnCols"; cairn_sb.collision_layer = 1; cairn_sb.collision_mask = 0
 		var c_sh := CylinderShape3D.new(); c_sh.radius = 0.36; c_sh.height = 3.2
 		for tf: Transform3D in tfs:
 			var c_cs := CollisionShape3D.new(); c_cs.shape = c_sh; c_cs.position = tf.origin; cairn_sb.add_child(c_cs)
 		root.add_child(cairn_sb)
+
+	# 4 Bedouin Caravan Waystations along the Caravan Ring (NE/SE/SW/NW diagonals at r=610m!)
+	var cloth_cols := [Color(0.84, 0.30, 0.22), Color(0.18, 0.56, 0.62), Color(0.88, 0.62, 0.18), Color(0.46, 0.26, 0.58)]
+	var way_root := Node3D.new(); way_root.name = "CaravanWaystations"; root.add_child(way_root)
+	var b_wood := DesertHubBase._make_matte("oak_wood", Color(0.48, 0.34, 0.20), Vector3.ONE, 0.90)
+	var b_water := StandardMaterial3D.new(); b_water.albedo_color = Color(0.18, 0.66, 0.78); b_water.roughness = 0.12
+	for wi in range(4):
+		var wa := float(wi) * PI * 0.5 + PI * 0.25
+		var wx := cos(wa) * 610.0; var wz := sin(wa) * 610.0
+		var wy := DesertMath.sample_desert_height(wx, wz)
+		if wy < DesertMath.OCEAN_Y + 2.0: continue
+		var camp := Node3D.new(); camp.position = Vector3(wx, wy, wz); camp.rotation.y = -wa; way_root.add_child(camp)
+		var helper := DesertHubBase.new()
+		# Trim sandstone rug plinth tucked cleanly beneath tent (no overhanging cliff slab!), props grounded individually
+		helper._add_mesh_part(camp, DesertHubBase._box_mesh(Vector3(7.6, 3.6, 5.6)), stone_mat, Vector3(0.0, -1.78, 0.0))
+		helper._add_static_box_col(camp, Vector3(0.0, -1.78, 0.0), Vector3(7.6, 3.6, 5.6))
+		helper._add_bedouin_tent(camp, Vector3.ZERO, 0.0, cloth_cols[wi])
+		var g_rel := func(lx: float, lz: float) -> Vector3:
+			var wp := camp.to_global(Vector3(lx, 0.0, lz))
+			return Vector3(lx, DesertMath.sample_desert_height(wp.x, wp.z) - wy, lz)
+		helper._add_campfire(camp, g_rel.call(0.0, 5.2))
+		helper._add_barrel(camp, g_rel.call(-4.2, 2.0), b_wood)
+		helper._add_crate(camp, g_rel.call(4.2, 2.0), 1.0, b_wood, 18.0)
+		var tr_p: Vector3 = g_rel.call(-5.2, -1.5)
+		helper._add_mesh_part(camp, DesertHubBase._box_mesh(Vector3(3.2, 1.0, 1.0)), b_wood, tr_p + Vector3(0, 0.2, 0))
+		helper._add_mesh_part(camp, DesertHubBase._box_mesh(Vector3(2.8, 0.12, 0.76)), b_water, tr_p + Vector3(0, 0.68, 0))
+		var rl_p: Vector3 = g_rel.call(5.0, -1.5)
+		helper._add_mesh_part(camp, DesertHubBase._box_mesh(Vector3(4.0, 0.16, 0.16)), b_wood, rl_p + Vector3(0, 1.35, 0))
+		for px: float in [3.2, 6.8]:
+			var pp_r: Vector3 = g_rel.call(px, -1.5)
+			helper._add_mesh_part(camp, DesertHubBase._cyl_mesh(0.08, 0.10, 2.2, 6), b_wood, pp_r + Vector3(0, 0.4, 0))
+		helper.free()
+
+	# 4 Ancient Weathered Sandstone Ruin Arches framing radial roads (r=445m)
+	for ai in range(4):
+		var ra := float(ai) * PI * 0.5 + 0.06
+		var ax := cos(ra) * 445.0; var az := sin(ra) * 445.0
+		if DesertMath.is_near_pass(ax, az, 16.0): continue
+		var ay := DesertMath.sample_desert_height(ax, az)
+		if ay < DesertMath.OCEAN_Y + 2.0: continue
+		var ar := Node3D.new(); ar.position = Vector3(ax, ay, az); ar.rotation.y = -ra + PI * 0.5; way_root.add_child(ar)
+		for sx: float in [-7.5, 7.5]:
+			var base_m := MeshInstance3D.new(); base_m.mesh = DesertHubBase._box_mesh(Vector3(3.4, 2.2, 3.4))
+			base_m.material_override = stone_mat; base_m.position = Vector3(sx, 0.1, 0.0); ar.add_child(base_m)
+			var pm := MeshInstance3D.new(); pm.mesh = DesertHubBase._box_mesh(Vector3(2.4, 9.2, 2.4))
+			pm.material_override = stone_mat; pm.position = Vector3(sx, 4.1, 0.0); ar.add_child(pm)
+			var cap_m := MeshInstance3D.new(); cap_m.mesh = DesertHubBase._box_mesh(Vector3(3.2, 0.85, 3.2))
+			cap_m.material_override = stone_mat; cap_m.position = Vector3(sx, 8.2, 0.0); ar.add_child(cap_m)
+			var sb := StaticBody3D.new(); sb.collision_layer = 1; sb.collision_mask = 0; sb.position = Vector3(sx, 4.1, 0.0)
+			var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(2.6, 9.2, 2.6); cs.shape = bx; sb.add_child(cs); ar.add_child(sb)
+		var tilt_z := -2.5 if ai % 2 == 0 else 2.2
+		var ln := MeshInstance3D.new(); ln.mesh = DesertHubBase._box_mesh(Vector3(17.8, 1.8, 2.6))
+		ln.material_override = stone_mat; ln.position = Vector3(0.0, 9.4, 0.0); ln.rotation_degrees = Vector3(0, 0, tilt_z); ar.add_child(ln)
+		var crn := MeshInstance3D.new(); crn.mesh = DesertHubBase._box_mesh(Vector3(18.6, 0.65, 3.3))
+		crn.material_override = stone_mat; crn.position = Vector3(0.0, 10.5, 0.0); crn.rotation_degrees = Vector3(0, 0, tilt_z); ar.add_child(crn)
+		# Fallen column drum beside pier
+		var dr := MeshInstance3D.new(); dr.mesh = DesertHubBase._cyl_mesh(0.95, 0.98, 2.2, 10)
+		dr.material_override = stone_mat; dr.position = Vector3(11.2, 0.72, 1.4); dr.rotation_degrees = Vector3(78, 24, 14); ar.add_child(dr)
 
 
 func _build_geoglyphs() -> void:
@@ -448,8 +505,22 @@ func _build_golden_atoll() -> void:
 		var a := float(i) * TAU / 8.0
 		var col := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.7; cm.bottom_radius = 0.9; cm.height = 11.0; cm.radial_segments = 10; cm.rings = 1
 		col.mesh = cm; col.material_override = marble; col.position = Vector3(cos(a) * 16.0, 6.2, sin(a) * 16.0); _atoll_root.add_child(col)
+		if i % 2 == 0:
+			var bz := MeshInstance3D.new(); var bzm := CylinderMesh.new(); bzm.top_radius = 0.75; bzm.bottom_radius = 0.45; bzm.height = 1.6; bzm.radial_segments = 8
+			bz.mesh = bzm; bz.material_override = gold; bz.position = Vector3(cos(a) * 11.5, 2.0, sin(a) * 11.5); _atoll_root.add_child(bz)
+			var fl := MeshInstance3D.new(); var flm := SphereMesh.new(); flm.radius = 0.55; flm.height = 1.1
+			var fm := StandardMaterial3D.new(); fm.albedo_color = Color(1.0, 0.72, 0.18); fm.emission_enabled = true; fm.emission = Color(1.0, 0.58, 0.12); fm.emission_energy_multiplier = 3.2
+			fl.mesh = flm; fl.material_override = fm; fl.position = Vector3(cos(a) * 11.5, 3.2, sin(a) * 11.5); _atoll_root.add_child(fl)
+	# Entablature ring uniting the 8 columns + ribbed golden dome + stepped treasure altar
+	var ring_ent := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 15.1; tm.outer_radius = 17.0; tm.rings = 24; tm.ring_segments = 8
+	ring_ent.mesh = tm; ring_ent.material_override = marble; ring_ent.position = Vector3(0.0, 11.8, 0.0); _atoll_root.add_child(ring_ent)
+	var dome := MeshInstance3D.new(); var dm_m := SphereMesh.new(); dm_m.radius = 16.0; dm_m.height = 12.0; dm_m.is_hemisphere = true; dm_m.radial_segments = 20; dm_m.rings = 8
+	var d_mat := PbrMat.make_shared("gold_polished", Color(1.0, 0.84, 0.30), Vector3.ONE, 0.24, 0.90); d_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dome.mesh = dm_m; dome.material_override = d_mat; dome.position = Vector3(0.0, 12.0, 0.0); _atoll_root.add_child(dome)
+	var dais := MeshInstance3D.new(); var dc := CylinderMesh.new(); dc.top_radius = 4.6; dc.bottom_radius = 5.4; dc.height = 0.85; dc.radial_segments = 16
+	dais.mesh = dc; dais.material_override = marble; dais.position = Vector3(0.0, 1.5, 0.0); _atoll_root.add_child(dais)
 	var crown_chest := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(2.8, 1.8, 1.8)
-	crown_chest.mesh = bm; crown_chest.material_override = gold; crown_chest.position = Vector3(0.0, 2.1, 0.0); _atoll_root.add_child(crown_chest)
+	crown_chest.mesh = bm; crown_chest.material_override = gold; crown_chest.position = Vector3(0.0, 2.8, 0.0); _atoll_root.add_child(crown_chest)
 	var cb := StaticBody3D.new(); cb.collision_layer = 2; cb.collision_mask = 0; cb.position = Vector3(0.0, 2.2, 0.0)
 	var ccs := CollisionShape3D.new(); var cbx := BoxShape3D.new(); cbx.size = Vector3(3.4, 2.6, 2.6); ccs.shape = cbx; cb.add_child(ccs)
 	cb.set_meta("interact_id", "desert_atoll_crown")
@@ -511,12 +582,22 @@ func _build_vehicles() -> void:
 	_buggy = DesertBuggy.new()
 	_buggy.setup(_height_fn)
 	add_child(_buggy)
-	_buggy.summon_to(Vector3(42.0, 9.2, 168.0), PI)
+	_buggy.summon_to(Vector3(42.0, 14.0, 268.0), PI)
 
 	_horse = DesertHorse.new()
 	_horse.setup(_height_fn)
 	add_child(_horse)
 	_horse.summon_to(Vector3(178.0, 12.2, 20.0), -PI * 0.5)
+
+
+func is_desert_night_or_storm() -> bool:
+	if _sandstorm_k >= 0.28:
+		return true
+	var p := get_parent()
+	if p and p.get("weather") and p.weather.has_method("get_sun_y"):
+		if float(p.weather.get_sun_y()) < 0.05:
+			return true
+	return false
 
 
 func _build_hubs() -> void:
@@ -642,6 +723,8 @@ func update_streaming(fp: Vector3, force_sync_current: bool = false) -> void:
 		_last_hub_id = under_id
 		if DesertMath.HUB_SPECS.has(under_id):
 			var sp: Dictionary = DesertMath.HUB_SPECS[under_id]
+			if _quests and under_id in ["s", "e", "n", "se"]:
+				_quests.record_step("desert_explorer", "biome_%s" % under_id)
 			desert_hub_changed.emit(under_id, ConfigManager.t(str(sp["name_key"]), str(sp["name_fb"])))
 	elif r < 238.0 and _last_hub_id != "":
 		_last_hub_id = ""
@@ -729,7 +812,17 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 		return {"chips": 2000, "toast": ConfigManager.t("toast_atoll_claimed", "КОРОНА ПУСТЕЛІ! +2000 фішок!")}
 	if prop_id.begins_with("desert_summon_buggy_") and _buggy and player:
 		var fwd := -player.global_transform.basis.z
-		_buggy.summon_to(player.global_position + Vector3(3.2, 0.0, 2.2), atan2(-fwd.x, -fwd.z))
+		var sp := player.global_position + Vector3(3.2, 0.0, 2.2)
+		# Keep summoned buggy just outside central Valley so player never spawns inside blocked box
+		if maxf(absf(sp.x), absf(sp.z)) < 254.0:
+			var d2 := Vector2(sp.x, sp.z)
+			if d2.length_squared() < 1.0:
+				d2 = Vector2(0.0, 1.0)
+			if absf(d2.x) > absf(d2.y):
+				sp.x = signf(d2.x) * 260.0
+			else:
+				sp.z = signf(d2.y) * 260.0
+		_buggy.summon_to(sp, atan2(-fwd.x, -fwd.z))
 		AudioSfx.play_powerup()
 		return {"toast": ConfigManager.t("toast_buggy_summoned", "Пустельний Багі подано поруч!")}
 	for hid: String in _hubs.keys():

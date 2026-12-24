@@ -5,13 +5,28 @@ extends DesertHubBase
 ## Beach Casino Pier, Grand Cape Lighthouse, Fishing, and 3 offshore coral-island braziers.
 
 var _lens_fixed: bool = false
+var _lens_step: int = 0
 var _braziers_lit: Array[bool] = [false, false, false]
+var _brazier_flames: Array[MeshInstance3D] = []
 var _lh_beam: Node3D
+var _wheel_node: Node3D
+var _wheel_spinning: bool = false
+var _wheel_vel: float = 0.0
+var _wheel_prize: int = 0
+var _disco_orbs: Array[MeshInstance3D] = []
+var _fish_state: int = 0 # 0 idle, 1 waiting bite, 2 BITE!
+var _fish_t: float = 0.0
+var _bobber: MeshInstance3D
+var _slalom_flags: Array[Dictionary] = []
+var _slalom_done: bool = false
 var _fish_cd: float = 0.0
 var _pier_center := Vector3.ZERO
 var _pier_dir := Vector2(1.0, 1.0).normalized()
 var _lh_pos := Vector3.ZERO
 var _island_pts: Array[Vector3] = []
+var _ferry_idx: int = 0
+var _vip_yacht: Node3D
+var _yacht_t: float = 0.0
 
 
 func _find_waterline_r(dir: Vector2) -> float:
@@ -35,7 +50,7 @@ func _ensure_coast_coords() -> void:
 	var lh_r := _find_waterline_r(lh_dir) - 34.0
 	var lx := lh_dir.x * lh_r
 	var lz := lh_dir.y * lh_r
-	_lh_pos = Vector3(lx, maxf(DesertMath.sample_desert_height(lx, lz), DesertMath.OCEAN_Y + 1.0), lz)
+	_lh_pos = Vector3(lx, maxf(DesertMath.sample_desert_height(lx, lz), DesertMath.OCEAN_Y + 1.0) + 0.85, lz)
 
 	var perp := Vector2(-_pier_dir.y, _pier_dir.x)
 	_island_pts = [
@@ -65,16 +80,38 @@ func _build_architecture() -> void:
 	var copper := _make_gold(Color(0.28, 0.54, 0.46), 0.42, 0.36)
 	var sand_m := _make_matte("travertine", Color(0.82, 0.70, 0.48), Vector3(2, 2, 1), 0.94)
 
-	# Emerald Oasis Lagoon surface
+	# Emerald Oasis Lagoon surface (subdivided concentric disc so waves ripple smoothly with zero fan seam!)
 	var lag_sh := load("res://shaders/water_lake.gdshader") as Shader
 	var lag_mat := ShaderMaterial.new(); lag_mat.shader = lag_sh
+	lag_mat.set_shader_parameter("shallow_color", Color(0.10, 0.66, 0.60, 0.44))
+	lag_mat.set_shader_parameter("deep_color", Color(0.04, 0.34, 0.46, 0.80))
+	lag_mat.set_shader_parameter("wave_height", 0.08)
 	var w_nor := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
 	if w_nor:
 		lag_mat.set_shader_parameter("normal_tex", w_nor)
 		lag_mat.set_shader_parameter("use_tex_maps", true)
+	var lag_st := SurfaceTool.new(); lag_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lag_rings := 10; var lag_segs := 36
+	lag_st.set_normal(Vector3.UP); lag_st.set_uv(Vector2(0.5, 0.5)); lag_st.add_vertex(Vector3.ZERO)
+	for ri in range(1, lag_rings + 1):
+		var rr := DesertMath.OASIS_LAG_R * (float(ri) / float(lag_rings))
+		for ai in range(lag_segs):
+			var aa := float(ai) * TAU / float(lag_segs)
+			lag_st.set_normal(Vector3.UP)
+			lag_st.set_uv(Vector2(0.5 + cos(aa) * 0.5 * (float(ri) / float(lag_rings)), 0.5 + sin(aa) * 0.5 * (float(ri) / float(lag_rings))))
+			lag_st.add_vertex(Vector3(cos(aa) * rr, 0.0, sin(aa) * rr))
+	for ai in range(lag_segs):
+		var an := (ai + 1) % lag_segs
+		lag_st.add_index(0); lag_st.add_index(1 + ai); lag_st.add_index(1 + an)
+	for ri in range(1, lag_rings):
+		var r0 := 1 + (ri - 1) * lag_segs
+		var r1 := 1 + ri * lag_segs
+		for ai in range(lag_segs):
+			var an := (ai + 1) % lag_segs
+			lag_st.add_index(r0 + ai); lag_st.add_index(r1 + ai); lag_st.add_index(r0 + an)
+			lag_st.add_index(r1 + ai); lag_st.add_index(r1 + an); lag_st.add_index(r0 + an)
 	var lag_mi := MeshInstance3D.new()
-	var lm := CylinderMesh.new(); lm.top_radius = DesertMath.OASIS_LAG_R; lm.bottom_radius = DesertMath.OASIS_LAG_R; lm.height = 0.2; lm.radial_segments = 32; lm.rings = 1
-	lag_mi.mesh = lm; lag_mi.material_override = lag_mat
+	lag_mi.mesh = lag_st.commit(); lag_mi.material_override = lag_mat
 	lag_mi.position = Vector3(DesertMath.OASIS_CENTER.x, DesertMath.OASIS_WATER_Y, DesertMath.OASIS_CENTER.y)
 	lag_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_active_root.add_child(lag_mi)
@@ -96,10 +133,25 @@ func _build_architecture() -> void:
 		_add_mesh_part(pier, _box_mesh(Vector3(0.24, 0.16, 94.0)), dark_wood, Vector3(px, 1.55, 0.0))
 	# Furnished open-air Casino Pavilion with roulette table, tiki bar, string lanterns & beach loungers
 	_add_mesh_part(pier, _cyl_mesh(11.8, 12.6, 0.9, 20), felt, Vector3(0.0, 0.75, 24.0))
+	_disco_orbs.clear()
 	for ci in range(8):
 		var ca := float(ci) * TAU / 8.0
 		_add_mesh_part(pier, _cyl_mesh(0.26, 0.30, 5.4, 8), cream, Vector3(cos(ca) * 10.6, 3.8, 24.0 + sin(ca) * 10.6))
-		_add_lamp_orb(pier, Vector3(cos(ca) * 10.6, 6.2, 24.0 + sin(ca) * 10.6), Color(1.0, 0.80, 0.40), 0.22, 2.8)
+		var dom := StandardMaterial3D.new(); dom.albedo_color = Color(1.0, 0.80, 0.40); dom.emission_enabled = true; dom.emission = Color(1.0, 0.80, 0.40); dom.emission_energy_multiplier = 2.8
+		var dsp := SphereMesh.new(); dsp.radius = 0.28; dsp.height = 0.56; dsp.radial_segments = 8; dsp.rings = 5
+		_disco_orbs.append(_add_mesh_part(pier, dsp, dom, Vector3(cos(ca) * 10.6, 6.2, 24.0 + sin(ca) * 10.6)))
+	# Real spinning 3D Wheel of Fortune mounted on a wooden pedestal stand inside pier pavilion!
+	_add_mesh_part(pier, _box_mesh(Vector3(0.85, 3.0, 0.95)), dark_wood, Vector3(4.65, 2.2, 24.0))
+	_wheel_node = Node3D.new(); _wheel_node.position = Vector3(4.2, 3.6, 24.0); pier.add_child(_wheel_node)
+	_add_mesh_part(_wheel_node, _cyl_mesh(1.8, 1.8, 0.24, 16), gold, Vector3.ZERO, Vector3(0, 0, 90))
+	for si in range(6):
+		var sa := float(si) * TAU / 6.0
+		_add_mesh_part(_wheel_node, _box_mesh(Vector3(0.32, 0.26, 3.3)), red_p if si % 2 == 0 else cream, Vector3.ZERO, Vector3(rad_to_deg(sa), 0, 0))
+	# Fishing bobber floating off pier tip
+	var bm := StandardMaterial3D.new(); bm.albedo_color = Color(1.0, 0.22, 0.16); bm.emission_enabled = true; bm.emission = Color(1.0, 0.22, 0.16); bm.emission_energy_multiplier = 1.6
+	var bsp := SphereMesh.new(); bsp.radius = 0.28; bsp.height = 0.42; bsp.radial_segments = 8; bsp.rings = 5
+	_bobber = _add_mesh_part(pier, bsp, bm, Vector3(0.0, -2.0, 56.0))
+	_bobber.visible = false
 	_add_mesh_part(pier, _cyl_mesh(1.1, 12.4, 4.6, 16), red_p, Vector3(0.0, 8.6, 24.0), Vector3.ZERO, true)
 	_add_mesh_part(pier, _cyl_mesh(0.6, 1.3, 1.4, 10), gold, Vector3(0.0, 11.2, 24.0))
 	# Central Casino roulette table + stools + tiki bar + deck loungers & umbrellas + moored rowboat
@@ -111,16 +163,37 @@ func _build_architecture() -> void:
 		_add_table_chairs(pier, Vector3(-4.8, 0.35, lz), dark_wood, true, Color(0.92, 0.30, 0.24) if li % 2 == 0 else Color(0.20, 0.72, 0.86))
 		_add_brazier(pier, Vector3(5.8, 0.35, lz), 0.75)
 	_add_mesh_part(pier, _box_mesh(Vector3(2.4, 0.85, 5.2)), wood, Vector3(11.5, -1.8, 28.0))
+	_add_interact_box(pier, Vector3(9.5, 0.8, 28.0), Vector3(4.2, 4.2, 5.6), "se_ferry", "Човен до острівців (E)")
+	# Beach Disco Stage & speakers on sandy shore beside pier entrance
+	var stg := Node3D.new(); stg.name = "BeachStage"; stg.position = Vector3(0.0, -0.4, -44.0); pier.add_child(stg)
+	for sx: float in [-5.8, 5.8]:
+		_add_mesh_part(stg, _box_mesh(Vector3(1.6, 3.2, 1.4)), dark_wood, Vector3(sx, 2.0, 2.0))
+		_add_mesh_part(stg, _cyl_mesh(0.18, 0.22, 5.2, 6), copper, Vector3(sx, 3.4, 2.0))
+	_add_mesh_part(stg, _box_mesh(Vector3(12.2, 0.45, 0.45)), gold, Vector3(0.0, 6.0, 2.0))
+	# VIP Yacht anchored offshore (sails close once lighthouse + 3 braziers are lit!)
+	var w_r_y := _find_waterline_r(_pier_dir)
+	_vip_yacht = Node3D.new(); _vip_yacht.name = "VIPYacht"
+	_vip_yacht.position = Vector3(_pier_dir.x * (w_r_y + 175.0), DesertMath.OCEAN_Y + 0.1, _pier_dir.y * (w_r_y + 175.0))
+	_vip_yacht.rotation.y = atan2(-_pier_dir.x, -_pier_dir.y)
+	_active_root.add_child(_vip_yacht)
+	_add_mesh_part(_vip_yacht, _box_mesh(Vector3(6.8, 2.6, 18.0)), cream, Vector3(0, 1.2, 0))
+	_add_mesh_part(_vip_yacht, _flat_prism_mesh(3.8, 0.4, 6.5, 4), cream, Vector3(0, 1.4, 12.2), Vector3(90, 45, 0))
+	_add_mesh_part(_vip_yacht, _box_mesh(Vector3(5.6, 2.8, 8.2)), cream, Vector3(0, 3.6, -2.2))
+	_add_mesh_part(_vip_yacht, _box_mesh(Vector3(5.8, 0.45, 8.4)), red_p, Vector3(0, 5.1, -2.2))
+	_add_lamp_orb(_vip_yacht, Vector3(0, 6.2, -2.2), Color(1.0, 0.85, 0.35), 0.45, 3.6)
 	_add_light_anchor(_pier_center + Vector3(_pier_dir.x * 24.0, 5.5, _pier_dir.y * 24.0), Color(1.0, 0.84, 0.48), 4.8, 36.0)
 
-	# Grand Cape Lighthouse with enterable ground keeper's hall (real doorway facing inland!)
+	# Grand Cape Lighthouse with enterable ground keeper's hall (elevated floor + bright lantern!)
 	var lh := Node3D.new(); lh.name = "CapeLighthouse"; lh.position = _lh_pos
 	_active_root.add_child(lh)
-	_build_hollow_room(lh, Vector3(11.6, 8.6, 11.6), 0.7, 3.0, 3.4, "-x", red_p, dark_wood, cream, true)
-	# Interior keeper's desk, chart table, central column, crates & warm lantern
+	_build_hollow_room(lh, Vector3(11.6, 8.6, 11.6), 0.7, 3.0, 3.4, "-x", cream, dark_wood, cream, true)
+	# Interior keeper's desk, chart table, warm rug, central column, crates & bright lantern
+	_add_mesh_part(lh, _box_mesh(Vector3(6.8, 0.08, 6.8)), red_p, Vector3(0.0, 0.08, 0.0))
 	_add_mesh_part(lh, _cyl_mesh(1.1, 1.25, 8.6, 10), cream, Vector3(0.0, 4.3, 0.0))
 	_add_mesh_part(lh, _box_mesh(Vector3(2.4, 1.0, 1.2)), dark_wood, Vector3(2.8, 0.5, -2.5))
-	_add_lamp_orb(lh, Vector3(2.8, 1.25, -2.5), Color(1.0, 0.82, 0.38), 0.22, 3.0)
+	_add_lamp_orb(lh, Vector3(2.8, 1.25, -2.5), Color(1.0, 0.82, 0.38), 0.28, 3.8)
+	_add_lamp_orb(lh, Vector3(-2.6, 5.4, -2.6), Color(1.0, 0.86, 0.48), 0.32, 3.6)
+	_add_light_anchor(_lh_pos + Vector3(0.0, 4.4, 0.0), Color(1.0, 0.84, 0.52), 5.2, 22.0)
 	_add_crate(lh, Vector3(3.2, 0.0, 3.2), 1.0, wood)
 	_add_barrel(lh, Vector3(-2.6, 0.0, 3.5), dark_wood)
 	for ti in range(1, 6):
@@ -145,18 +218,35 @@ func _build_architecture() -> void:
 	_anim_nodes.append({"node": _lh_beam, "kind": "spin", "spd": 0.42})
 	_add_light_anchor(_lh_pos + Vector3(0.0, 56.0, 0.0), Color(1.0, 0.92, 0.65), 5.0, 42.0)
 
-	# 3 Offshore Coral Island Braziers sitting cleanly in turquoise ocean
-	var fire_m := StandardMaterial3D.new()
-	fire_m.albedo_color = Color(1.0, 0.58, 0.16); fire_m.emission_enabled = true
-	fire_m.emission = Color(1.0, 0.52, 0.12); fire_m.emission_energy_multiplier = 2.6
+	# 3 Offshore Coral Island Braziers (start UNLIT — light each with E!)
+	_brazier_flames.clear()
 	for bi in range(3):
 		var ip := _island_pts[bi]
 		_add_mesh_part(_active_root, _cyl_mesh(11.0, 18.0, 4.8, 14), sand_m, ip - Vector3(0.0, 2.0, 0.0))
 		_add_static_box_col(_active_root, ip - Vector3(0.0, 1.0, 0.0), Vector3(20.0, 2.4, 20.0))
 		_add_mesh_part(_active_root, _cyl_mesh(1.1, 1.7, 2.8, 8), gold, ip + Vector3(0.0, 1.6, 0.0))
-		var orb := SphereMesh.new(); orb.radius = 0.85; orb.height = 1.7; orb.radial_segments = 10; orb.rings = 6
+		var fire_m := StandardMaterial3D.new()
+		fire_m.albedo_color = Color(0.25, 0.22, 0.20)
+		fire_m.emission_enabled = true; fire_m.emission = Color(1.0, 0.48, 0.08); fire_m.emission_energy_multiplier = 0.0
+		var orb := SphereMesh.new(); orb.radius = 0.92; orb.height = 1.9; orb.radial_segments = 10; orb.rings = 6
 		_add_mesh_part(_active_root, orb, fire_m, ip + Vector3(0.0, 3.4, 0.0))
-		_add_interact_box(_active_root, ip + Vector3(0.0, 2.0, 0.0), Vector3(3.4, 3.6, 3.4), "se_brazier_%d" % bi, ConfigManager.t("d_se_brazier") % (bi + 1))
+		_brazier_flames.append(_active_root.get_child(_active_root.get_child_count() - 1) as MeshInstance3D)
+		_add_interact_box(_active_root, ip + Vector3(0.0, 2.0, 0.0), Vector3(3.4, 3.6, 3.4), "se_brazier_%d" % bi, "Запалити вогнище #%d (E)" % (bi + 1))
+		_add_interact_box(_active_root, ip + Vector3(-4.5, 1.8, 0.0), Vector3(3.8, 3.4, 3.8), "se_ferry", "Човен: наступний острівець / пірс (E)")
+
+	# Beach Horse Slalom Flags along sandy shoreline (ride through all 5 on DesertHorse!)
+	_slalom_flags.clear()
+	var perp_s := Vector2(-_pier_dir.y, _pier_dir.x)
+	var wr_s := _find_waterline_r(_pier_dir)
+	for fi in range(5):
+		var lat := lerpf(-68.0, 68.0, float(fi) / 4.0)
+		var rr := wr_s - (24.0 if fi % 2 == 0 else 44.0)
+		var fx := _pier_dir.x * rr + perp_s.x * lat
+		var fz := _pier_dir.y * rr + perp_s.y * lat
+		var fy := DesertMath.sample_desert_height(fx, fz)
+		_add_mesh_part(_active_root, _cyl_mesh(0.09, 0.12, 5.2, 6), cream, Vector3(fx, fy + 2.6, fz))
+		var fm := _add_mesh_part(_active_root, _box_mesh(Vector3(2.2, 1.1, 0.12)), red_p if fi % 2 == 0 else gold, Vector3(fx + 1.1, fy + 4.8, fz))
+		_slalom_flags.append({"pos": Vector3(fx, fy, fz), "node": fm, "done": false})
 
 
 func _find_anim_player(n: Node) -> AnimationPlayer:
@@ -222,7 +312,7 @@ func _build_props_mm() -> void:
 				var ra := float(ri) * TAU / 44.0 + rng.randf_range(-0.08, 0.08)
 				var rr := DesertMath.OASIS_LAG_R - rng.randf_range(2.0, 9.0)
 				r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * rng.randf_range(1.1, 1.9)), Vector3(DesertMath.OASIS_CENTER.x + cos(ra) * rr, DesertMath.OASIS_WATER_Y - 0.15, DesertMath.OASIS_CENTER.y + sin(ra) * rr)))
-			_populate_mm(_active_root, "OasisReeds", rm, _make_matte("grass_tuft", Color(0.28, 0.46, 0.18), Vector3.ONE, 0.86), r_tfs, 220.0, false)
+			_populate_mm(_active_root, "OasisReeds", rm, null, r_tfs, 220.0, false)
 
 	# Properly scaled Flamingo.glb (0.0075 * 1.15) & Parrot.glb (0.0046 * 1.15) matching wildlife_controller.gd
 	var fl_s := load("res://assets/models/animals/Flamingo.glb") as PackedScene
@@ -257,6 +347,56 @@ func _build_props_mm() -> void:
 			_active_root.add_child(p_n)
 			_anim_nodes.append({"node": p_n, "kind": "bob", "base_y": base_y, "amp": 1.1, "spd": 2.0, "ph": float(pi)})
 
+	# Swimming Ducks & floating Water Lilies inside the emerald Oasis Lagoon!
+	var duck_sc := load("res://assets/models/animals/Duck.glb") as PackedScene
+	if duck_sc:
+		for di in range(5):
+			var da := float(di) * TAU / 5.0 + 0.3
+			var dr := 26.0 + float(di % 3) * 16.0
+			var dn := duck_sc.instantiate() as Node3D
+			dn.scale = Vector3.ONE * 0.0052
+			_hide_lod1(dn)
+			dn.position = Vector3(DesertMath.OASIS_CENTER.x + cos(da) * dr, DesertMath.OASIS_WATER_Y + 0.06, DesertMath.OASIS_CENTER.y + sin(da) * dr)
+			dn.rotation.y = -(da + PI * 0.5) # Duck.glb faces +X -> align nose to CCW swim tangent!
+			_active_root.add_child(dn)
+			_anim_nodes.append({"node": dn, "kind": "bob", "base_y": DesertMath.OASIS_WATER_Y + 0.06, "amp": 0.08, "spd": 2.2, "ph": float(di) * 1.3})
+	var lily_sc := load("res://assets/models/generated/flora/water_lily.glb") as PackedScene
+	if lily_sc:
+		var tmp_l := lily_sc.instantiate()
+		var lm_w: Mesh = null
+		var stk: Array[Node] = [tmp_l]
+		while not stk.is_empty():
+			var nd: Node = stk.pop_back()
+			if nd is MeshInstance3D:
+				lm_w = (nd as MeshInstance3D).mesh; break
+			for ch in nd.get_children(): stk.append(ch)
+		tmp_l.queue_free()
+		if lm_w:
+			var l_tfs: Array[Transform3D] = []
+			for li in range(28):
+				var la := rng.randf() * TAU
+				var lr := rng.randf_range(18.0, DesertMath.OASIS_LAG_R - 14.0)
+				l_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * rng.randf_range(1.2, 2.2)), Vector3(DesertMath.OASIS_CENTER.x + cos(la) * lr, DesertMath.OASIS_WATER_Y + 0.08, DesertMath.OASIS_CENTER.y + sin(la) * lr)))
+			_populate_mm(_active_root, "OasisLilies", lm_w, null, l_tfs, 200.0, false)
+
+	# Visible schooling reef fish swimming beneath the Beach Casino Pier tip!
+	var fish_paths := ["res://assets/models/generated/fish/fish_gold.glb", "res://assets/models/generated/fish/fish_koi.glb", "res://assets/models/generated/fish/fish_perch.glb"]
+	var p_tip := _pier_center + Vector3(_pier_dir.x * 46.0, 0.0, _pier_dir.y * 46.0)
+	var school := Node3D.new(); school.name = "ReefFishSchool"
+	school.position = Vector3(p_tip.x, DesertMath.OCEAN_Y - 0.10, p_tip.z)
+	_active_root.add_child(school)
+	_anim_nodes.append({"node": school, "kind": "spin", "spd": 0.24})
+	for fi in range(9):
+		var fp_glb := load(fish_paths[fi % fish_paths.size()]) as PackedScene
+		if fp_glb:
+			var fsh := fp_glb.instantiate() as Node3D
+			fsh.scale = Vector3.ONE * rng.randf_range(1.9, 2.7)
+			var fa := float(fi) * TAU / 9.0
+			var fr := rng.randf_range(5.5, 13.5)
+			fsh.position = Vector3(cos(fa) * fr, float(fi % 2) * -0.08, sin(fa) * fr)
+			fsh.rotation.y = -fa
+			school.add_child(fsh)
+
 
 func _build_interactives() -> void:
 	_ensure_coast_coords()
@@ -284,6 +424,69 @@ func is_player_indoors(p: Vector3) -> bool:
 func _hub_tick(delta: float) -> void:
 	if _fish_cd > 0.0:
 		_fish_cd = maxf(0.0, _fish_cd - delta)
+	# Real bobber fishing minigame!
+	if _fish_state == 1:
+		_fish_t -= delta
+		if is_instance_valid(_bobber):
+			_bobber.position.y = -2.0 + sin(_anim_t * 3.0) * 0.12
+		if _fish_t <= 0.0:
+			_fish_state = 2; _fish_t = 2.2
+			AudioSfx.play_step("water")
+			if _manager: _manager.toast_requested.emit("КЛЮЄ! Тисни E ЗАРАЗ, щоб підсікти рибу!")
+	elif _fish_state == 2:
+		_fish_t -= delta
+		if is_instance_valid(_bobber):
+			_bobber.position.y = -2.55 + sin(_anim_t * 18.0) * 0.25
+		if _fish_t <= 0.0:
+			_fish_state = 0
+			if is_instance_valid(_bobber): _bobber.visible = false
+			if _manager: _manager.toast_requested.emit("Риба зірвалась! Закинь вудку ще раз.")
+	# Real spinning 3D Wheel of Fortune!
+	if _wheel_spinning and is_instance_valid(_wheel_node):
+		_wheel_node.rotate_x(_wheel_vel * delta)
+		_wheel_vel = maxf(0.0, _wheel_vel - delta * 2.8)
+		if _wheel_vel <= 0.08:
+			_wheel_spinning = false
+			AudioSfx.play_fanfare() if _wheel_prize >= 100 else AudioSfx.play_coin()
+			if _manager:
+				_manager.chips_awarded.emit(_wheel_prize)
+				_manager.toast_requested.emit("Колесо Фортуни зупинилося! +%d фішок!" % _wheel_prize)
+	# Nighttime Beach Disco pulsing RGB pavilion lanterns!
+	var is_disco: bool = (_manager != null and bool(_manager.is_desert_night_or_storm()))
+	var cnt_b := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
+	if is_instance_valid(_vip_yacht) and _lens_fixed and cnt_b >= 3 and _yacht_t < 1.0:
+		_yacht_t = minf(1.0, _yacht_t + delta * 0.14)
+		var wr_y := _find_waterline_r(_pier_dir)
+		var yp := lerpf(wr_y + 175.0, wr_y + 62.0, _yacht_t)
+		_vip_yacht.position.x = _pier_dir.x * yp
+		_vip_yacht.position.z = _pier_dir.y * yp
+	for di in range(_disco_orbs.size()):
+		var dm := _disco_orbs[di].material_override as StandardMaterial3D
+		if dm:
+			if is_disco:
+				var c := Color.from_hsv(fmod(_anim_t * 0.65 + float(di) * 0.125, 1.0), 0.92, 1.0)
+				dm.albedo_color = c; dm.emission = c; dm.emission_energy_multiplier = 3.8
+			else:
+				dm.albedo_color = Color(1.0, 0.80, 0.40); dm.emission = Color(1.0, 0.80, 0.40); dm.emission_energy_multiplier = 2.0
+	# Beach Horse Slalom check
+	if not _slalom_done and _manager:
+		var focus: Node3D = _manager._horse if (_manager._horse and _manager._horse.active) else _manager._player
+		if focus:
+			var done_n := 0
+			for fl: Dictionary in _slalom_flags:
+				if bool(fl["done"]):
+					done_n += 1
+				elif Vector2(focus.global_position.x - (fl["pos"] as Vector3).x, focus.global_position.z - (fl["pos"] as Vector3).z).length() < 5.5:
+					fl["done"] = true
+					done_n += 1
+					(fl["node"] as Node3D).visible = false
+					AudioSfx.play_coin()
+					_manager.toast_requested.emit("Прапорець пляжного слалому %d/5!" % done_n)
+			if done_n >= 5:
+				_slalom_done = true
+				_manager.chips_awarded.emit(160)
+				AudioSfx.play_fanfare()
+				_manager.toast_requested.emit("Пляжний слалом пройдено! +160 фішок!")
 
 
 func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
@@ -291,28 +494,61 @@ func handle_interact(prop_id: String, player: Node3D, quests) -> Dictionary:
 	if not base.is_empty(): return base
 	if prop_id == "se_lens":
 		if _lens_fixed: return {"toast": ConfigManager.t("d_se_lens_done")}
+		_lens_step += 1
+		if _lens_step < 3:
+			AudioSfx.play_ui_click()
+			return {"toast": "Шестерні лінзи маяка налаштовуються (%d/3)..." % _lens_step}
 		_lens_fixed = true
 		if is_instance_valid(_lh_beam): _lh_beam.visible = true
 		AudioSfx.play_fanfare()
-		return {"chips": 120, "toast": ConfigManager.t("d_se_lens_ok")}
+		return {"chips": 140, "toast": ConfigManager.t("d_se_lens_ok")}
 	elif prop_id.begins_with("se_brazier_"):
 		var idx := int(prop_id.substr(11))
 		if idx >= 0 and idx < 3:
+			if _braziers_lit[idx]: return {"toast": "Вогнище #%d уже палає!" % (idx + 1)}
 			_braziers_lit[idx] = true
+			if idx < _brazier_flames.size():
+				var fm := _brazier_flames[idx].material_override as StandardMaterial3D
+				if fm:
+					fm.albedo_color = Color(1.0, 0.56, 0.14); fm.emission_energy_multiplier = 4.2
 			AudioSfx.play_powerup()
 			var cnt := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)
-			return {"chips": 40, "toast": ConfigManager.t("d_se_brazier_ok") % cnt}
+			return {"chips": 45, "toast": "Вогнище #%d запалено! (%d/3)" % [idx + 1, cnt]}
 	elif prop_id == "se_fish":
-		if _fish_cd > 0.0: return {"toast": ConfigManager.t("d_se_fish_wait")}
-		_fish_cd = 2.0
-		var fish_names := [ConfigManager.t("d_fish_1"), ConfigManager.t("d_fish_2"), ConfigManager.t("d_fish_3"), ConfigManager.t("d_fish_4"), ConfigManager.t("d_fish_5")]
-		var reward := 15 + randi() % 55
-		AudioSfx.play_coin()
-		return {"chips": reward, "toast": ConfigManager.t("d_se_fish_ok") % [fish_names[randi() % fish_names.size()], reward]}
+		if _fish_state == 0:
+			if _fish_cd > 0.0: return {"toast": ConfigManager.t("d_se_fish_wait")}
+			_fish_state = 1; _fish_t = randf_range(1.6, 3.0)
+			if is_instance_valid(_bobber): _bobber.visible = true
+			AudioSfx.play_step("water")
+			return {"toast": "Вудку закинуто! Слідкуй за поплавком і чекай клювання..."}
+		elif _fish_state == 1:
+			_fish_state = 0; _fish_cd = 1.0
+			if is_instance_valid(_bobber): _bobber.visible = false
+			return {"toast": "Занадто рано! Дочекайся, поки поплавок пірне!"}
+		else:
+			_fish_state = 0; _fish_cd = 1.5
+			if is_instance_valid(_bobber): _bobber.visible = false
+			var fish_names := [ConfigManager.t("d_fish_1"), ConfigManager.t("d_fish_2"), ConfigManager.t("d_fish_3"), ConfigManager.t("d_fish_4"), ConfigManager.t("d_fish_5")]
+			var reward := 55 + randi() % 85
+			AudioSfx.play_fanfare()
+			return {"chips": reward, "toast": ConfigManager.t("d_se_fish_ok") % [fish_names[randi() % fish_names.size()], reward]}
+	elif prop_id == "se_ferry":
+		_ensure_coast_coords()
+		_ferry_idx = (_ferry_idx + 1) % 4
+		if _ferry_idx == 0:
+			player.global_position = _pier_center + Vector3(0.0, 1.8, 0.0)
+			AudioSfx.play_step("water")
+			return {"toast": "Човен причалив до Пірсу Оази!"}
+		var ip_f := _island_pts[_ferry_idx - 1]
+		player.global_position = ip_f + Vector3(0.0, 2.4, 0.0)
+		AudioSfx.play_step("water")
+		return {"toast": "Човен приплив до коралового острівця #%d!" % _ferry_idx}
 	elif prop_id == "se_wheel":
-		var rw: int = [25, 50, 75, 100, 150][randi() % 5]
-		AudioSfx.play_coin()
-		return {"chips": rw, "toast": ConfigManager.t("d_se_wheel_ok") % rw}
+		if _wheel_spinning: return {"toast": "Колесо вже крутиться!"}
+		_wheel_prize = [25, 50, 75, 100, 150, 200][randi() % 6]
+		_wheel_vel = randf_range(8.5, 12.5); _wheel_spinning = true
+		AudioSfx.play_ui_click()
+		return {"toast": "Колесо Фортуни запущено!"}
 	elif prop_id == "se_seal_dock":
 		if _seal_claimed: return {"toast": ConfigManager.t("d_se_seal_done")}
 		var cnt := (1 if _braziers_lit[0] else 0) + (1 if _braziers_lit[1] else 0) + (1 if _braziers_lit[2] else 0)

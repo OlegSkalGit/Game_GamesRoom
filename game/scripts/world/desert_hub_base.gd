@@ -168,6 +168,8 @@ func _process(delta: float) -> void:
 		var spd := float(item.get("spd", 1.0))
 		if kind == "spin":
 			n.rotate_y(spd * delta)
+		elif kind == "spin_x":
+			n.rotate_x(spd * delta)
 		elif kind == "spin_z":
 			n.rotate_z(spd * delta)
 		elif kind == "bob":
@@ -248,6 +250,8 @@ func _activate_beacon() -> Dictionary:
 	if is_instance_valid(_beacon_beam):
 		_beacon_beam.visible = true
 	AudioSfx.play_fanfare()
+	if _manager and _manager._quests:
+		_manager._quests.record_step("desert_caravan", "beacon_%s" % hub_id)
 	hub_event.emit(hub_id, "beacon", {"hub_id": hub_id})
 	return {"chips": 50, "toast": ConfigManager.t("toast_beacon_on") % ConfigManager.t(str(spec["name_key"]), str(spec["name_fb"]))}
 
@@ -610,10 +614,8 @@ func _populate_mm(parent: Node3D, m_name: String, mesh: Mesh, mat: Material, tfs
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if vis_end > 0.0:
-		mmi.visibility_range_end = vis_end
-		mmi.visibility_range_end_margin = 20.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	# Active hubs already stream completely in/out; skip origin-centered visibility_range_end that hides outer instances
+	var _unused_vis := vis_end
 	parent.add_child(mmi)
 	return mmi
 
@@ -622,24 +624,79 @@ func _add_palm_grove(parent: Node3D, positions: Array[Vector3], seed_val: int) -
 	if positions.is_empty():
 		return
 	var rng := RandomNumberGenerator.new(); rng.seed = seed_val
-	var trunk_m := _cyl_mesh(0.22, 0.36, 8.6, 7)
+	# Curved tapered ringed date-palm trunk (Phoenix dactylifera silhouette)
+	var tr_st := SurfaceTool.new(); tr_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 6
+	var prev_p := Vector3(0.0, -0.35, 0.0)
+	var prev_r := 0.42
+	for si in range(segs):
+		var u := float(si + 1) / float(segs)
+		var next_p := Vector3(sin(u * 1.45) * 0.72, lerpf(-0.35, 8.8, u), cos(u * 0.8) * 0.18 - 0.18)
+		var next_r := lerpf(0.42, 0.21, u)
+		var seg_d := next_p - prev_p
+		var cm := CylinderMesh.new(); cm.top_radius = next_r; cm.bottom_radius = prev_r; cm.height = seg_d.length() * 1.08; cm.radial_segments = 8; cm.rings = 1
+		var up_d := seg_d.normalized()
+		var b_seg := Basis(Quaternion(Vector3.UP, up_d))
+		tr_st.append_from(cm, 0, Transform3D(b_seg, (prev_p + next_p) * 0.5))
+		prev_p = next_p; prev_r = next_r
+	tr_st.generate_normals()
+	var trunk_m := tr_st.commit()
+	var crown_pt := prev_p
+
+	# 16 lush arched curved V-fold feather-palm fronds (tapered diamond leaf blades, zero box planks!)
 	var frond_st := SurfaceTool.new(); frond_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for fi in range(8):
-		var fa := float(fi) * TAU / 8.0
-		# Curved 2-segment drooping botanical palm frond
-		var b_in := BoxMesh.new(); b_in.size = Vector3(0.95, 0.12, 2.3)
-		var tf_in := Transform3D(Basis.from_euler(Vector3(-0.22, fa, 0.0)), Vector3(sin(fa) * 1.12, 8.78, cos(fa) * 1.12))
-		frond_st.append_from(b_in, 0, tf_in)
-		var b_out := BoxMesh.new(); b_out.size = Vector3(0.55, 0.09, 2.15)
-		var tf_out := Transform3D(Basis.from_euler(Vector3(0.38, fa, 0.0)), Vector3(sin(fa) * 2.95, 8.58, cos(fa) * 2.95))
-		frond_st.append_from(b_out, 0, tf_out)
-	frond_st.generate_normals()
+	var add_tri := func(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
+		var n := (b - a).cross(c - a).normalized()
+		frond_st.set_color(col); frond_st.set_normal(n); frond_st.add_vertex(a)
+		frond_st.set_color(col); frond_st.set_normal(n); frond_st.add_vertex(b)
+		frond_st.set_color(col); frond_st.set_normal(n); frond_st.add_vertex(c)
+
+	var tiers := [[7, 0.28, 0.38, 1.0, Color(0.13, 0.31, 0.09), Color(0.24, 0.47, 0.14)], [9, 0.0, -0.02, 1.18, Color(0.17, 0.36, 0.11), Color(0.32, 0.52, 0.16)]]
+	for tr: Array in tiers:
+		var cnt := int(tr[0]); var ph := float(tr[1]); var up_ang := float(tr[2]); var k := float(tr[3])
+		var c_in: Color = tr[4]; var c_out: Color = tr[5]
+		for fi in range(cnt):
+			var fa := float(fi) * TAU / float(cnt) + ph
+			var fwd := Vector3(sin(fa), 0.0, cos(fa))
+			var side := Vector3(cos(fa), 0.0, -sin(fa))
+			var n_seg := 6
+			var prev_c := crown_pt + Vector3(0.0, 0.15, 0.0)
+			var p_left := prev_c - side * (0.08 * k)
+			var p_right := prev_c + side * (0.08 * k)
+			var prev_col := c_in
+			for si in range(n_seg):
+				var u := float(si + 1) / float(n_seg)
+				var reach := u * 4.55 * k
+				var arch_y := (sin(u * PI * 0.85) * (1.28 + up_ang * 1.15) - u * u * 1.52) * k + 0.15
+				var w := sin(pow(u, 0.65) * PI) * 0.68 * k
+				var droop_y := -w * 0.42
+				var cur_c := crown_pt + fwd * reach + Vector3(0.0, arch_y, 0.0)
+				var c_left := cur_c - side * w + Vector3(0.0, droop_y, 0.0)
+				var c_right := cur_c + side * w + Vector3(0.0, droop_y, 0.0)
+				var cur_col := c_in.lerp(c_out, u)
+				if u > 0.72: cur_col = cur_col.lightened(0.08 * (u - 0.72) / 0.28)
+				add_tri.call(prev_c, c_left, p_left, prev_col)
+				add_tri.call(prev_c, cur_c, c_left, cur_col)
+				add_tri.call(prev_c, p_right, c_right, prev_col)
+				add_tri.call(prev_c, c_right, cur_c, cur_col)
+				prev_c = cur_c; p_left = c_left; p_right = c_right; prev_col = cur_col
+	# Golden-amber hanging date fruit clusters beneath fronds
+	var date_sp := SphereMesh.new(); date_sp.radius = 0.26; date_sp.height = 0.56; date_sp.radial_segments = 6; date_sp.rings = 4
+	for di in range(4):
+		var da := float(di) * TAU / 4.0 + 0.35
+		var d_arr := date_sp.surface_get_arrays(0)
+		var dvs: PackedVector3Array = d_arr[Mesh.ARRAY_VERTEX]; var dns: PackedVector3Array = d_arr[Mesh.ARRAY_NORMAL]; var dix: PackedInt32Array = d_arr[Mesh.ARRAY_INDEX]
+		var d_off := crown_pt + Vector3(cos(da) * 0.42, -0.56, sin(da) * 0.42)
+		for ii in range(dix.size()):
+			frond_st.set_color(Color(0.76, 0.44, 0.10))
+			frond_st.set_normal(dns[dix[ii]])
+			frond_st.add_vertex(dvs[dix[ii]] + d_off)
 	var canopy_m := frond_st.commit()
 
-	var trunk_mat := PbrMat.make_shared("bark_pine", Color(0.62, 0.48, 0.34), Vector3(1.0, 3.0, 1.0), 0.92, 0.0)
+	var trunk_mat := PbrMat.make_shared("bark_pine", Color(0.56, 0.42, 0.28), Vector3(1.0, 3.0, 1.0), 0.94, 0.0)
 	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color(0.20, 0.42, 0.14)
-	leaf_mat.roughness = 0.76
+	leaf_mat.vertex_color_use_as_albedo = true; leaf_mat.vertex_color_is_srgb = true; leaf_mat.roughness = 0.72
+	leaf_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var trunk_tfs: Array[Transform3D] = []
 	var leaf_tfs: Array[Transform3D] = []
@@ -647,21 +704,20 @@ func _add_palm_grove(parent: Node3D, positions: Array[Vector3], seed_val: int) -
 	for p in positions:
 		var sc := rng.randf_range(0.78, 1.32)
 		var yaw := rng.randf() * TAU
-		var tilt := rng.randf_range(-0.10, 0.10)
+		var tilt := rng.randf_range(-0.08, 0.08)
 		var b_tf := Transform3D(Basis.from_euler(Vector3(tilt, yaw, tilt * 0.6)).scaled(Vector3.ONE * sc), p)
-		trunk_tfs.append(Transform3D(b_tf.basis, p + Vector3(0.0, 4.3 * sc, 0.0)))
+		trunk_tfs.append(b_tf)
 		leaf_tfs.append(b_tf)
-		sh_tfs.append(Transform3D(Basis.from_scale(Vector3(1.8 * sc, 1.0, 1.8 * sc)), p + Vector3(0.0, 8.2 * sc, 0.0)))
-	_populate_mm(parent, "PalmTrunks", trunk_m, trunk_mat, trunk_tfs, 420.0, false)
-	_populate_mm(parent, "PalmLeaves", canopy_m, leaf_mat, leaf_tfs, 420.0, false)
+		sh_tfs.append(Transform3D(Basis.from_scale(Vector3(2.2 * sc, 1.0, 2.2 * sc)), p + Vector3(0.0, 8.6 * sc, 0.0)))
+	_populate_mm(parent, "PalmTrunks", trunk_m, trunk_mat, trunk_tfs, 460.0, false)
+	_populate_mm(parent, "PalmLeaves", canopy_m, leaf_mat, leaf_tfs, 460.0, false)
 	var palm_sb := StaticBody3D.new(); palm_sb.name = "PalmColliders"; palm_sb.collision_layer = 1; palm_sb.collision_mask = 0
-	var p_sh := CylinderShape3D.new(); p_sh.radius = 0.42; p_sh.height = 8.0
+	var p_sh := CylinderShape3D.new(); p_sh.radius = 0.46; p_sh.height = 8.4
 	for tf: Transform3D in trunk_tfs:
-		var cs := CollisionShape3D.new(); cs.shape = p_sh; cs.position = tf.origin; palm_sb.add_child(cs)
+		var cs := CollisionShape3D.new(); cs.shape = p_sh; cs.position = tf.origin + Vector3(0.0, 4.2, 0.0); palm_sb.add_child(cs)
 	parent.add_child(palm_sb)
-	# SHADOWS_ONLY proxy discs match Valley optimization pattern
-	var sh_m := _cyl_mesh(1.2, 1.2, 0.5, 6)
-	var sh_mm := _populate_mm(parent, "PalmShadowProxy", sh_m, null, sh_tfs, 220.0, true)
+	var sh_m := _cyl_mesh(1.5, 1.5, 0.5, 7)
+	var sh_mm := _populate_mm(parent, "PalmShadowProxy", sh_m, null, sh_tfs, 240.0, true)
 	if sh_mm:
 		sh_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
@@ -776,12 +832,17 @@ func _add_barrel(parent: Node3D, pos: Vector3, wood_mat: Material = null) -> voi
 
 func _add_brazier(parent: Node3D, pos: Vector3, scale_k: float = 1.0) -> void:
 	var iron := _make_matte("iron_wrought", Color(0.24, 0.22, 0.20), Vector3.ONE, 0.72)
+	var coal_m := StandardMaterial3D.new(); coal_m.albedo_color = Color(0.65, 0.16, 0.04); coal_m.emission_enabled = true; coal_m.emission = Color(0.95, 0.24, 0.04); coal_m.emission_energy_multiplier = 2.0
 	var flame := StandardMaterial3D.new()
-	flame.albedo_color = Color(1.0, 0.56, 0.14); flame.emission_enabled = true
-	flame.emission = Color(1.0, 0.48, 0.10); flame.emission_energy_multiplier = 3.2
-	_add_mesh_part(parent, _cyl_mesh(0.42 * scale_k, 0.26 * scale_k, 1.0 * scale_k, 8), iron, pos + Vector3(0.0, 0.5 * scale_k, 0.0))
-	var sp := SphereMesh.new(); sp.radius = 0.28 * scale_k; sp.height = 0.58 * scale_k; sp.radial_segments = 8; sp.rings = 5
-	_add_mesh_part(parent, sp, flame, pos + Vector3(0.0, 1.15 * scale_k, 0.0))
+	flame.albedo_color = Color(1.0, 0.52, 0.08); flame.emission_enabled = true
+	flame.emission = Color(1.0, 0.46, 0.06); flame.emission_energy_multiplier = 3.2
+	var core_f := StandardMaterial3D.new()
+	core_f.albedo_color = Color(1.0, 0.90, 0.42); core_f.emission_enabled = true
+	core_f.emission = Color(1.0, 0.84, 0.30); core_f.emission_energy_multiplier = 4.2
+	_add_mesh_part(parent, _cyl_mesh(0.46 * scale_k, 0.24 * scale_k, 1.0 * scale_k, 8), iron, pos + Vector3(0.0, 0.5 * scale_k, 0.0))
+	_add_mesh_part(parent, _cyl_mesh(0.38 * scale_k, 0.38 * scale_k, 0.12 * scale_k, 8), coal_m, pos + Vector3(0.0, 1.02 * scale_k, 0.0))
+	_add_mesh_part(parent, _cyl_mesh(0.04 * scale_k, 0.28 * scale_k, 0.78 * scale_k, 7), flame, pos + Vector3(0.0, 1.38 * scale_k, 0.0))
+	_add_mesh_part(parent, _cyl_mesh(0.03 * scale_k, 0.16 * scale_k, 0.56 * scale_k, 6), core_f, pos + Vector3(0.04 * scale_k, 1.28 * scale_k, -0.02 * scale_k), Vector3(8, 0, -10))
 
 
 func _add_campfire(parent: Node3D, pos: Vector3) -> void:
@@ -790,26 +851,38 @@ func _add_campfire(parent: Node3D, pos: Vector3) -> void:
 	for i in range(8):
 		var a := float(i) * TAU / 8.0
 		_add_mesh_part(parent, _box_mesh(Vector3(0.45, 0.28, 0.38)), stone, pos + Vector3(cos(a) * 0.92, 0.12, sin(a) * 0.92), Vector3(0, rad_to_deg(-a), 0))
-	for li in range(3):
-		_add_mesh_part(parent, _cyl_mesh(0.09, 0.11, 1.25, 6), log_m, pos + Vector3(0, 0.16, 0), Vector3(72, float(li) * 60.0, 0))
-	var fl := StandardMaterial3D.new(); fl.albedo_color = Color(1.0, 0.52, 0.10); fl.emission_enabled = true
-	fl.emission = Color(1.0, 0.44, 0.06); fl.emission_energy_multiplier = 3.4
-	var sp := SphereMesh.new(); sp.radius = 0.34; sp.height = 0.85; sp.radial_segments = 8; sp.rings = 5
-	_add_mesh_part(parent, sp, fl, pos + Vector3(0, 0.42, 0))
+	for li in range(4):
+		_add_mesh_part(parent, _cyl_mesh(0.08, 0.12, 1.32, 6), log_m, pos + Vector3(0, 0.18, 0), Vector3(68, float(li) * 45.0, 0))
+	var fl := StandardMaterial3D.new(); fl.albedo_color = Color(1.0, 0.48, 0.08); fl.emission_enabled = true
+	fl.emission = Color(1.0, 0.42, 0.05); fl.emission_energy_multiplier = 3.4
+	var core := StandardMaterial3D.new(); core.albedo_color = Color(1.0, 0.90, 0.40); core.emission_enabled = true
+	core.emission = Color(1.0, 0.85, 0.32); core.emission_energy_multiplier = 4.2
+	_add_mesh_part(parent, _cyl_mesh(0.05, 0.34, 0.92, 7), fl, pos + Vector3(0.0, 0.56, 0.0))
+	_add_mesh_part(parent, _cyl_mesh(0.04, 0.20, 0.65, 6), core, pos + Vector3(0.06, 0.46, -0.04), Vector3(8, 0, -12))
 
 
 func _add_bedouin_tent(parent: Node3D, pos: Vector3, rot_y: float, cloth_col: Color = Color(0.84, 0.30, 0.22)) -> void:
 	var t := Node3D.new(); t.position = pos; t.rotation_degrees = Vector3(0, rot_y, 0); parent.add_child(t)
 	var wood := _make_matte("oak_wood", Color(0.48, 0.34, 0.20), Vector3.ONE, 0.90)
 	var cloth := _make_matte("fabric_velvet", cloth_col, Vector3(2, 2, 1), 0.92)
+	var trim_c := _make_matte("fabric_velvet", cloth_col.darkened(0.32), Vector3(2, 2, 1), 0.94)
 	var rug := _make_matte("carpet_rug", Color(0.76, 0.28, 0.18), Vector3(2, 2, 1), 0.94)
-	for px: float in [-3.2, 3.2]:
-		for pz: float in [-2.4, 2.4]:
-			_add_mesh_part(t, _cyl_mesh(0.09, 0.11, 3.4, 6), wood, Vector3(px, 1.5, pz))
-	_add_mesh_part(t, _box_mesh(Vector3(7.0, 0.14, 5.4)), cloth, Vector3(0, 3.15, 0), Vector3(5, 0, 0), true)
+	var amp_m := _make_matte("travertine", Color(0.78, 0.48, 0.24), Vector3.ONE, 0.88)
+	# Corner & taller center ridge poles (sunk -0.8m so slopes never show floating pole bottoms!)
+	for px: float in [-3.4, 3.4]:
+		for pz: float in [-2.5, 2.5]:
+			_add_mesh_part(t, _cyl_mesh(0.08, 0.11, 3.55, 6), wood, Vector3(px, 0.98, pz))
+		_add_mesh_part(t, _cyl_mesh(0.09, 0.12, 4.85, 6), wood, Vector3(px, 1.62, 0.0))
+	_add_mesh_part(t, _cyl_mesh(0.075, 0.075, 7.6, 6), wood, Vector3(0.0, 4.02, 0.0), Vector3(0.0, 0.0, 90.0))
+	# Authentic pitched ^ gable tent roof + draped rear curtain + fringed rug
+	_add_mesh_part(t, _box_mesh(Vector3(7.5, 0.14, 3.25)), cloth, Vector3(0.0, 3.35, -1.44), Vector3(-24, 0, 0), true)
+	_add_mesh_part(t, _box_mesh(Vector3(7.5, 0.14, 3.25)), trim_c, Vector3(0.0, 3.35, 1.44), Vector3(24, 0, 0), true)
+	_add_mesh_part(t, _box_mesh(Vector3(7.2, 2.8, 0.14)), trim_c, Vector3(0.0, 1.3, -2.5))
 	_add_mesh_part(t, _box_mesh(Vector3(5.8, 0.08, 4.4)), rug, Vector3(0, 0.06, 0))
-	for px: float in [-1.8, 0.0, 1.8]:
-		_add_mesh_part(t, _box_mesh(Vector3(0.8, 0.36, 0.55)), cloth, Vector3(px, 0.24, -1.35))
+	for px: float in [-1.7, 0.0, 1.7]:
+		_add_mesh_part(t, _box_mesh(Vector3(0.9, 0.34, 0.62)), cloth if px != 0.0 else trim_c, Vector3(px, 0.22, -1.35))
+	_add_mesh_part(t, _cyl_mesh(0.24, 0.38, 0.92, 8), amp_m, Vector3(2.4, 0.46, 1.2))
+	_add_lamp_orb(t, Vector3(0.0, 3.45, 0.0), Color(1.0, 0.78, 0.36), 0.22, 2.8)
 
 
 func _add_table_chairs(parent: Node3D, pos: Vector3, wood_mat: Material = null, with_umbrella: bool = false, umb_col: Color = Color(0.92, 0.42, 0.14)) -> void:

@@ -1068,6 +1068,7 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
+	var verts: Array[Vector2] = []
 	for ri in range(RAD_RINGS):
 		var u := float(ri) / float(RAD_RINGS - 1)
 		var r := lerpf(OCEAN_INNER_R, OCEAN_OUTER_R, pow(u, 2.55))
@@ -1075,6 +1076,7 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			var ang := float(ai) / float(ANG_SEGS) * TAU
 			var dir := Vector2(cos(ang), sin(ang))
 			var wp := ctr + dir * r
+			verts.append(wp)
 			var coast_r := _desert_coast_radius(dir)
 			var offshore_t := clampf((r - coast_r) / 480.0, 0.0, 1.0)
 			var foam_t := clampf(1.0 - absf(r - coast_r) / 55.0, 0.0, 1.0)
@@ -1083,6 +1085,7 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			st.set_color(Color(offshore_t, foam_t, 0.0, 1.0))
 			st.add_vertex(Vector3(wp.x, OCEAN_Y, wp.y))
 
+	var oasis_cut_r := DesertMath.OASIS_LAG_R + 58.0
 	for ri in range(RAD_RINGS - 1):
 		var row0 := ri * ANG_SEGS
 		var row1 := (ri + 1) * ANG_SEGS
@@ -1092,6 +1095,9 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			var i01 := row1 + ai
 			var i10 := row0 + ai_next
 			var i11 := row1 + ai_next
+			var mid := (verts[i00] + verts[i01] + verts[i10] + verts[i11]) * 0.25
+			if mid.distance_to(DesertMath.OASIS_CENTER) < oasis_cut_r:
+				continue
 			st.add_index(i00)
 			st.add_index(i01)
 			st.add_index(i10)

@@ -201,6 +201,86 @@ static func get_thorn_bush_mesh() -> ArrayMesh:
 	return mesh
 
 
+static func get_agave_mesh() -> ArrayMesh:
+	# Desert Agave / Yucca rosette: 18 tapered pointed blue-green sword blades in 3 spiraling tiers + flower stalk
+	if _mesh_cache.has("agave"):
+		return _mesh_cache["agave"] as ArrayMesh
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col_core := Color(0.14, 0.30, 0.24)
+	var col_mid := Color(0.24, 0.44, 0.34)
+	var col_tip := Color(0.46, 0.38, 0.20)
+	var tiers := [[6, 0.0, 0.34, 0.90, col_core], [6, 0.52, 0.72, 1.22, col_mid], [6, 0.26, 1.12, 1.32, col_mid]]
+	for tr: Array in tiers:
+		var cnt := int(tr[0]); var ph := float(tr[1]); var tilt := float(tr[2]); var sc := float(tr[3])
+		var bc: Color = tr[4]
+		for i in range(cnt):
+			var a := float(i) * TAU / float(cnt) + ph
+			var b := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, tilt)
+			var tf := Transform3D(b.scaled(Vector3(1.0, sc, 1.0)), Vector3.ZERO)
+			var bl := tf * Vector3(-0.11, 0.0, 0.0)
+			var br := tf * Vector3(0.11, 0.0, 0.0)
+			var bm := tf * Vector3(0.0, 0.04, 0.05)
+			var mid_l := tf * Vector3(-0.085, 0.58, -0.02)
+			var mid_r := tf * Vector3(0.085, 0.58, -0.02)
+			var mid_c := tf * Vector3(0.0, 0.58, 0.03)
+			var tip := tf * Vector3(0.0, 1.08, -0.07)
+			var add_tri := func(p0: Vector3, p1: Vector3, p2: Vector3, c0: Color, c1: Color, c2: Color) -> void:
+				var n := (p1 - p0).cross(p2 - p0).normalized()
+				st.set_normal(n); st.set_color(c0); st.add_vertex(p0)
+				st.set_normal(n); st.set_color(c1); st.add_vertex(p1)
+				st.set_normal(n); st.set_color(c2); st.add_vertex(p2)
+			add_tri.call(bl, mid_l, bm, bc, bc.lightened(0.05), bc)
+			add_tri.call(bm, mid_l, mid_c, bc, bc.lightened(0.05), bc.lightened(0.06))
+			add_tri.call(bm, mid_c, br, bc, bc.lightened(0.06), bc)
+			add_tri.call(br, mid_c, mid_r, bc, bc.lightened(0.06), bc.lightened(0.05))
+			add_tri.call(mid_l, tip, mid_c, bc.lightened(0.05), col_tip, bc.lightened(0.06))
+			add_tri.call(mid_c, tip, mid_r, bc.lightened(0.06), col_tip, bc.lightened(0.05))
+	var stalk := CylinderMesh.new(); stalk.top_radius = 0.025; stalk.bottom_radius = 0.062; stalk.height = 2.3; stalk.radial_segments = 6
+	_append_mesh(st, stalk, Transform3D(Basis.IDENTITY, Vector3(0, 1.15, 0)), Color(0.56, 0.50, 0.30))
+	var mesh := st.commit()
+	_mesh_cache["agave"] = mesh
+	return mesh
+
+
+static func _find_glb_mesh(path: String) -> Mesh:
+	var k := "glb_m:" + path
+	if _mesh_cache.has(k):
+		return _mesh_cache[k] as Mesh
+	var ps := load(path) as PackedScene
+	if not ps:
+		return null
+	var tmp := ps.instantiate()
+	var found: Mesh = null
+	var stack: Array[Node] = [tmp]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		if nd is MeshInstance3D and not nd.name.to_lower().contains("lod1"):
+			found = (nd as MeshInstance3D).mesh
+			break
+		for ch in nd.get_children():
+			stack.append(ch)
+	tmp.queue_free()
+	if found:
+		_mesh_cache[k] = found
+	return found
+
+
+static func _hide_lod1_recursive(n: Node) -> void:
+	if n is MeshInstance3D and n.name.to_lower().contains("lod1"):
+		(n as MeshInstance3D).visible = false
+	for c in n.get_children():
+		_hide_lod1_recursive(c)
+
+
+static func _find_anim_player(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for c in n.get_children():
+		var ap := _find_anim_player(c)
+		if ap: return ap
+	return null
+
+
 static func get_tumbleweed_mesh() -> ArrayMesh:
 	if _mesh_cache.has("tumbleweed"):
 		return _mesh_cache["tumbleweed"] as ArrayMesh
@@ -590,6 +670,13 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 	var pear_tfs: Array[Transform3D] = []
 	var barrel_tfs: Array[Transform3D] = []
 	var bush_tfs: Array[Transform3D] = []
+	var agave_tfs: Array[Transform3D] = []
+	var oat_tfs: Array[Transform3D] = []
+	var rock_b_tfs: Array[Transform3D] = []
+	var rock_c_tfs: Array[Transform3D] = []
+	var agave_cnt := 24 if hub_id in ["n", "s", "w", "ne"] else (18 if hub_id in ["e", "se", "sw"] else 8)
+	var oat_cnt := 44 if hub_id in ["se", "sw", "ne", "n"] else 20
+	var rock_cnt := 18 if hub_id in ["n", "ne", "sw", "w"] else 10
 
 	var try_pos := func(min_r: float, max_r: float) -> Vector3:
 		for _t in range(12):
@@ -629,6 +716,23 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		if p == Vector3.ZERO: continue
 		var sc := rng.randf_range(0.75, 1.75)
 		bush_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * sc), p - Vector3(0, 0.08, 0)))
+	for i in range(agave_cnt):
+		var p: Vector3 = try_pos.call(r_lo, r_hi)
+		if p == Vector3.ZERO: continue
+		var sc := rng.randf_range(0.85, 1.48)
+		agave_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * sc), p - Vector3(0, 0.06, 0)))
+	for i in range(oat_cnt):
+		var p: Vector3 = try_pos.call(r_lo, r_hi)
+		if p == Vector3.ZERO: continue
+		var sc := rng.randf_range(1.1, 2.2)
+		oat_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * sc), p - Vector3(0, 0.06, 0)))
+	for i in range(rock_cnt):
+		var p: Vector3 = try_pos.call(r_lo + 25.0, r_hi)
+		if p == Vector3.ZERO: continue
+		var sc := rng.randf_range(1.6, 4.2)
+		var tf := Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.15, 0.15), rng.randf() * TAU, rng.randf_range(-0.15, 0.15))).scaled(Vector3.ONE * sc), p - Vector3(0, sc * 0.65, 0))
+		if i % 2 == 0: rock_b_tfs.append(tf)
+		else: rock_c_tfs.append(tf)
 
 	for v in range(3):
 		var arr: Array[Transform3D] = []
@@ -642,6 +746,24 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		_add_mm(parent, "BarrelCacti", get_barrel_cactus_mesh(), vcol_mat, barrel_tfs, 220.0, false)
 	if not bush_tfs.is_empty():
 		_add_mm(parent, "ThornBushes", get_thorn_bush_mesh(), vcol_mat, bush_tfs, 240.0, false)
+	if not agave_tfs.is_empty():
+		var ag_mat := _get_mat("agave_vcol", Color.WHITE, 0.82, 0.0, true)
+		ag_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_add_mm(parent, "DesertAgaves", get_agave_mesh(), ag_mat, agave_tfs, 260.0, false)
+	var oat_m := _find_glb_mesh("res://assets/models/generated/flora/GoldenOatGrass.glb")
+	if oat_m and not oat_tfs.is_empty():
+		_add_mm(parent, "DesertSeaOats", oat_m, null, oat_tfs, 180.0, false)
+	var rock_tint := Color(0.76, 0.56, 0.38)
+	if hub_id == "n": rock_tint = Color(0.78, 0.38, 0.22)
+	elif hub_id == "w": rock_tint = Color(0.32, 0.30, 0.32)
+	elif hub_id == "nw": rock_tint = Color(0.46, 0.42, 0.56)
+	var rock_mat := PbrMat.make_shared("travertine", rock_tint, Vector3(0.45, 0.45, 0.45), 0.94, 0.0)
+	var rb_m := _find_glb_mesh("res://assets/models/generated/RockB.glb")
+	var rc_m := _find_glb_mesh("res://assets/models/generated/RockC.glb")
+	if rb_m and not rock_b_tfs.is_empty():
+		_add_mm(parent, "DesertRockB", rb_m, rock_mat, rock_b_tfs, 340.0, false)
+	if rc_m and not rock_c_tfs.is_empty():
+		_add_mm(parent, "DesertRockC", rc_m, rock_mat, rock_c_tfs, 340.0, false)
 
 	# Single batched StaticBody3D giving solid collision to cacti (layer 1) for player, buggy & horse
 	var flora_sb := StaticBody3D.new(); flora_sb.name = "FloraColliders"; flora_sb.collision_layer = 1; flora_sb.collision_mask = 0
@@ -655,8 +777,36 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.8, 0.0); flora_sb.add_child(cs)
 	for t: Transform3D in barrel_tfs:
 		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.7, 0.0); flora_sb.add_child(cs)
+	for t: Transform3D in rock_b_tfs:
+		var sp_r := SphereShape3D.new(); sp_r.radius = t.basis.get_scale().x * 0.85
+		var cs := CollisionShape3D.new(); cs.shape = sp_r; cs.position = t.origin + Vector3(0.0, sp_r.radius * 0.55, 0.0); flora_sb.add_child(cs)
+	for t: Transform3D in rock_c_tfs:
+		var sp_r := SphereShape3D.new(); sp_r.radius = t.basis.get_scale().x * 0.85
+		var cs := CollisionShape3D.new(); cs.shape = sp_r; cs.position = t.origin + Vector3(0.0, sp_r.radius * 0.55, 0.0); flora_sb.add_child(cs)
 	if flora_sb.get_child_count() > 0:
 		parent.add_child(flora_sb)
+
+	# Weathered animal skulls near snags + coastal driftwood logs on beaches
+	var sk_sc := load("res://assets/models/generated/labyrinth/skull.glb") as PackedScene
+	if sk_sc and hub_id in ["n", "e", "s", "sw", "w"]:
+		for si in range(3):
+			var sp_k: Vector3 = try_pos.call(r_lo, r_hi - 80.0)
+			if sp_k == Vector3.ZERO: continue
+			var sk := sk_sc.instantiate() as Node3D
+			sk.position = sp_k + Vector3(0, 0.14, 0)
+			sk.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
+			sk.scale = Vector3.ONE * rng.randf_range(0.75, 1.15)
+			parent.add_child(sk)
+	if hub_id in ["se", "sw"]:
+		var dw_m := _find_glb_mesh("res://assets/models/generated/dead_tree_trunk.glb")
+		if dw_m:
+			var dw_tfs: Array[Transform3D] = []
+			for di in range(8):
+				var dp: Vector3 = try_pos.call(DesertMath.HUB_RING_SPLIT_R + 120.0, 1700.0)
+				if dp == Vector3.ZERO: continue
+				dw_tfs.append(Transform3D(Basis.from_euler(Vector3(0.1, rng.randf() * TAU, 1.48)).scaled(Vector3.ONE * rng.randf_range(0.9, 1.6)), dp + Vector3(0, 0.25, 0)))
+			if not dw_tfs.is_empty():
+				_add_mm(parent, "CoastalDriftwood", dw_m, PbrMat.make_shared("bark_willow", Color(0.56, 0.48, 0.38), Vector3.ONE, 0.94, 0.0), dw_tfs, 220.0, false)
 
 	# Rolling wind-driven tumbleweeds
 	var tw_mesh := get_tumbleweed_mesh()
@@ -728,6 +878,14 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 			perches[0]["busy"] = true
 			v.position = perches[0]["pos"] as Vector3
 			v.rotation.y = float(perches[0]["yaw"])
+			var b0 := v.get_meta("body", null) as Node3D
+			var l0 := v.get_meta("legs", null) as Node3D
+			var w0: Array = v.get_meta("wings", [])
+			if is_instance_valid(b0): b0.rotation_degrees = Vector3(36.0, 0.0, 0.0)
+			if is_instance_valid(l0): l0.visible = true; l0.rotation_degrees = Vector3(-36.0, 0.0, 0.0)
+			for wi in range(w0.size()):
+				var wp := w0[wi] as Node3D
+				if is_instance_valid(wp): wp.rotation_degrees = Vector3(-12.0, (-1.0 if wi == 0 else 1.0) * -78.0, (-1.0 if wi == 0 else 1.0) * -26.0)
 		actors.append({
 			"kind": "vulture", "node": v, "center": vc, "r": vr, "ang": va, "alt": valt,
 			"spd": rng.randf_range(0.24, 0.36), "state": init_state, "timer": rng.randf_range(6.0, 14.0),
@@ -735,18 +893,36 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 			"target": Vector3(vx, vy, vz), "ph": float(vi) * 1.9, "flap_t": 0.0,
 		})
 
-	# Animated dromedary camel caravan orbiting focus area
+	# Animated dromedary camel caravan orbiting open scenic dunes clear of buildings/pyramid/causeway/labyrinth
+	var camel_ctr := fp
+	var base_r := 46.0
+	var r_step := 14.0
+	match hub_id:
+		"e":
+			camel_ctr = Vector2(760.0, 128.0); base_r = 32.0; r_step = 5.5
+		"se":
+			camel_ctr = DesertMath.OASIS_CENTER; base_r = 138.0; r_step = 6.5
+		"n":
+			camel_ctr = Vector2(-85.0, -490.0); base_r = 28.0; r_step = 6.0
+		"w":
+			camel_ctr = Vector2(-600.0, -75.0); base_r = 32.0; r_step = 6.0
+		"sw":
+			camel_ctr = Vector2(-1185.0, 1345.0); base_r = 32.0; r_step = 7.0
+		"ne":
+			camel_ctr = Vector2(1075.0, -1105.0); base_r = 30.0; r_step = 6.0
+		"nw":
+			camel_ctr = Vector2(-1225.0, -1225.0); base_r = 28.0; r_step = 6.0
 	for ci in range(camel_cnt):
 		var c := build_camel_node(ci % 3, ci % 2 == 0 or hub_id == "e")
-		var orbit_r := 46.0 + float(ci) * 14.0 if hub_id != "e" else 88.0 + float(ci) * 9.0
+		var orbit_r := base_r + float(ci) * r_step
 		var ang := float(ci) * 0.28 + 0.5
-		var cx := fp.x + cos(ang) * orbit_r
-		var cz := fp.y + sin(ang) * orbit_r
+		var cx := camel_ctr.x + cos(ang) * orbit_r
+		var cz := camel_ctr.y + sin(ang) * orbit_r
 		var cy := maxf(DesertMath.sample_desert_height(cx, cz), DesertMath.OCEAN_Y + 0.5)
 		c.position = Vector3(cx, cy, cz)
 		c.rotation.y = PI - ang
 		parent.add_child(c)
-		actors.append({"kind": "camel", "node": c, "center": fp, "r": orbit_r, "ang": ang, "spd": 0.042 + float(ci % 2) * 0.008, "ph": float(ci) * 1.4})
+		actors.append({"kind": "camel", "node": c, "center": camel_ctr, "r": orbit_r, "ang": ang, "spd": 0.042 + float(ci % 2) * 0.008, "ph": float(ci) * 1.4})
 
 	# Basking & darting desert collared lizards near rocks/perimeter (never inside buildings!)
 	for li in range(liz_cnt):
@@ -764,6 +940,64 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		lz.rotation.y = rng.randf() * TAU
 		parent.add_child(lz)
 		actors.append({"kind": "lizard", "node": lz, "home": Vector3(lx, ly, lz_z), "target": Vector3(lx, ly, lz_z), "wait": rng.randf_range(1.2, 4.5), "ph": float(li) * 2.1})
+
+	# Desert Fennec/Kit Foxes (real animated animal_fox.glb from wildlife_controller.gd!)
+	if hub_id in ["n", "e", "s", "w", "ne"]:
+		var fox_ps := load("res://assets/models/animals/animal_fox.glb") as PackedScene
+		if fox_ps:
+			var f_cnt := 2 if hub_id in ["n", "e"] else 1
+			for fi in range(f_cnt):
+				var fx_n := fox_ps.instantiate() as Node3D
+				fx_n.scale = Vector3.ONE * 0.92
+				_hide_lod1_recursive(fx_n)
+				var f_ap := _find_anim_player(fx_n)
+				if f_ap and f_ap.has_animation("walk"):
+					f_ap.get_animation("walk").loop_mode = Animation.LOOP_LINEAR
+					f_ap.play("walk")
+				var f_ang := rng.randf() * TAU
+				var f_r := rng.randf_range(34.0, 68.0)
+				var fx := bp.x + cos(f_ang) * f_r
+				var fz := bp.z + sin(f_ang) * f_r
+				var fy := DesertMath.sample_desert_height(fx, fz)
+				fx_n.position = Vector3(fx, fy, fz)
+				parent.add_child(fx_n)
+				actors.append({"kind": "fox", "node": fx_n, "home": Vector3(fx, fy, fz), "target": Vector3(fx + 10.0, fy, fz), "r": 26.0, "ang": f_ang, "spd": 0.14 + float(fi) * 0.03, "ph": float(fi) * 2.4})
+
+	# Soaring Coastal Storks (SW, SE, NE) & Desert Owls (E, NW, NE) reusing real GLBs!
+	if hub_id in ["se", "sw", "ne"]:
+		var st_ps := load("res://assets/models/animals/Stork.glb") as PackedScene
+		if st_ps:
+			for si in range(3):
+				var sn := st_ps.instantiate() as Node3D
+				sn.scale = Vector3.ONE * 0.0092
+				_hide_lod1_recursive(sn)
+				var s_ap := _find_anim_player(sn)
+				if s_ap and s_ap.has_animation("storkFly_B_"):
+					s_ap.get_animation("storkFly_B_").loop_mode = Animation.LOOP_LINEAR
+					s_ap.play("storkFly_B_")
+				var sa := float(si) * TAU / 3.0
+				var sr := rng.randf_range(55.0, 110.0)
+				var s_alt := rng.randf_range(24.0, 38.0)
+				sn.position = Vector3(fp.x + cos(sa) * sr, DesertMath.OCEAN_Y + s_alt, fp.y + sin(sa) * sr)
+				parent.add_child(sn)
+				actors.append({"kind": "glider", "node": sn, "center": fp, "r": sr, "ang": sa, "alt": s_alt, "spd": rng.randf_range(0.18, 0.28), "ph": float(si) * 2.2})
+	if hub_id in ["e", "nw", "ne"]:
+		var ow_ps := load("res://assets/models/animals/animal_owl.glb") as PackedScene
+		if ow_ps:
+			for oi in range(2):
+				var on := ow_ps.instantiate() as Node3D
+				on.scale = Vector3.ONE * 0.95
+				_hide_lod1_recursive(on)
+				var o_ap := _find_anim_player(on)
+				if o_ap and o_ap.has_animation("fly"):
+					o_ap.get_animation("fly").loop_mode = Animation.LOOP_LINEAR
+					o_ap.play("fly")
+				var oa := float(oi) * PI + 0.4
+				var or_r := rng.randf_range(28.0, 52.0)
+				var o_alt := rng.randf_range(18.0, 26.0)
+				on.position = Vector3(fp.x + cos(oa) * or_r, maxf(DesertMath.sample_desert_height(fp.x, fp.y), 12.0) + o_alt, fp.y + sin(oa) * or_r)
+				parent.add_child(on)
+				actors.append({"kind": "glider", "node": on, "center": fp, "r": or_r, "ang": oa, "alt": o_alt, "spd": rng.randf_range(0.28, 0.38), "ph": float(oi) * 3.1})
 
 	# Also keep unused parameter warning silent
 	var _unused_n := anim_out.size()
@@ -799,6 +1033,30 @@ static func tick_actors(actors: Array[Dictionary], delta: float, anim_t: float, 
 			var neck := n.get_meta("neck", null) as Node3D
 			if is_instance_valid(neck):
 				neck.rotation.x = sin(ph * 0.5) * 0.08
+		elif kind == "fox":
+			var hp: Vector3 = a["home"]
+			if hp.distance_squared_to(player_pos) > 260.0 * 260.0:
+				continue
+			var ang := float(a["ang"]) + float(a["spd"]) * delta
+			a["ang"] = ang
+			var rr := float(a["r"])
+			var nx := hp.x + cos(ang) * rr
+			var nz := hp.z + sin(ang) * rr
+			var ny := maxf(DesertMath.sample_desert_height(nx, nz), DesertMath.OCEAN_Y + 0.4)
+			n.global_position = Vector3(nx, ny, nz)
+			n.rotation.y = -ang # animal_fox.glb faces +Z -> align cleanly to CCW tangent (-sin(ang), +cos(ang))!
+		elif kind == "glider":
+			var gc: Vector2 = a["center"]
+			if Vector2(player_pos.x - gc.x, player_pos.z - gc.y).length() > 420.0:
+				continue
+			var ang := float(a["ang"]) + float(a["spd"]) * delta
+			a["ang"] = ang
+			var rr := float(a["r"])
+			var gx := gc.x + cos(ang) * rr
+			var gz := gc.y + sin(ang) * rr
+			var gy := maxf(DesertMath.sample_desert_height(gx, gz), DesertMath.OCEAN_Y + 2.0) + float(a["alt"]) + sin(anim_t * 0.9 + float(a["ph"])) * 2.2
+			n.global_position = Vector3(gx, gy, gz)
+			n.rotation.y = -ang
 		elif kind == "tumbleweed":
 			var hp: Vector3 = a["home"]
 			if n.global_position.distance_squared_to(player_pos) > 320.0 * 320.0:
@@ -982,7 +1240,6 @@ static func _add_mm(parent: Node3D, m_name: String, mesh: Mesh, mat: Material, t
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = vis_end
-	mmi.visibility_range_end_margin = 20.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	# Do not set visibility_range_end on hub-wide MultiMesh nodes (origin sits at (0,0,0), culling instances far from origin!)
+	var _unused_vis := vis_end
 	parent.add_child(mmi)
