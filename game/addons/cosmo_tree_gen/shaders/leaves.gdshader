@@ -1,8 +1,8 @@
 // Copyright © 2026 CosmonautFrog - MIT License
 
-// Two sided leaf cards that keep the CosmoTreeGen canopy normals on both faces.
+// Two sided leaf cards with smooth wrapped lighting and zero backface Fresnel inversion.
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, diffuse_lambert_wrap;
 
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_disable;
@@ -32,13 +32,16 @@ void fragment() {
 	float mip = 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel))));
 	vec4 tex = textureLod(albedo_texture, UV, clamp(mip, 0.0, log2(min(tex_size.x, tex_size.y)) - 3.0));
 
-	ALBEDO = albedo.rgb * tex.rgb;
+	vec3 base_col = albedo.rgb * tex.rgb;
+	ALBEDO = base_col;
 	ALPHA = albedo.a * tex.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor_threshold;
-	NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
-	AO = COLOR.r;
-	AO_LIGHT_AFFECT = ao_light_affect;
-	BACKLIGHT = backlight;
-	ROUGHNESS = 0.56;
-	SPECULAR = 0.34;
+	// Keep Godot's camera-facing double-sided normal (do NOT invert backfaces -> fixes black/blue contrast flashes).
+	vec3 view_up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	NORMAL = normalize(mix(NORMAL, view_up, 0.78));
+	AO = mix(0.76, 1.0, COLOR.r);
+	AO_LIGHT_AFFECT = min(ao_light_affect, 0.25);
+	BACKLIGHT = base_col * backlight * 1.45;
+	ROUGHNESS = 0.88;
+	SPECULAR = 0.08;
 }
