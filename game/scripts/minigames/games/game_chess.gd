@@ -5,9 +5,88 @@ extends MinigameBase
 const CELL := 44.0
 const OX := 52.0
 const OY := 24.0
-const PIECE_VALS := [0, 100, 320, 330, 500, 900, 20000]
+const PIECE_VALS := [0, 100, 320, 335, 500, 900, 20000]
+const DIFF_KEYS := ["mg_c4_tier_1", "mg_c4_tier_2", "mg_c4_tier_3"]
+const DIFF_DEFAULTS := ["Новачок", "Стратег", "Гросмейстер"]
+const DIFF_DEPTHS := [2, 3, 4]
+const DIFF_QUIESCE := [0, 3, 4]
+const DIFF_NOISE := [42, 6, 0]
+const DIFF_BUDGET_MS := [60, 180, 480]
+
+# Piece-Square Tables (White's perspective, index = row*8+col, Black mirrors via sq ^ 56)
+const PST_PAWN := [
+	 0,  0,  0,  0,  0,  0,  0,  0,
+	50, 50, 50, 50, 50, 50, 50, 50,
+	10, 10, 20, 32, 32, 20, 10, 10,
+	 5,  5, 12, 28, 28, 12,  5,  5,
+	 0,  0,  4, 24, 24,  4,  0,  0,
+	 5, -4, -8,  0,  0, -8, -4,  5,
+	 5, 10, 10,-20,-20, 10, 10,  5,
+	 0,  0,  0,  0,  0,  0,  0,  0
+]
+const PST_KNIGHT := [
+	-50,-40,-30,-30,-30,-30,-40,-50,
+	-40,-20,  0,  0,  0,  0,-20,-40,
+	-30,  0, 12, 16, 16, 12,  0,-30,
+	-30,  5, 16, 22, 22, 16,  5,-30,
+	-30,  0, 16, 22, 22, 16,  0,-30,
+	-30,  5, 12, 16, 16, 12,  5,-30,
+	-40,-20,  0,  5,  5,  0,-20,-40,
+	-50,-40,-30,-30,-30,-30,-40,-50
+]
+const PST_BISHOP := [
+	-20,-10,-10,-10,-10,-10,-10,-20,
+	-10,  0,  0,  0,  0,  0,  0,-10,
+	-10,  0,  6, 12, 12,  6,  0,-10,
+	-10,  6,  8, 12, 12,  8,  6,-10,
+	-10,  0, 12, 12, 12, 12,  0,-10,
+	-10, 10, 10, 10, 10, 10, 10,-10,
+	-10,  6,  0,  0,  0,  0,  6,-10,
+	-20,-10,-10,-10,-10,-10,-10,-20
+]
+const PST_ROOK := [
+	 0,  0,  2,  6,  6,  2,  0,  0,
+	 8, 14, 14, 14, 14, 14, 14,  8,
+	-5,  0,  0,  0,  0,  0,  0, -5,
+	-5,  0,  0,  0,  0,  0,  0, -5,
+	-5,  0,  0,  0,  0,  0,  0, -5,
+	-5,  0,  0,  0,  0,  0,  0, -5,
+	-5,  0,  0,  0,  0,  0,  0, -5,
+	 0,  0,  2,  8,  8,  2,  0,  0
+]
+const PST_QUEEN := [
+	-20,-10,-10, -5, -5,-10,-10,-20,
+	-10,  0,  0,  0,  0,  0,  0,-10,
+	-10,  0,  5,  5,  5,  5,  0,-10,
+	 -5,  0,  5,  5,  5,  5,  0, -5,
+	  0,  0,  5,  5,  5,  5,  0, -5,
+	-10,  5,  5,  5,  5,  5,  0,-10,
+	-10,  0,  5,  0,  0,  0,  0,-10,
+	-20,-10,-10, -5, -5,-10,-10,-20
+]
+const PST_KING_MG := [
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-20,-30,-30,-40,-40,-30,-30,-20,
+	-10,-20,-20,-20,-20,-20,-20,-10,
+	 20, 20,  0,  0,  0,  0, 20, 20,
+	 20, 32, 12,  0,  0, 12, 32, 20
+]
+const PST_KING_EG := [
+	-50,-30,-30,-30,-30,-30,-30,-50,
+	-30,-10,  0,  0,  0,  0,-10,-30,
+	-30, -5, 16, 22, 22, 16, -5,-30,
+	-30, -5, 22, 30, 30, 22, -5,-30,
+	-30, -5, 22, 30, 30, 22, -5,-30,
+	-30, -5, 16, 22, 22, 16, -5,-30,
+	-30,-18, -5,  0,  0, -5,-18,-30,
+	-50,-30,-30,-30,-30,-30,-30,-50
+]
 
 var _two_player: bool = false
+var _diff_idx: int = 1 # 0=Novice, 1=Strategist, 2=Grandmaster
 var _cursor: Vector2i = Vector2i(4, 6)
 var _show_cursor: bool = false
 var _board: Array = [] # 8x8 ints
@@ -20,12 +99,43 @@ var _en_passant: Vector2i = Vector2i(-1, -1)
 var _castle_wk: bool = true; var _castle_wq: bool = true
 var _castle_bk: bool = true; var _castle_bq: bool = true
 var _ai_timer: float = 0.0
+var _ai_deadline_ms: int = 0
+var _ai_aborted: bool = false
+var _ai_nodes: int = 0
 var _cap_white: Array[int] = []
 var _cap_black: Array[int] = []
 var _halfmove_clock: int = 0
 var _banner: String = ""
 var _undo_stack: Array = []
+var _pos_hashes: Array[int] = []
+var _fb: PackedInt32Array = PackedInt32Array()
+var _f_wk: int = 60
+var _f_bk: int = 4
+var _f_ep: int = -1
+var _f_cas: int = 15
 const BTN_UNDO := Rect2(446, 304, 160, 32)
+
+
+func supports_difficulty() -> bool:
+	return not _two_player
+
+
+func get_difficulty_label() -> String:
+	return ConfigManager.t(DIFF_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+
+
+func cycle_difficulty() -> void:
+	if not _two_player:
+		_diff_idx = posmod(_diff_idx + 1, 3)
+		difficulty_changed.emit()
+		AudioSfx.play_ui_click()
+		queue_redraw()
+
+
+func _on_state_restored() -> void:
+	_diff_idx = clampi(_diff_idx, 0, 2)
+	difficulty_changed.emit()
+	queue_redraw()
 
 
 func get_game_title() -> String:
@@ -55,6 +165,7 @@ func reset_game() -> void:
 	_en_passant = Vector2i(-1, -1)
 	_castle_wk = true; _castle_wq = true; _castle_bk = true; _castle_bq = true
 	_ai_timer = 0.0; _cap_white.clear(); _cap_black.clear(); _halfmove_clock = 0; _banner = ""
+	_pos_hashes.clear()
 	_cursor = Vector2i(4, 6); _show_cursor = false
 	super.reset_game()
 	status_changed.emit(ConfigManager.t("mg_chess_turn_p1", "Хід Гравця 1 (Білі)") if _two_player else ConfigManager.t("mg_chess_turn_you", "Ваш хід (Білі)"))
@@ -261,6 +372,8 @@ func _execute_move(mv: Dictionary) -> void:
 
 	_board = _apply_sim(_board, mv)
 	_last_from = f; _last_to = t
+	_pos_hashes.append(hash(_board))
+	if _pos_hashes.size() > 16: _pos_hashes.pop_front()
 
 	# Update castling rights, en-passant & 50-move halfmove clock
 	if mover == 6: _castle_wk = false; _castle_wq = false
@@ -315,78 +428,481 @@ func _execute_move(mv: Dictionary) -> void:
 	queue_redraw()
 
 
-func _eval_board(b: Array) -> int:
-	var sc := 0
+func _sync_fast_board() -> void:
+	_fb.resize(64)
+	_f_wk = -1; _f_bk = -1
 	for r in range(8):
 		for c in range(8):
-			var p := int(b[r][c])
-			if p == 0: continue
-			var s := 1 if p > 0 else -1
-			var k := absi(p)
-			var v: int = PIECE_VALS[k]
-			var center := 4 - absi(3 - r) - absi(3 - c)
-			if k == 1:
-				v += (6 - r if s == 1 else r - 1) * 12 + (center * 3 if c >= 2 and c <= 5 else 0)
-			elif k in [2, 3]:
-				v += center * 11
-			elif k == 4:
-				if (s == 1 and r == 1) or (s == -1 and r == 6):
-					v += 20
-			elif k == 6:
-				# Encourage castled king safety behind corner pawns
-				if (s == 1 and r == 7 and (c <= 2 or c >= 6)) or (s == -1 and r == 0 and (c <= 2 or c >= 6)):
-					v += 28
-			sc += s * v
-	return sc
+			var v := int(_board[r][c])
+			var sq := r * 8 + c
+			_fb[sq] = v
+			if v == 6: _f_wk = sq
+			elif v == -6: _f_bk = sq
+	_f_ep = (_en_passant.y * 8 + _en_passant.x) if _en_passant.x >= 0 else -1
+	_f_cas = (1 if _castle_wk else 0) | (2 if _castle_wq else 0) | (4 if _castle_bk else 0) | (8 if _castle_bq else 0)
 
 
-func _minimax(b: Array, depth: int, alpha: int, beta: int, maximizing: bool) -> int:
-	if depth == 0:
-		return _eval_board(b)
-	var side := 1 if maximizing else -1
-	var moves := _legal_moves(b, side, Vector2i(-1, -1), false, false, false, false)
-	if moves.is_empty():
-		if _in_check(b, side):
-			return (-19000 - depth) if maximizing else (19000 + depth)
-		return 0
-	if maximizing:
-		var best := -999999
-		for mv in moves:
-			var val := _minimax(_apply_sim(b, mv), depth - 1, alpha, beta, false)
-			best = maxi(best, val)
-			alpha = maxi(alpha, best)
-			if beta <= alpha: break
-		return best
+func _f_attacked(sq: int, by_side: int) -> bool:
+	var r := sq >> 3; var c := sq & 7
+	var pr := r + (1 if by_side == 1 else -1)
+	if pr >= 0 and pr < 8:
+		if c > 0 and _fb[pr * 8 + c - 1] == by_side: return true
+		if c < 7 and _fb[pr * 8 + c + 1] == by_side: return true
+	var kn := by_side * 2
+	for off in [-17, -15, -10, -6, 6, 10, 15, 17]:
+		var ns: int = sq + int(off)
+		if ns >= 0 and ns < 64 and absi((ns & 7) - c) <= 2 and absi((ns >> 3) - r) <= 2:
+			if _fb[ns] == kn: return true
+	var bi := by_side * 3; var rk := by_side * 4; var qn := by_side * 5
+	for d in [Vector2i(1,1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(-1,-1)]:
+		var nr: int = r + d.y; var nc: int = c + d.x
+		while nr >= 0 and nr < 8 and nc >= 0 and nc < 8:
+			var t := _fb[nr * 8 + nc]
+			if t != 0:
+				if t == bi or t == qn: return true
+				break
+			nr += d.y; nc += d.x
+	for d in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
+		var nr: int = r + d.y; var nc: int = c + d.x
+		while nr >= 0 and nr < 8 and nc >= 0 and nc < 8:
+			var t := _fb[nr * 8 + nc]
+			if t != 0:
+				if t == rk or t == qn: return true
+				break
+			nr += d.y; nc += d.x
+	var kg := by_side * 6
+	for dr in [-1, 0, 1]:
+		for dc in [-1, 0, 1]:
+			if dr == 0 and dc == 0: continue
+			var nr: int = r + dr; var nc: int = c + dc
+			if nr >= 0 and nr < 8 and nc >= 0 and nc < 8 and _fb[nr * 8 + nc] == kg:
+				return true
+	return false
+
+
+func _f_in_check(side: int) -> bool:
+	var k := _f_wk if side == 1 else _f_bk
+	if k < 0: return true
+	return _f_attacked(k, -side)
+
+
+func _f_gen_pseudo(side: int, caps_only: bool) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var promo_r := 0 if side == 1 else 7
+	var p_dir := -1 if side == 1 else 1
+	var p_start := 6 if side == 1 else 1
+	for sq in range(64):
+		var p := _fb[sq]
+		if p == 0 or (p > 0) != (side > 0): continue
+		var r := sq >> 3; var c := sq & 7
+		var kind := absi(p)
+		match kind:
+			1:
+				var nr := r + p_dir
+				if nr >= 0 and nr < 8:
+					var fwd := nr * 8 + c
+					if _fb[fwd] == 0:
+						if nr == promo_r:
+							out.append(sq | (fwd << 6) | (4 << 12))
+						elif not caps_only:
+							out.append(sq | (fwd << 6))
+							if r == p_start and _fb[(nr + p_dir) * 8 + c] == 0:
+								out.append(sq | (((nr + p_dir) * 8 + c) << 6))
+					for dc in [-1, 1]:
+						var nc: int = c + int(dc)
+						if nc >= 0 and nc < 8:
+							var to := nr * 8 + nc
+							var t := _fb[to]
+							if t != 0 and (t > 0) != (side > 0):
+								out.append(sq | (to << 6) | ((4 if nr == promo_r else 0) << 12))
+							elif to == _f_ep:
+								out.append(sq | (to << 6) | (1 << 12))
+			2:
+				for off in [-17, -15, -10, -6, 6, 10, 15, 17]:
+					var to: int = sq + int(off)
+					if to >= 0 and to < 64 and absi((to & 7) - c) <= 2 and absi((to >> 3) - r) <= 2:
+						var t := _fb[to]
+						if t == 0:
+							if not caps_only: out.append(sq | (to << 6))
+						elif (t > 0) != (side > 0):
+							out.append(sq | (to << 6))
+			3, 4, 5:
+				var dirs := []
+				if kind != 4: dirs.append_array([Vector2i(1,1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(-1,-1)])
+				if kind != 3: dirs.append_array([Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)])
+				for d in dirs:
+					var nr: int = r + d.y; var nc: int = c + d.x
+					while nr >= 0 and nr < 8 and nc >= 0 and nc < 8:
+						var to := nr * 8 + nc
+						var t := _fb[to]
+						if t == 0:
+							if not caps_only: out.append(sq | (to << 6))
+						else:
+							if (t > 0) != (side > 0): out.append(sq | (to << 6))
+							break
+						nr += d.y; nc += d.x
+			6:
+				for dr in [-1, 0, 1]:
+					for dc in [-1, 0, 1]:
+						if dr == 0 and dc == 0: continue
+						var nr: int = r + dr; var nc: int = c + dc
+						if nr >= 0 and nr < 8 and nc >= 0 and nc < 8:
+							var to := nr * 8 + nc
+							var t := _fb[to]
+							if t == 0:
+								if not caps_only: out.append(sq | (to << 6))
+							elif (t > 0) != (side > 0):
+								out.append(sq | (to << 6))
+				if not caps_only:
+					if side == 1 and sq == 60:
+						if (_f_cas & 1) != 0 and _fb[61] == 0 and _fb[62] == 0 and _fb[63] == 4:
+							if not _f_attacked(60, -1) and not _f_attacked(61, -1) and not _f_attacked(62, -1):
+								out.append(60 | (62 << 6) | (2 << 12))
+						if (_f_cas & 2) != 0 and _fb[59] == 0 and _fb[58] == 0 and _fb[57] == 0 and _fb[56] == 4:
+							if not _f_attacked(60, -1) and not _f_attacked(59, -1) and not _f_attacked(58, -1):
+								out.append(60 | (58 << 6) | (3 << 12))
+					elif side == -1 and sq == 4:
+						if (_f_cas & 4) != 0 and _fb[5] == 0 and _fb[6] == 0 and _fb[7] == -4:
+							if not _f_attacked(4, 1) and not _f_attacked(5, 1) and not _f_attacked(6, 1):
+								out.append(4 | (6 << 6) | (2 << 12))
+						if (_f_cas & 8) != 0 and _fb[3] == 0 and _fb[2] == 0 and _fb[1] == 0 and _fb[0] == -4:
+							if not _f_attacked(4, 1) and not _f_attacked(3, 1) and not _f_attacked(2, 1):
+								out.append(4 | (2 << 6) | (3 << 12))
+	return out
+
+
+func _f_make(mv: int) -> Array:
+	var f := mv & 63
+	var t := (mv >> 6) & 63
+	var fl := (mv >> 12) & 7
+	var mover := _fb[f]
+	var cap := _fb[t]
+	var prev := [f, t, fl, mover, cap, _f_ep, _f_cas, _f_wk, _f_bk]
+	_fb[f] = 0
+	if fl == 1:
+		var ep_c_sq := (f & 56) | (t & 7)
+		prev[4] = _fb[ep_c_sq]
+		_fb[ep_c_sq] = 0
+	_fb[t] = (5 if mover > 0 else -5) if fl == 4 else mover
+	if fl == 2:
+		var rr := t & 56
+		_fb[rr + 5] = _fb[rr + 7]; _fb[rr + 7] = 0
+	elif fl == 3:
+		var rr := t & 56
+		_fb[rr + 3] = _fb[rr]; _fb[rr] = 0
+	if mover == 6: _f_wk = t; _f_cas &= ~3
+	elif mover == -6: _f_bk = t; _f_cas &= ~12
+	if f == 63 or t == 63: _f_cas &= ~1
+	if f == 56 or t == 56: _f_cas &= ~2
+	if f == 7 or t == 7: _f_cas &= ~4
+	if f == 0 or t == 0: _f_cas &= ~8
+	_f_ep = -1
+	if absi(mover) == 1 and absi((t >> 3) - (f >> 3)) == 2:
+		_f_ep = ((f >> 3) + (t >> 3)) / 2 * 8 + (f & 7)
+	return prev
+
+
+func _f_unmake(prev: Array) -> void:
+	var f: int = prev[0]; var t: int = prev[1]; var fl: int = prev[2]
+	var mover: int = prev[3]; var cap: int = prev[4]
+	_f_ep = prev[5]; _f_cas = prev[6]; _f_wk = prev[7]; _f_bk = prev[8]
+	_fb[f] = mover
+	if fl == 1:
+		_fb[t] = 0
+		_fb[(f & 56) | (t & 7)] = cap
 	else:
-		var best := 999999
-		for mv in moves:
-			var val := _minimax(_apply_sim(b, mv), depth - 1, alpha, beta, true)
-			best = mini(best, val)
-			beta = mini(beta, best)
-			if beta <= alpha: break
-		return best
+		_fb[t] = cap
+	if fl == 2:
+		var rr := t & 56
+		_fb[rr + 7] = _fb[rr + 5]; _fb[rr + 5] = 0
+	elif fl == 3:
+		var rr := t & 56
+		_fb[rr] = _fb[rr + 3]; _fb[rr + 3] = 0
+
+
+func _f_eval(side: int) -> int:
+	var mg := 0; var eg := 0; var phase := 0
+	var wb_cnt := 0; var bb_cnt := 0
+	var w_files := [0, 0, 0, 0, 0, 0, 0, 0]
+	var b_files := [0, 0, 0, 0, 0, 0, 0, 0]
+	var w_min_r := [8, 8, 8, 8, 8, 8, 8, 8]
+	var w_max_r := [-1, -1, -1, -1, -1, -1, -1, -1]
+	var b_min_r := [8, 8, 8, 8, 8, 8, 8, 8]
+	var b_max_r := [-1, -1, -1, -1, -1, -1, -1, -1]
+	for sq in range(64):
+		var p := _fb[sq]
+		if p == 0: continue
+		var s := 1 if p > 0 else -1
+		var k := absi(p)
+		var psq := sq if s == 1 else (sq ^ 56)
+		var v: int = PIECE_VALS[k]
+		match k:
+			1:
+				var pv: int = PST_PAWN[psq]
+				mg += s * (v + pv); eg += s * (v + pv)
+				var f_i := sq & 7; var r_i := sq >> 3
+				if s == 1:
+					w_files[f_i] += 1
+					w_min_r[f_i] = mini(w_min_r[f_i], r_i)
+					w_max_r[f_i] = maxi(w_max_r[f_i], r_i)
+				else:
+					b_files[f_i] += 1
+					b_min_r[f_i] = mini(b_min_r[f_i], r_i)
+					b_max_r[f_i] = maxi(b_max_r[f_i], r_i)
+			2:
+				var nv: int = PST_KNIGHT[psq]
+				mg += s * (v + nv); eg += s * (v + nv); phase += 1
+			3:
+				var bv: int = PST_BISHOP[psq]
+				mg += s * (v + bv); eg += s * (v + bv); phase += 1
+				if s == 1: wb_cnt += 1
+				else: bb_cnt += 1
+			4:
+				var rv: int = PST_ROOK[psq]
+				mg += s * (v + rv); eg += s * (v + rv); phase += 2
+			5:
+				var qv: int = PST_QUEEN[psq]
+				mg += s * (v + qv); eg += s * (v + qv); phase += 4
+			6:
+				mg += s * (v + PST_KING_MG[psq])
+				eg += s * (v + PST_KING_EG[psq])
+	if wb_cnt >= 2: mg += 32; eg += 36
+	if bb_cnt >= 2: mg -= 32; eg -= 36
+	var passed_b := [0, 10, 16, 26, 42, 68, 105, 0]
+	for f_i in range(8):
+		if w_files[f_i] > 1: mg -= 14 * (w_files[f_i] - 1); eg -= 16 * (w_files[f_i] - 1)
+		if b_files[f_i] > 1: mg += 14 * (b_files[f_i] - 1); eg += 16 * (b_files[f_i] - 1)
+		if int(w_files[f_i]) > 0:
+			var iso_w: bool = (f_i == 0 or int(w_files[f_i - 1]) == 0) and (f_i == 7 or int(w_files[f_i + 1]) == 0)
+			if iso_w: mg -= 12; eg -= 14
+			# White promotes toward row 0: passed iff no Black pawn on same/adjacent file has row < w_min_r[f_i]
+			if int(b_min_r[f_i]) >= int(w_min_r[f_i]) and (f_i == 0 or int(b_min_r[f_i - 1]) >= int(w_min_r[f_i])) and (f_i == 7 or int(b_min_r[f_i + 1]) >= int(w_min_r[f_i])):
+				var pb_w: int = passed_b[7 - int(w_min_r[f_i])]
+				mg += pb_w >> 1; eg += pb_w
+		if int(b_files[f_i]) > 0:
+			var iso_b: bool = (f_i == 0 or int(b_files[f_i - 1]) == 0) and (f_i == 7 or int(b_files[f_i + 1]) == 0)
+			if iso_b: mg += 12; eg += 14
+			# Black promotes toward row 7: passed iff no White pawn on same/adjacent file has row > b_max_r[f_i]
+			if int(w_max_r[f_i]) <= int(b_max_r[f_i]) and (f_i == 0 or int(w_max_r[f_i - 1]) <= int(b_max_r[f_i])) and (f_i == 7 or int(w_max_r[f_i + 1]) <= int(b_max_r[f_i])):
+				var pb_b: int = passed_b[int(b_max_r[f_i])]
+				mg -= pb_b >> 1; eg -= pb_b
+	# Rook open / semi-open file bonuses
+	for sq in range(64):
+		var p := _fb[sq]
+		if p == 4:
+			var fi := sq & 7
+			if w_files[fi] == 0: mg += (20 if b_files[fi] == 0 else 10)
+		elif p == -4:
+			var fi := sq & 7
+			if b_files[fi] == 0: mg -= (20 if w_files[fi] == 0 else 10)
+	var ph := mini(phase, 24)
+	var white_sc := (mg * ph + eg * (24 - ph)) / 24
+	return white_sc if side == 1 else -white_sc
+
+
+func _f_move_score(mv: int, pv_mv: int) -> int:
+	if mv == pv_mv: return 100000
+	var f := mv & 63; var t := (mv >> 6) & 63; var fl := (mv >> 12) & 7
+	var s := 0
+	if fl == 4: s += 9000
+	elif fl == 1: s += 1100
+	elif fl == 2 or fl == 3: s += 120
+	var vic := absi(_fb[t])
+	if vic > 0:
+		var att := absi(_fb[f])
+		s += 1000 + vic * 16 - att
+	return s
+
+
+func _f_sort_moves(moves: PackedInt32Array, pv_mv: int) -> PackedInt32Array:
+	if moves.size() <= 1:
+		return moves
+	var arr: Array[int] = []
+	arr.resize(moves.size())
+	var scores := {}
+	for i in range(moves.size()):
+		var mv := moves[i]
+		arr[i] = mv
+		scores[mv] = _f_move_score(mv, pv_mv)
+	arr.sort_custom(func(a: int, b: int) -> bool: return int(scores[a]) > int(scores[b]))
+	return PackedInt32Array(arr)
+
+
+func _f_quiesce(side: int, alpha: int, beta: int, q_left: int) -> int:
+	_ai_nodes += 1
+	if (_ai_nodes & 255) == 0 and Time.get_ticks_msec() >= _ai_deadline_ms:
+		_ai_aborted = true
+		return 0
+	var stand := _f_eval(side)
+	if stand >= beta: return beta
+	if stand > alpha: alpha = stand
+	if q_left <= 0: return alpha
+	var caps := _f_sort_moves(_f_gen_pseudo(side, true), -1)
+	for mv in caps:
+		var prev := _f_make(mv)
+		if _f_in_check(side):
+			_f_unmake(prev); continue
+		var val := -_f_quiesce(-side, -beta, -alpha, q_left - 1)
+		_f_unmake(prev)
+		if _ai_aborted: return 0
+		if val >= beta: return beta
+		if val > alpha: alpha = val
+	return alpha
+
+
+func _f_negamax(side: int, depth: int, alpha: int, beta: int, q_max: int, chk_ext: int) -> int:
+	_ai_nodes += 1
+	if (_ai_nodes & 255) == 0 and Time.get_ticks_msec() >= _ai_deadline_ms:
+		_ai_aborted = true
+		return 0
+	var in_chk := _f_in_check(side)
+	if in_chk and chk_ext > 0:
+		depth += 1
+		chk_ext -= 1
+	if depth <= 0:
+		return _f_quiesce(side, alpha, beta, q_max) if q_max > 0 else _f_eval(side)
+	var moves := _f_sort_moves(_f_gen_pseudo(side, false), -1)
+	var legal_cnt := 0
+	var best := -999999
+	for mv in moves:
+		var prev := _f_make(mv)
+		if _f_in_check(side):
+			_f_unmake(prev); continue
+		legal_cnt += 1
+		var val := -_f_negamax(-side, depth - 1, -beta, -alpha, q_max, chk_ext)
+		_f_unmake(prev)
+		if _ai_aborted: return 0
+		if val > best: best = val
+		if best > alpha: alpha = best
+		if alpha >= beta: break
+	if legal_cnt == 0:
+		return (-19000 - depth) if in_chk else 0
+	return best
+
+
+func _try_opening_book(legal: Array[Dictionary]) -> Dictionary:
+	# Compact classic Black repertoire for first 2 moves (verified against legal moves)
+	var p_cnt := _cap_white.size() + _cap_black.size()
+	if p_cnt > 0 or _halfmove_clock > 4:
+		return {}
+	var full_moves := 0
+	for r in range(8):
+		for c in range(8):
+			if int(_board[r][c]) != 0: full_moves += 1
+	if full_moves < 32:
+		return {}
+	var cands: Array[Vector4i] = []
+	# First Black move: respond soundly to e4, d4, c4, Nf3
+	if int(_board[4][4]) == 1 and int(_board[1][4]) == -1 and int(_board[1][2]) == -1 and int(_board[0][1]) == -2:
+		cands = [Vector4i(2, 1, 2, 3), Vector4i(4, 1, 4, 3), Vector4i(4, 1, 4, 2), Vector4i(2, 1, 2, 2)]
+	elif int(_board[4][3]) == 1 and int(_board[1][3]) == -1 and int(_board[0][6]) == -2:
+		cands = [Vector4i(3, 1, 3, 3), Vector4i(6, 0, 5, 2), Vector4i(4, 1, 4, 2)]
+	elif int(_board[4][2]) == 1 and int(_board[1][4]) == -1:
+		cands = [Vector4i(4, 1, 4, 3), Vector4i(6, 0, 5, 2), Vector4i(2, 1, 2, 3)]
+	elif int(_board[5][5]) == 2 and int(_board[1][3]) == -1:
+		cands = [Vector4i(3, 1, 3, 3), Vector4i(6, 0, 5, 2)]
+	# Second Black move vs 1.e4 e5 2.Nf3 or 1.e4 c5 2.Nf3
+	elif int(_board[4][4]) == 1 and int(_board[5][5]) == 2 and int(_board[3][4]) == -1 and int(_board[0][1]) == -2:
+		cands = [Vector4i(1, 0, 2, 2)]
+	elif int(_board[4][4]) == 1 and int(_board[5][5]) == 2 and int(_board[3][2]) == -1 and int(_board[1][3]) == -1:
+		cands = [Vector4i(3, 1, 3, 2), Vector4i(1, 0, 2, 2)]
+	if cands.is_empty():
+		return {}
+	cands.shuffle()
+	for cv in cands:
+		for mv in legal:
+			if (mv["from"] as Vector2i) == Vector2i(cv.x, cv.y) and (mv["to"] as Vector2i) == Vector2i(cv.z, cv.w):
+				return mv
+	return {}
+
+
+func _mv_dict_to_fast(mv: Dictionary) -> int:
+	var f: Vector2i = mv["from"]; var t: Vector2i = mv["to"]
+	var fl := 0
+	if bool(mv["ep"]): fl = 1
+	elif int(mv["castle"]) == 1: fl = 2
+	elif int(mv["castle"]) == 2: fl = 3
+	elif int(_board[f.y][f.x]) == -1 and t.y == 7: fl = 4
+	return (f.y * 8 + f.x) | ((t.y * 8 + t.x) << 6) | (fl << 12)
+
+
+func _eval_board(b: Array) -> int:
+	var prev_fb := _fb.duplicate()
+	var sc := 0
+	_fb.resize(64)
+	for r in range(8):
+		for c in range(8):
+			_fb[r * 8 + c] = int(b[r][c])
+	sc = _f_eval(1)
+	_fb = prev_fb
+	return sc
 
 
 func _pick_ai_move() -> Dictionary:
 	var moves := _legal_moves(_board, -1, _en_passant, _castle_wk, _castle_wq, _castle_bk, _castle_bq)
 	if moves.is_empty():
 		return {}
+	if moves.size() == 1:
+		return moves[0]
+	var tier := clampi(_diff_idx, 0, 2)
+	if tier >= 1 and randi_range(0, 99) < 85:
+		var book_mv := _try_opening_book(moves)
+		if not book_mv.is_empty():
+			return book_mv
+
+	_sync_fast_board()
+	var non_king_pcs := 0
+	for sq in range(64):
+		if absi(_fb[sq]) >= 2 and absi(_fb[sq]) <= 5:
+			non_king_pcs += 1
+	var target_depth: int = DIFF_DEPTHS[tier] + (1 if (tier == 2 and non_king_pcs <= 6) else 0)
+	var q_max: int = DIFF_QUIESCE[tier]
+	var noise: int = DIFF_NOISE[tier]
+	var chk_ext := 1 if tier == 2 else 0
+	_ai_deadline_ms = Time.get_ticks_msec() + DIFF_BUDGET_MS[tier]
+	_ai_aborted = false
+	_ai_nodes = 0
+
+	var root_list: Array[Dictionary] = []
 	moves.shuffle()
-	# Capture & castle ordering for fast alpha-beta pruning
-	moves.sort_custom(func(a: Dictionary, b_mv: Dictionary) -> bool:
-		var ta: Vector2i = a["to"]; var tb: Vector2i = b_mv["to"]
-		var sa := absi(int(_board[ta.y][ta.x])) * 10 + (4 if int(a["castle"]) != 0 else 0)
-		var sb := absi(int(_board[tb.y][tb.x])) * 10 + (4 if int(b_mv["castle"]) != 0 else 0)
-		return sa > sb
-	)
-	var best_mv: Dictionary = moves[0]
-	var best_val := 999999
 	for mv in moves:
-		var val := _minimax(_apply_sim(_board, mv), 1, -999999, best_val, true)
-		if val < best_val:
-			best_val = val
-			best_mv = mv
-	return best_mv
+		var fm := _mv_dict_to_fast(mv)
+		root_list.append({"dict": mv, "fm": fm, "s": _f_move_score(fm, -1)})
+	root_list.sort_custom(func(a: Dictionary, b2: Dictionary) -> bool: return int(a["s"]) > int(b2["s"]))
+
+	var best_dict: Dictionary = root_list[0]["dict"]
+	for cur_d in range(1, target_depth + 1):
+		var alpha := -999999
+		var iter_best_dict: Dictionary = root_list[0]["dict"]
+		var iter_best_val := -999999
+		for i in range(root_list.size()):
+			var entry: Dictionary = root_list[i]
+			var prev := _f_make(int(entry["fm"]))
+			var rep_pen := 0
+			# Light repetition avoidance on repeated board state
+			if tier >= 1 and not _pos_hashes.is_empty():
+				var nb_h := hash(_apply_sim(_board, entry["dict"]))
+				if _pos_hashes.has(nb_h):
+					rep_pen = -28
+			var val := -_f_negamax(1, cur_d - 1, -999999, -alpha, q_max, chk_ext) + rep_pen
+			_f_unmake(prev)
+			if _ai_aborted:
+				break
+			var rank_val := val + (randi_range(-noise, noise) if (noise > 0 and cur_d == target_depth) else 0)
+			entry["s"] = rank_val
+			if rank_val > iter_best_val:
+				iter_best_val = rank_val
+				iter_best_dict = entry["dict"]
+			if noise == 0 and val > alpha:
+				alpha = val
+		if not _ai_aborted:
+			best_dict = iter_best_dict
+			if iter_best_val >= 18000:
+				break
+			root_list.sort_custom(func(a: Dictionary, b2: Dictionary) -> bool: return int(a["s"]) > int(b2["s"]))
+		else:
+			break
+	return best_dict
 
 
 func step_game(delta: float) -> void:
@@ -605,6 +1121,25 @@ func _draw_staunton(center: Vector2, p: int) -> void:
 			draw_polyline(cross, rim, 1.1, true)
 
 
+func _draw_captured_tray(items: Array[int], tray: Rect2, label_y: float, label_txt: String) -> void:
+	var f := ConfigManager.get_ui_font()
+	draw_shadow_string(self, f, Vector2(tray.position.x, label_y), label_txt, HORIZONTAL_ALIGNMENT_LEFT, tray.size.x, 13, Color(0.92, 0.88, 0.80))
+	draw_bevel_rect(self, tray, Color(0.16, 0.12, 0.09, 0.85), Color(0.56, 0.43, 0.22, 0.65), 0.14)
+	if items.is_empty():
+		return
+	var sorted := items.duplicate()
+	sorted.sort_custom(func(a: int, b: int) -> bool: return absi(a) > absi(b))
+	var show_n := mini(sorted.size(), 16)
+	for i in range(show_n):
+		var col := i % 8
+		var row := i / 8
+		var cx := tray.position.x + 11.0 + float(col) * 19.6
+		var cy := tray.position.y + 15.0 + float(row) * 26.0
+		draw_set_transform(Vector2(cx, cy), 0.0, Vector2(0.48, 0.48))
+		_draw_staunton(Vector2.ZERO, int(sorted[i]))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw() -> void:
 	draw_bg_gradient(self, Rect2(Vector2.ZERO, CANVAS_SIZE), Color(0.15, 0.10, 0.07), Color(0.07, 0.04, 0.03))
 	# Walnut board cabinet frame with drop shadow & brass inlay
@@ -666,15 +1201,8 @@ func _draw() -> void:
 		turn_txt = ConfigManager.t("mg_chess_turn_you", "Ваш хід (Білі)") if _turn == 1 else ConfigManager.t("mg_turn_ai", "Думає ШІ...")
 	draw_bevel_rect(self, Rect2(446, 74, 160, 30), Color(0.18, 0.15, 0.10) if _turn == 1 else Color(0.12, 0.13, 0.18), Color(0.92, 0.76, 0.34, 0.6), 0.14)
 	draw_shadow_string(self, f, Vector2(446, 94), turn_txt, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(0.96, 0.94, 0.82))
-	draw_shadow_string(self, f, Vector2(446, 134), ConfigManager.t("mg_chess_cap_w", "Взяті білими: %d") % _cap_black.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.90, 0.88, 0.82))
-	draw_shadow_string(self, f, Vector2(446, 160), ConfigManager.t("mg_chess_cap_b", "Взяті чорними: %d") % _cap_white.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.84, 0.82, 0.80))
-	# Material pips preview for captured pieces
-	for wi in range(mini(_cap_black.size(), 10)):
-		draw_circle(Vector2(452.0 + float(wi) * 14.0, 145.0), 4.2, Color(0.16, 0.16, 0.20))
-		draw_arc(Vector2(452.0 + float(wi) * 14.0, 145.0), 4.2, 0, TAU, 10, Color(0.65, 0.65, 0.72), 1.0)
-	for bi in range(mini(_cap_white.size(), 10)):
-		draw_circle(Vector2(452.0 + float(bi) * 14.0, 171.0), 4.2, Color(0.90, 0.78, 0.56))
-		draw_arc(Vector2(452.0 + float(bi) * 14.0, 171.0), 4.2, 0, TAU, 10, Color(0.40, 0.26, 0.14), 1.0)
+	_draw_captured_tray(_cap_black, Rect2(446, 134, 160, 58), 126.0, ConfigManager.t("mg_chess_cap_w", "Взяті білими: %d") % _cap_black.size())
+	_draw_captured_tray(_cap_white, Rect2(446, 222, 160, 58), 214.0, ConfigManager.t("mg_chess_cap_b", "Взяті чорними: %d") % _cap_white.size())
 	draw_ui_btn(self, BTN_UNDO, ConfigManager.t("mg_undo_z", "Назад [Z]"), not _undo_stack.is_empty() and (_two_player or _turn == 1) and not game_over, Color(0.32, 0.68, 0.92))
 	draw_vignette(self, Rect2(Vector2.ZERO, CANVAS_SIZE), 0.26)
 

@@ -20,7 +20,7 @@ void fragment() {
 	float wave_fade = exp(-cam_d * 0.0018);
 	float close_k = exp(-cam_d * 0.0055);
 	vec2 p = world_pos.xz;
-	float t = TIME;
+	float t = TIME * 0.38;
 
 	float w1 = sin(dot(p, vec2(0.043, 0.039)) + t * 1.10);
 	float w2 = cos(dot(p, vec2(-0.028, 0.061)) - t * 0.88);
@@ -28,8 +28,8 @@ void fragment() {
 	vec2 dw = vec2((w1 + w3) * 0.048, (w2 - w3) * 0.048) * wave_fade;
 
 	if (use_normal_tex && close_k > 0.04) {
-		vec2 n1 = texture(normal_tex, p * 0.034 + vec2(t * 0.020, t * 0.013)).xy * 2.0 - 1.0;
-		vec2 n2 = texture(normal_tex, vec2(p.x * 0.071 - p.y * 0.049, p.x * 0.049 + p.y * 0.071) - vec2(t * 0.016, -t * 0.021)).xy * 2.0 - 1.0;
+		vec2 n1 = texture(normal_tex, p * 0.034 + vec2(t * 0.008, t * 0.005)).xy * 2.0 - 1.0;
+		vec2 n2 = texture(normal_tex, vec2(p.x * 0.071 - p.y * 0.049, p.x * 0.049 + p.y * 0.071) - vec2(t * 0.006, -t * 0.008)).xy * 2.0 - 1.0;
 		dw += (n1 + n2 * 0.65) * (0.12 * close_k);
 	}
 	vec3 wave_n = normalize(vec3(dw.x, 1.0, dw.y));
@@ -37,7 +37,7 @@ void fragment() {
 
 	float offshore = clamp(COLOR.r, 0.0, 1.0);
 	float shore_foam = clamp(COLOR.g, 0.0, 1.0);
-	float surf_roll = sin(offshore * 54.0 - t * 2.4 + sin(dot(p, vec2(0.021, 0.019))) * 2.2) * 0.5 + 0.5;
+	float surf_roll = sin(offshore * 54.0 - t * 0.95 + sin(dot(p, vec2(0.021, 0.019))) * 2.2) * 0.5 + 0.5;
 	float shore_band = shore_foam * (0.35 + 0.65 * surf_roll) * (0.50 + 0.50 * close_k);
 	float wave_crest = smoothstep(0.68, 1.25, w1 + w2) * 0.16 * wave_fade;
 

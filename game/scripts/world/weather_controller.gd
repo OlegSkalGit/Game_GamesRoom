@@ -680,7 +680,7 @@ func _apply_visual_state(rate: float) -> void:
 			sky3d.sky.cumulus_intensity = lerpf(1.35, 0.45, _rain_amount)
 		if rate >= 0.999 or absf(sky3d.sky.fog_density - _fog_dens) > 0.00003:
 			sky3d.sky.fog_density = _fog_dens
-		sky3d.wind_speed = 1.5 + _wind_strength * 6.5
+		sky3d.wind_speed = 0.75 + _wind_strength * 1.6
 		if rate >= 0.999:
 			sky3d.sun_energy = t_sun
 		elif rate > 0.0 and absf(sky3d.sun_energy - t_sun) > 0.01:
@@ -707,13 +707,13 @@ func _apply_visual_state(rate: float) -> void:
 		if _sg_singleton == null:
 			_sg_singleton = get_node_or_null("/root/SimpleGrass")
 		if _sg_singleton:
-			_sg_singleton.call("set_wind_strength", 0.08 + _wind_strength * 0.22)
+			_sg_singleton.call("set_wind_strength", 0.03 + _wind_strength * 0.06)
 		if water_material:
-			water_material.set_shader_parameter("wind_strength", _wind_strength)
+			water_material.set_shader_parameter("wind_strength", clampf(_wind_strength * 0.28, 0.08, 0.36))
 		for fm in foliage_materials:
 			if fm:
-				fm.set_shader_parameter("wind_strength", 0.14 + _wind_strength * 0.24)
-				fm.set_shader_parameter("wind_speed", 1.4 + _wind_strength * 1.8)
+				fm.set_shader_parameter("wind_strength", 0.05 + _wind_strength * 0.08)
+				fm.set_shader_parameter("wind_speed", 0.72)
 
 	var in_casino := false
 	var in_dry_desert := false

@@ -40,8 +40,8 @@ float micro_ripples(vec2 p, float t) {
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float t = TIME * (0.65 + wind_strength * 0.95);
-	float w_amp = wave_height * (0.60 + wind_strength * 0.75);
+	float t = TIME * 0.28;
+	float w_amp = wave_height * (0.45 + wind_strength * 0.35);
 	float disp = wave_displacement(wp.xz, t, w_amp);
 	VERTEX.x += cos(wp.x * 0.39 + wp.z * 0.24 + t * 1.75) * w_amp * 0.38;
 	VERTEX.z += sin(-wp.x * 0.27 + wp.z * 0.44 - t * 1.42) * w_amp * 0.38;
@@ -50,9 +50,9 @@ void vertex() {
 }
 
 void fragment() {
-	float t = TIME * (0.65 + wind_strength * 0.95);
-	float t_frag = TIME * (0.80 + wave_speed * 1.2 + wind_strength * 1.0);
-	float w_amp = wave_height * (0.60 + wind_strength * 0.75);
+	float t = TIME * 0.28;
+	float t_frag = TIME * (0.20 + wave_speed * 0.32);
+	float w_amp = wave_height * (0.45 + wind_strength * 0.35);
 	vec2 p = world_pos.xz;
 	vec2 rp = world_pos.xz * (0.65 + wave_scale * 1.6);
 
@@ -73,8 +73,8 @@ void fragment() {
 	}
 	float r0 = w0 * 0.55 * w_amp;
 	if (use_tex_maps && detail_fade > 0.01) {
-		vec2 n1 = texture(normal_tex, p * 0.095 + vec2(t_frag * 0.032, t_frag * 0.021)).xy * 2.0 - 1.0;
-		vec2 n2 = texture(normal_tex, p * 0.21 - vec2(t_frag * 0.026, -t_frag * 0.037)).xy * 2.0 - 1.0;
+		vec2 n1 = texture(normal_tex, p * 0.095 + vec2(t_frag * 0.009, t_frag * 0.006)).xy * 2.0 - 1.0;
+		vec2 n2 = texture(normal_tex, p * 0.21 - vec2(t_frag * 0.007, -t_frag * 0.010)).xy * 2.0 - 1.0;
 		dw += (n1 + n2 * 0.7) * (0.28 * detail_fade * (0.5 + wind_strength));
 	}
 	vec3 n_detail = normalize(vec3(-dw.x, 1.0, -dw.y));
@@ -88,15 +88,15 @@ void fragment() {
 
 	float depth_factor = clamp(1.0 - exp(-water_depth * 0.28), 0.0, 1.0);
 	float fresnel = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 4.0);
-	float caustic = pow(max(0.0, sin(p.x * 2.1 + t) * cos(p.y * 1.9 - t * 0.85)), 2.0) * smoothstep(3.8, 0.25, water_depth) * 0.16;
+	float caustic = pow(max(0.0, sin(p.x * 2.1 + t * 0.55) * cos(p.y * 1.9 - t * 0.45)), 2.0) * smoothstep(3.8, 0.25, water_depth) * 0.16;
 	vec3 base = mix(shallow_color.rgb, deep_color.rgb, depth_factor);
 	base = mix(base, sky_tint.rgb, fresnel * 0.48) + vec3(0.24, 0.44, 0.40) * caustic;
 
 	// Smooth rolling shoreline foam (no noise grid seams!)
-	float ripple_phase = sin(p.x * 1.4 - p.y * 1.2 + t_frag * 1.8) * 0.5 + 0.5;
-	float foam_band = smoothstep(0.55, 0.03, water_depth) * (0.35 + 0.65 * sin(water_depth * 14.0 - t_frag * 2.4 + ripple_phase * 2.2));
+	float ripple_phase = sin(p.x * 1.4 - p.y * 1.2 + t_frag * 0.85) * 0.5 + 0.5;
+	float foam_band = smoothstep(0.55, 0.03, water_depth) * (0.35 + 0.65 * sin(water_depth * 14.0 - t_frag * 0.95 + ripple_phase * 2.2));
 	float crest_foam = smoothstep(w_amp * 0.58, w_amp * 0.92, r0) * 0.24 * (0.4 + wind_strength);
-	float foam_tex_v = use_tex_maps ? texture(foam_tex, p * 0.14 + vec2(t_frag * 0.015, -t_frag * 0.012)).r : 0.7;
+	float foam_tex_v = use_tex_maps ? texture(foam_tex, p * 0.14 + vec2(t_frag * 0.005, -t_frag * 0.004)).r : 0.7;
 	float total_foam = clamp((foam_band * 0.44 + crest_foam) * (0.65 + foam_tex_v * 0.65), 0.0, 0.62);
 	base = mix(base, vec3(0.88, 0.93, 0.96), total_foam);
 

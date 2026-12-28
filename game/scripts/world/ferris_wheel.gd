@@ -352,7 +352,6 @@ func apply_save_state(st: Dictionary) -> void:
 func _sync_cabins() -> void:
 	if _rotor:
 		_rotor.rotation.z = _angle
-	var rot_basis := global_transform.basis if is_inside_tree() else Basis.IDENTITY
 	for c: Dictionary in _cabins:
 		var a := _angle + float(c["offset"])
 		var ca := cos(a)
@@ -360,5 +359,3 @@ func _sync_cabins() -> void:
 		var body: AnimatableBody3D = c["body"]
 		body.position = Vector3(ca * WHEEL_RADIUS, HUB_Y + sa * WHEEL_RADIUS - HANGER_LEN, 0.0)
 		body.rotation = Vector3.ZERO
-		var v_loc := Vector3(-sa * OMEGA * WHEEL_RADIUS, ca * OMEGA * WHEEL_RADIUS, 0.0)
-		body.constant_linear_velocity = rot_basis * v_loc

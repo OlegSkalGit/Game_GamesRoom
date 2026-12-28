@@ -16,6 +16,7 @@ var _grid: Array = []
 var _fixed: Array = []
 var _notes: Dictionary = {} # Vector2i -> Array of int
 var _note_mode: bool = false
+var _help_missing: bool = false
 var _sel: Vector2i = Vector2i(0, 0)
 var _won: bool = false
 var _mistakes: int = 0
@@ -23,7 +24,9 @@ var _scored_cells: Dictionary = {}
 var _solved_lvls: Dictionary = {}
 
 const BTN_NUMS_OX := 424.0
-const BTN_NUMS_OY := 146.0
+const BTN_NUMS_OY := 124.0
+const BTN_NUMS_SY := 42.0
+const BTN_NUMS_H := 36.0
 
 
 func get_game_title() -> String:
@@ -212,25 +215,53 @@ func _check_win() -> void:
 		status_changed.emit(ConfigManager.t("mg_su_hud", "%s #%d | Залишилось: %d | Помилок: %d") % [ConfigManager.t("mg_su_d%d" % _diff_idx, str(DIFFS[_diff_idx]["name"])), _stage, rem, _mistakes])
 
 
+func _missing_digits_for_cell(cell: Vector2i) -> Dictionary:
+	var present := {}
+	for k in range(9):
+		if k != cell.x:
+			var rv := int(_grid[cell.y][k])
+			if rv > 0: present[rv] = true
+		if k != cell.y:
+			var cv := int(_grid[k][cell.x])
+			if cv > 0: present[cv] = true
+	var br := (cell.y / 3) * 3
+	var bc := (cell.x / 3) * 3
+	for dr in range(3):
+		for dc in range(3):
+			var r := br + dr
+			var c := bc + dc
+			if r == cell.y and c == cell.x:
+				continue
+			var bv := int(_grid[r][c])
+			if bv > 0: present[bv] = true
+	var missing := {}
+	for d in range(1, 10):
+		if not present.has(d):
+			missing[d] = true
+	return missing
+
+
 func on_mouse_click(pos: Vector2) -> void:
 	for i in range(DIFFS.size()):
-		if Rect2(424.0 + float(i) * 62.0, 92.0, 58.0, 32.0).has_point(pos):
+		if Rect2(424.0 + float(i) * 62.0, 88.0, 58.0, 28.0).has_point(pos):
 			_build_puzzle(i, _stage); score = 0; score_changed.emit(0); AudioSfx.play_ui_click(); return
 
 	for d in range(1, 10):
 		var r := (d - 1) / 3
 		var c := (d - 1) % 3
-		if Rect2(BTN_NUMS_OX + float(c) * 62.0, BTN_NUMS_OY + float(r) * 44.0, 56.0, 38.0).has_point(pos):
+		if Rect2(BTN_NUMS_OX + float(c) * 62.0, BTN_NUMS_OY + float(r) * BTN_NUMS_SY, 56.0, BTN_NUMS_H).has_point(pos):
 			_put_digit(d); return
 
-	if Rect2(424.0, 282.0, 88.0, 32.0).has_point(pos):
+	if Rect2(424.0, 256.0, 88.0, 32.0).has_point(pos):
 		_put_digit(0); return
-	if Rect2(518.0, 282.0, 88.0, 32.0).has_point(pos):
+	if Rect2(518.0, 256.0, 88.0, 32.0).has_point(pos):
 		_use_hint(); return
-	if Rect2(424.0, 320.0, 88.0, 32.0).has_point(pos):
+	if Rect2(424.0, 294.0, 88.0, 32.0).has_point(pos):
 		_note_mode = not _note_mode; AudioSfx.play_switch(); queue_redraw(); return
-	if Rect2(518.0, 320.0, 88.0, 32.0).has_point(pos):
+	if Rect2(518.0, 294.0, 88.0, 32.0).has_point(pos):
 		_build_puzzle(_diff_idx, 1 if _stage >= NUM_STAGES else _stage + 1); AudioSfx.play_ui_click(); return
+	if Rect2(424.0, 332.0, 182.0, 32.0).has_point(pos):
+		_help_missing = not _help_missing; AudioSfx.play_switch(); queue_redraw(); return
 
 	var gc := int(floor((pos.x - BOARD_POS.x) / CELL))
 	var gr := int(floor((pos.y - BOARD_POS.y) / CELL))
@@ -256,6 +287,8 @@ func on_key_pressed(phys_key: int) -> void:
 		_build_puzzle(_diff_idx, NUM_STAGES if _stage <= 1 else _stage - 1); return
 	elif phys_key == KEY_N:
 		_note_mode = not _note_mode; AudioSfx.play_switch(); queue_redraw(); return
+	elif phys_key == KEY_M:
+		_help_missing = not _help_missing; AudioSfx.play_switch(); queue_redraw(); return
 	if is_left_key(phys_key): _sel.x = maxi(0, _sel.x - 1)
 	elif is_right_key(phys_key): _sel.x = mini(8, _sel.x + 1)
 	elif is_up_key(phys_key): _sel.y = maxi(0, _sel.y - 1)
@@ -303,15 +336,24 @@ func _draw() -> void:
 	draw_string(f, Vector2(420, 56), ConfigManager.t("mg_su_hdr", "СУДОКУ #%d/%d") % [_stage, NUM_STAGES], HORIZONTAL_ALIGNMENT_CENTER, 192, 17, Color(0.98, 0.84, 0.34))
 	draw_string(f, Vector2(420, 78), ConfigManager.t("mg_su_solved_cnt", "Вирішено: %d") % _solved_lvls.size(), HORIZONTAL_ALIGNMENT_CENTER, 192, 12, Color(0.45, 0.94, 0.56))
 	for i in range(DIFFS.size()):
-		draw_ui_btn(self, Rect2(424.0 + float(i) * 62.0, 92.0, 58.0, 32.0), ConfigManager.t("mg_su_d%d" % i, str(DIFFS[i]["name"])), _diff_idx == i)
+		draw_ui_btn(self, Rect2(424.0 + float(i) * 62.0, 88.0, 58.0, 28.0), ConfigManager.t("mg_su_d%d" % i, str(DIFFS[i]["name"])), _diff_idx == i)
+	var missing_map := _missing_digits_for_cell(_sel) if _help_missing else {}
 	for d in range(1, 10):
 		var r := (d - 1) / 3
 		var c := (d - 1) % 3
-		draw_ui_btn(self, Rect2(BTN_NUMS_OX + float(c) * 62.0, BTN_NUMS_OY + float(r) * 44.0, 56.0, 38.0), str(d), true)
-	draw_ui_btn(self, Rect2(424.0, 282.0, 88.0, 32.0), ConfigManager.t("mg_clear", "Clear"), true)
-	draw_ui_btn(self, Rect2(518.0, 282.0, 88.0, 32.0), ConfigManager.t("mg_hint", "Hint"), true)
-	draw_ui_btn(self, Rect2(424.0, 320.0, 88.0, 32.0), "N", _note_mode, Color(0.32, 0.78, 0.98))
-	draw_ui_btn(self, Rect2(518.0, 320.0, 88.0, 32.0), ConfigManager.t("mg_next", "Next ▶"), true, Color(0.28, 0.86, 0.50))
+		var brect := Rect2(BTN_NUMS_OX + float(c) * 62.0, BTN_NUMS_OY + float(r) * BTN_NUMS_SY, 56.0, BTN_NUMS_H)
+		if _help_missing:
+			var is_miss := missing_map.has(d)
+			draw_ui_btn(self, brect, str(d), is_miss, Color(0.24, 0.88, 0.54) if is_miss else Color(0.32, 0.36, 0.44))
+			if is_miss:
+				draw_rect(brect, Color(0.98, 0.86, 0.34), false, 2.0)
+		else:
+			draw_ui_btn(self, brect, str(d), true)
+	draw_ui_btn(self, Rect2(424.0, 256.0, 88.0, 32.0), ConfigManager.t("mg_clear", "Clear"), true)
+	draw_ui_btn(self, Rect2(518.0, 256.0, 88.0, 32.0), ConfigManager.t("mg_hint", "Hint"), true)
+	draw_ui_btn(self, Rect2(424.0, 294.0, 88.0, 32.0), "N", _note_mode, Color(0.32, 0.78, 0.98))
+	draw_ui_btn(self, Rect2(518.0, 294.0, 88.0, 32.0), ConfigManager.t("mg_next", "Next ▶"), true, Color(0.28, 0.86, 0.50))
+	draw_ui_btn(self, Rect2(424.0, 332.0, 182.0, 32.0), ConfigManager.t("mg_su_missing", "Відсутні [M]"), _help_missing, Color(0.24, 0.88, 0.54))
 
 	if _won:
 		draw_game_over_banner(ConfigManager.t("mg_banner_win", "VICTORY! — [R] Play again"))

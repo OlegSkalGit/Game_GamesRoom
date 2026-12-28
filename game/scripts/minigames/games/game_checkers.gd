@@ -7,7 +7,15 @@ const CELL := 44.0
 const OX := 52.0
 const OY := 24.0
 
+const DIFF_KEYS := ["mg_c4_tier_1", "mg_c4_tier_2", "mg_c4_tier_3"]
+const DIFF_DEFAULTS := ["Новачок", "Стратег", "Гросмейстер"]
+const DIFF_DEPTHS := [2, 4, 6]
+const DIFF_QUIESCE := [0, 4, 6]
+const DIFF_NOISE := [34, 4, 0]
+const DIFF_BUDGET_MS := [60, 180, 340]
+
 var _two_player: bool = false
+var _diff_idx: int = 1 # 0=Novice, 1=Strategist, 2=Grandmaster
 var _cursor: Vector2i = Vector2i(2, 5)
 var _show_cursor: bool = false
 var _board: Array = []
@@ -18,9 +26,34 @@ var _last_from: Vector2i = Vector2i(-1, -1)
 var _last_to: Vector2i = Vector2i(-1, -1)
 var _legal: Array[Dictionary] = []
 var _ai_timer: float = 0.0
+var _ai_deadline_ms: int = 0
+var _ai_aborted: bool = false
+var _ai_nodes: int = 0
 var _banner: String = ""
 var _undo_stack: Array = []
 const BTN_UNDO := Rect2(446, 304, 160, 32)
+
+
+func supports_difficulty() -> bool:
+	return not _two_player
+
+
+func get_difficulty_label() -> String:
+	return ConfigManager.t(DIFF_KEYS[_diff_idx], DIFF_DEFAULTS[_diff_idx])
+
+
+func cycle_difficulty() -> void:
+	if not _two_player:
+		_diff_idx = posmod(_diff_idx + 1, 3)
+		difficulty_changed.emit()
+		AudioSfx.play_ui_click()
+		queue_redraw()
+
+
+func _on_state_restored() -> void:
+	_diff_idx = clampi(_diff_idx, 0, 2)
+	difficulty_changed.emit()
+	queue_redraw()
 
 
 func get_game_title() -> String:
@@ -179,59 +212,214 @@ func _apply_step(mv: Dictionary) -> void:
 	queue_redraw()
 
 
+func _captures_only_for(b: Array, side: int) -> Array[Dictionary]:
+	var caps: Array[Dictionary] = []
+	for r in range(8):
+		for c in range(8):
+			if int(b[r][c]) * side > 0:
+				caps.append_array(_captures_for_piece(b, r, c))
+	return caps
+
+
 func _ai_score(b: Array) -> int:
+	# Positive favors Black (AI, -1); negative favors White (Player, +1).
 	var sc := 0
+	var total_pcs := 0
+	var b_k := 0; var w_k := 0
+	var w_men_pos: Array[Vector2i] = []
+	var b_k_pos: Array[Vector2i] = []
 	for r in range(8):
 		for c in range(8):
 			var v := int(b[r][c])
-			if v == 1: sc -= 100 + (7 - r) * 6 + (4 if c >= 2 and c <= 5 else 0)
-			elif v == 2: sc -= 300
-			elif v == -1: sc += 100 + r * 6 + (4 if c >= 2 and c <= 5 else 0)
-			elif v == -2: sc += 300
+			if v == 0: continue
+			total_pcs += 1
+			if v == -2: b_k += 1; b_k_pos.append(Vector2i(c, r))
+			elif v == 2: w_k += 1
+			elif v == 1: w_men_pos.append(Vector2i(c, r))
+	var endgame := (total_pcs <= 8) or (b_k + w_k >= 2 and total_pcs <= 12)
+	for r in range(8):
+		for c in range(8):
+			var v := int(b[r][c])
+			if v == 0: continue
+			var is_b := v < 0
+			var is_k := absi(v) == 2
+			var s := 1 if is_b else -1
+			var p_sc := 0
+			if not is_k:
+				var adv := r if is_b else (7 - r)
+				p_sc = 100 + adv * 7
+				if adv == 6:
+					p_sc += 20
+				if r >= 2 and r <= 5:
+					if c >= 2 and c <= 5: p_sc += 11
+					elif c == 1 or c == 6: p_sc += 5
+				if not endgame and ((is_b and r == 0) or (not is_b and r == 7)):
+					p_sc += 16
+				if c == 0 or c == 7:
+					if not ((is_b and r == 0) or (not is_b and r == 7)):
+						p_sc -= 5
+				# Rear friendly support reduces hanging tactics
+				var br := r - 1 if is_b else r + 1
+				if br >= 0 and br < 8:
+					if (c > 0 and int(b[br][c - 1]) * v > 0) or (c < 7 and int(b[br][c + 1]) * v > 0):
+						p_sc += 6
+			else:
+				p_sc = 340
+				if r + c == 7:
+					p_sc += 24
+				elif absi(r - c) <= 2 and r >= 1 and r <= 6 and c >= 1 and c <= 6:
+					p_sc += 12
+				p_sc += maxi(0, 6 - int(round(absf(float(r) - 3.5) + absf(float(c) - 3.5)))) * 2
+			sc += s * p_sc
+	# Endgame drive: pull surplus Black kings closer to last White pieces
+	if endgame and b_k > w_k and not w_men_pos.is_empty():
+		var min_d := 20
+		for kp in b_k_pos:
+			for wp in w_men_pos:
+				min_d = mini(min_d, absi(kp.x - wp.x) + absi(kp.y - wp.y))
+		sc += maxi(0, 14 - min_d) * 3
 	return sc
+
+
+func _eval_chk_side(b: Array, side: int) -> int:
+	var sc := _ai_score(b)
+	return sc if side == -1 else -sc
+
+
+func _order_chk_moves(b: Array, moves: Array[Dictionary], side: int) -> void:
+	if moves.size() <= 1:
+		return
+	var promo_r := 7 if side == -1 else 0
+	moves.sort_custom(func(a: Dictionary, m2: Dictionary) -> bool:
+		var fa: Vector2i = a["from"]; var ta: Vector2i = a["to"]; var ca: Vector2i = a["cap"]
+		var fb: Vector2i = m2["from"]; var tb: Vector2i = m2["to"]; var cb: Vector2i = m2["cap"]
+		var sa := (200 if ca.x >= 0 else 0) + (absi(int(b[ca.y][ca.x])) * 60 if ca.x >= 0 else 0)
+		var sb := (200 if cb.x >= 0 else 0) + (absi(int(b[cb.y][cb.x])) * 60 if cb.x >= 0 else 0)
+		if absi(int(b[fa.y][fa.x])) == 1 and ta.y == promo_r: sa += 140
+		if absi(int(b[fb.y][fb.x])) == 1 and tb.y == promo_r: sb += 140
+		sa += 8 - absi(3 - ta.x) - absi(3 - ta.y)
+		sb += 8 - absi(3 - tb.x) - absi(3 - tb.y)
+		return sa > sb
+	)
+
+
+func _negamax_chk(b: Array, side: int, depth: int, alpha: int, beta: int, only_pos: Vector2i, q_left: int) -> int:
+	_ai_nodes += 1
+	if (_ai_nodes & 127) == 0 and Time.get_ticks_msec() >= _ai_deadline_ms:
+		_ai_aborted = true
+		return 0
+	var moves: Array[Dictionary]
+	if only_pos.x >= 0:
+		moves = _captures_for_piece(b, only_pos.y, only_pos.x)
+	elif depth <= 0:
+		if q_left <= 0:
+			return _eval_chk_side(b, side)
+		moves = _captures_only_for(b, side)
+		if moves.is_empty():
+			return _eval_chk_side(b, side)
+	else:
+		moves = _all_moves_for(b, side)
+		if moves.is_empty():
+			return -10000 - depth
+	_order_chk_moves(b, moves, side)
+	var best := -999999
+	for mv: Dictionary in moves:
+		var f: Vector2i = mv["from"]; var t: Vector2i = mv["to"]; var cap: Vector2i = mv["cap"]
+		var orig_p := int(b[f.y][f.x])
+		var cap_p := int(b[cap.y][cap.x]) if cap.x >= 0 else 0
+		var new_p := orig_p
+		if orig_p == 1 and t.y == 0: new_p = 2
+		elif orig_p == -1 and t.y == 7: new_p = -2
+		b[f.y][f.x] = 0
+		b[t.y][t.x] = new_p
+		if cap.x >= 0: b[cap.y][cap.x] = 0
+		var val: int
+		if cap.x >= 0:
+			var more := _captures_for_piece(b, t.y, t.x)
+			if not more.is_empty() and (depth > 0 or q_left > 0):
+				val = _negamax_chk(b, side, depth, alpha, beta, t, q_left if depth > 0 else q_left - 1)
+			else:
+				val = -_negamax_chk(b, -side, depth - 1, -beta, -alpha, Vector2i(-1, -1), q_left if depth > 0 else q_left - 1)
+		else:
+			val = -_negamax_chk(b, -side, depth - 1, -beta, -alpha, Vector2i(-1, -1), q_left)
+		b[f.y][f.x] = orig_p
+		b[t.y][t.x] = 0
+		if cap.x >= 0: b[cap.y][cap.x] = cap_p
+		if _ai_aborted:
+			return 0
+		if val > best:
+			best = val
+		if best > alpha:
+			alpha = best
+		if alpha >= beta:
+			break
+	return best
 
 
 func _pick_ai_move() -> Dictionary:
 	if _legal.is_empty(): return {}
-	var best_mv: Dictionary = _legal[0]
-	var best_val := -999999
+	if _legal.size() == 1: return _legal[0]
+	var tier := clampi(_diff_idx, 0, 2)
+	var b: Array = []
+	var total_pcs := 0
+	for r in range(8):
+		var row := (_board[r] as Array).duplicate()
+		for v in row:
+			if int(v) != 0: total_pcs += 1
+		b.append(row)
+	var target_depth: int = DIFF_DEPTHS[tier] + (1 if (tier == 2 and total_pcs <= 8) else 0)
+	var q_max: int = DIFF_QUIESCE[tier]
+	var noise: int = DIFF_NOISE[tier]
+	_ai_deadline_ms = Time.get_ticks_msec() + DIFF_BUDGET_MS[tier]
+	_ai_aborted = false
+	_ai_nodes = 0
+
 	var cands := _legal.duplicate()
 	cands.shuffle()
-	for mv: Dictionary in cands:
-		var nb := []
-		for r in range(8): nb.append((_board[r] as Array).duplicate())
-		var f: Vector2i = mv["from"]; var t: Vector2i = mv["to"]; var cap: Vector2i = mv["cap"]
-		var p := int(nb[f.y][f.x])
-		nb[t.y][t.x] = p; nb[f.y][f.x] = 0
-		if cap.x >= 0: nb[cap.y][cap.x] = 0
-		if p == -1 and t.y == 7: nb[t.y][t.x] = -2
-		var val := _ai_score(nb)
-		# Multi-jump continuation bonus (AI keeps turn!)
-		if cap.x >= 0 and not _captures_for_piece(nb, t.y, t.x).is_empty():
-			val += 130
-			if val > best_val:
-				best_val = val; best_mv = mv
-			continue
-		# Check worst reply by player (including player king promotion & win detection)
-		var replies := _all_moves_for(nb, 1)
-		if replies.is_empty():
-			return mv # Immediate blocking victory!
-		var min_rep := 999999
-		for rmv in replies:
-			var nb2 := []
-			for r2 in range(8): nb2.append((nb[r2] as Array).duplicate())
-			var rf: Vector2i = rmv["from"]; var rt: Vector2i = rmv["to"]; var rcap: Vector2i = rmv["cap"]
-			var rp := int(nb2[rf.y][rf.x])
-			nb2[rt.y][rt.x] = rp; nb2[rf.y][rf.x] = 0
-			if rcap.x >= 0: nb2[rcap.y][rcap.x] = 0
-			if rp == 1 and rt.y == 0: nb2[rt.y][rt.x] = 2
-			var rep_val := _ai_score(nb2)
-			if rcap.x >= 0 and not _captures_for_piece(nb2, rt.y, rt.x).is_empty():
-				rep_val -= 110
-			min_rep = mini(min_rep, rep_val)
-		if min_rep > best_val:
-			best_val = min_rep
-			best_mv = mv
+	_order_chk_moves(b, cands, -1)
+	var best_mv: Dictionary = cands[0]
+	for cur_d in range(1, target_depth + 1):
+		var iter_best_mv: Dictionary = cands[0]
+		var iter_best_val := -999999
+		var alpha := -999999
+		var beta := 999999
+		var scored: Array[Dictionary] = []
+		for mv: Dictionary in cands:
+			var f: Vector2i = mv["from"]; var t: Vector2i = mv["to"]; var cap: Vector2i = mv["cap"]
+			var orig_p := int(b[f.y][f.x])
+			var cap_p := int(b[cap.y][cap.x]) if cap.x >= 0 else 0
+			var new_p := orig_p
+			if orig_p == -1 and t.y == 7: new_p = -2
+			b[f.y][f.x] = 0
+			b[t.y][t.x] = new_p
+			if cap.x >= 0: b[cap.y][cap.x] = 0
+			var val: int
+			if cap.x >= 0 and not _captures_for_piece(b, t.y, t.x).is_empty():
+				val = _negamax_chk(b, -1, cur_d, alpha, beta, t, q_max)
+			else:
+				val = -_negamax_chk(b, 1, cur_d - 1, -beta, -alpha, Vector2i(-1, -1), q_max)
+			b[f.y][f.x] = orig_p
+			b[t.y][t.x] = 0
+			if cap.x >= 0: b[cap.y][cap.x] = cap_p
+			if _ai_aborted:
+				break
+			var rank_val := val + (randi_range(-noise, noise) if (noise > 0 and cur_d == target_depth) else 0)
+			scored.append({"mv": mv, "v": rank_val})
+			if rank_val > iter_best_val:
+				iter_best_val = rank_val
+				iter_best_mv = mv
+			if noise == 0 and val > alpha:
+				alpha = val
+		if not _ai_aborted:
+			best_mv = iter_best_mv
+			if iter_best_val >= 9000:
+				break
+			scored.sort_custom(func(a: Dictionary, s2: Dictionary) -> bool: return int(a["v"]) > int(s2["v"]))
+			cands.clear()
+			for entry in scored:
+				cands.append(entry["mv"])
+		else:
+			break
 	return best_mv
 
 

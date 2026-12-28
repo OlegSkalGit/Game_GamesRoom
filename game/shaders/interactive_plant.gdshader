@@ -10,8 +10,8 @@ uniform bool use_normal_tex = false;
 uniform vec4 albedo_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float alpha_cutoff : hint_range(0.0, 1.0) = 0.42;
 uniform float roughness_val : hint_range(0.0, 1.0) = 0.72;
-uniform float wind_speed = 1.6;
-uniform float wind_strength = 0.14;
+uniform float wind_speed = 0.68;
+uniform float wind_strength = 0.07;
 uniform float bend_radius = 2.1;
 uniform float bend_strength = 0.65;
 uniform float mesh_height = 0.65;
@@ -50,7 +50,7 @@ void vertex() {
 			float k = 1.0 - clamp(dist_xz / max(bend_radius, 0.1), 0.0, 1.0);
 			float push = k * k * flex * bend_strength;
 			vec2 dir_xz = dist_xz > 0.02 ? (to_v / dist_xz) : vec2(0.7, 0.7);
-			float tremble = sin(TIME * 22.0 + inst_pos.x * 4.0) * 0.03 * k;
+			float tremble = sin(TIME * 8.0 + inst_pos.x * 4.0) * 0.02 * k;
 			world_disp.xz += dir_xz * (push + tremble);
 			world_disp.y -= push * 0.35;
 		}

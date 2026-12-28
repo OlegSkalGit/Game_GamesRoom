@@ -963,6 +963,47 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 				parent.add_child(fx_n)
 				actors.append({"kind": "fox", "node": fx_n, "home": Vector3(fx, fy, fz), "target": Vector3(fx + 10.0, fy, fz), "r": 26.0, "ang": f_ang, "spd": 0.14 + float(fi) * 0.03, "ph": float(fi) * 2.4})
 
+	# Reticulated Giraffes (sculpted, rigged, animated Blender GLB with pacing walk & idle browsing!)
+	if hub_id in ["se", "e", "ne", "sw"]:
+		var gir_ps := load("res://assets/models/animals/Giraffe.glb") as PackedScene
+		if gir_ps:
+			var g_ctr := fp
+			var g_base_r := 52.0
+			var g_scales: Array[float] = [1.02, 0.88]
+			match hub_id:
+				"se":
+					g_ctr = DesertMath.OASIS_CENTER; g_base_r = 152.0; g_scales = [1.06, 0.92, 0.68]
+				"e":
+					g_ctr = Vector2(692.0, 96.0); g_base_r = 38.0; g_scales = [1.02, 0.88]
+				"ne":
+					g_ctr = Vector2(1145.0, -1045.0); g_base_r = 42.0; g_scales = [0.98, 0.72]
+				"sw":
+					g_ctr = Vector2(-1125.0, 1285.0); g_base_r = 44.0; g_scales = [1.00, 0.86]
+			for gi in range(g_scales.size()):
+				var gn := gir_ps.instantiate() as Node3D
+				gn.name = "Giraffe_%d" % gi
+				gn.scale = Vector3.ONE * g_scales[gi]
+				var g_ap := _find_anim_player(gn)
+				if g_ap:
+					for anm in ["walk", "idle"]:
+						if g_ap.has_animation(anm):
+							g_ap.get_animation(anm).loop_mode = Animation.LOOP_LINEAR
+					if g_ap.has_animation("walk"):
+						g_ap.play("walk")
+				var g_r := g_base_r + float(gi) * 6.5
+				var g_ang := float(gi) * 0.42 + 1.15
+				var gx := g_ctr.x + cos(g_ang) * g_r
+				var gz := g_ctr.y + sin(g_ang) * g_r
+				var gy := maxf(DesertMath.sample_desert_height(gx, gz), DesertMath.OCEAN_Y + 0.45)
+				gn.position = Vector3(gx, gy, gz)
+				gn.rotation.y = PI - g_ang
+				parent.add_child(gn)
+				actors.append({
+					"kind": "giraffe", "node": gn, "ap": g_ap, "center": g_ctr,
+					"r": g_r, "ang": g_ang, "spd": 0.030 + float(gi % 2) * 0.005,
+					"state": "walk", "timer": rng.randf_range(9.0, 16.0), "ph": float(gi) * 2.1,
+				})
+
 	# Soaring Coastal Storks (SW, SE, NE) & Desert Owls (E, NW, NE) reusing real GLBs!
 	if hub_id in ["se", "sw", "ne"]:
 		var st_ps := load("res://assets/models/animals/Stork.glb") as PackedScene
@@ -1033,6 +1074,35 @@ static func tick_actors(actors: Array[Dictionary], delta: float, anim_t: float, 
 			var neck := n.get_meta("neck", null) as Node3D
 			if is_instance_valid(neck):
 				neck.rotation.x = sin(ph * 0.5) * 0.08
+		elif kind == "giraffe":
+			var gc_pt: Vector2 = a["center"]
+			if Vector2(player_pos.x - gc_pt.x, player_pos.z - gc_pt.y).length() > 420.0:
+				continue
+			var g_ap := a.get("ap", null) as AnimationPlayer
+			var g_state := str(a["state"])
+			var g_t := float(a["timer"]) - delta
+			if g_t <= 0.0:
+				if g_state == "walk":
+					g_state = "idle"
+					g_t = 5.0 + fmod(float(a["ph"]) * 2.3, 4.0)
+					if is_instance_valid(g_ap) and g_ap.has_animation("idle"):
+						g_ap.play("idle", 0.35)
+				else:
+					g_state = "walk"
+					g_t = 11.0 + fmod(float(a["ph"]) * 3.1, 7.0)
+					if is_instance_valid(g_ap) and g_ap.has_animation("walk"):
+						g_ap.play("walk", 0.35)
+				a["state"] = g_state
+			a["timer"] = g_t
+			if g_state == "walk":
+				var g_ang := float(a["ang"]) + float(a["spd"]) * delta
+				a["ang"] = g_ang
+				var gr := float(a["r"])
+				var gx := gc_pt.x + cos(g_ang) * gr
+				var gz := gc_pt.y + sin(g_ang) * gr
+				var gy := maxf(DesertMath.sample_desert_height(gx, gz), DesertMath.OCEAN_Y + 0.45)
+				n.global_position = Vector3(gx, gy, gz)
+				n.rotation.y = PI - g_ang
 		elif kind == "fox":
 			var hp: Vector3 = a["home"]
 			if hp.distance_squared_to(player_pos) > 260.0 * 260.0:

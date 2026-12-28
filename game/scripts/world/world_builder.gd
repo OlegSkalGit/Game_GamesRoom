@@ -255,13 +255,16 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		casino_room.visible = not want_casino_cull
 		casino_room.set_process(not want_casino_cull)
 
-	# 3. Inside windowless Casino Basement (Y < 3.65), hide heavy outdoor trees/foliage/track/sun-shadows
-	#    while keeping Terrain3D/LakesWater/Sky3D flags intact for underground exit checks!
+	# 3. Inside windowless Casino Basement (X:-19.6..19.6, Z:-8.6..8.6, Y<3.65) or enclosed LabStairTunnel,
+	#    hide heavy outdoor trees/foliage/track/sun-shadows while leaving outdoor meadows untouched!
 	var want_bsm_cull := _basement_ext_culled
 	if not _underground_culled and not in_asteroid:
-		if p_pos.y < 3.65 and absf(p_pos.x) < 22.0 and absf(p_pos.z) < 29.0:
+		var in_bsm_box := p_pos.y < 3.65 and absf(p_pos.x) < 19.6 and absf(p_pos.z) < 8.6
+		var in_lab_shaft := p_pos.y < 0.5 and absf(p_pos.x - 14.5) < 2.1 and p_pos.z < -2.0 and p_pos.z > -27.5
+		var in_lab_guard := p_pos.y < 1.0 and absf(p_pos.x - 14.5) < 2.5 and p_pos.z < -1.5 and p_pos.z > -28.0
+		if in_bsm_box or in_lab_shaft:
 			want_bsm_cull = true
-		elif p_pos.y > 4.35 or absf(p_pos.x) >= 24.0 or absf(p_pos.z) >= 31.0:
+		elif p_pos.y > 4.35 or ((absf(p_pos.x) >= 20.1 or absf(p_pos.z) >= 9.1) and not in_lab_guard):
 			want_bsm_cull = false
 		if want_bsm_cull != _basement_ext_culled:
 			_set_basement_heavy_cull(want_bsm_cull)
@@ -2288,7 +2291,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		grass_mat.set_shader_parameter("roughness_val", 0.74)
 		grass_mat.set_shader_parameter("bend_radius", 1.9)
 		grass_mat.set_shader_parameter("bend_strength", 0.65)
-		grass_mat.set_shader_parameter("wind_strength", 0.16)
+		grass_mat.set_shader_parameter("wind_strength", 0.07)
 		grass_mat.set_shader_parameter("sss_strength", 0.48)
 		grass_mat.set_meta("fol_group", "grass")
 		_foliage_mats.append(grass_mat)
@@ -2594,8 +2597,8 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		am.shader = load("res://shaders/foliage_wind.gdshader")
 		am.set_shader_parameter("color_base", Color(0.06, 0.26, 0.12))
 		am.set_shader_parameter("color_tip", Color(0.24, 0.66, 0.30))
-		am.set_shader_parameter("wind_speed", 1.25)
-		am.set_shader_parameter("wind_strength", 0.15)
+		am.set_shader_parameter("wind_speed", 0.62)
+		am.set_shader_parameter("wind_strength", 0.07)
 		am.set_shader_parameter("is_grass_blade", true)
 		am.set_meta("fol_group", "flora")
 		_foliage_mats.append(am)
@@ -2816,7 +2819,7 @@ func _make_grass_variety_mesh(tint_col: Color, blade_h: float, style: int) -> Ar
 		sm.set_shader_parameter("mesh_height", maxf(blade_h, 0.25))
 		sm.set_shader_parameter("bend_radius", 2.0)
 		sm.set_shader_parameter("bend_strength", 0.72)
-		sm.set_shader_parameter("wind_strength", 0.22)
+		sm.set_shader_parameter("wind_strength", 0.09)
 		sm.set_meta("fol_group", "flora")
 		m.surface_set_material(0, sm)
 		_foliage_mats.append(sm)
@@ -2901,7 +2904,7 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		stem_m.set_shader_parameter("mesh_height", max_h)
 		stem_m.set_shader_parameter("bend_radius", 2.0)
 		stem_m.set_shader_parameter("bend_strength", 0.72)
-		stem_m.set_shader_parameter("wind_strength", 0.16)
+		stem_m.set_shader_parameter("wind_strength", 0.07)
 		stem_m.set_meta("fol_group", "flora")
 		mesh.surface_set_material(0, stem_m)
 		_foliage_mats.append(stem_m)
@@ -2913,7 +2916,7 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		bloom_m.set_shader_parameter("mesh_height", max_h)
 		bloom_m.set_shader_parameter("bend_radius", 2.0)
 		bloom_m.set_shader_parameter("bend_strength", 0.74)
-		bloom_m.set_shader_parameter("wind_strength", 0.16)
+		bloom_m.set_shader_parameter("wind_strength", 0.07)
 		bloom_m.set_shader_parameter("sss_strength", 0.65)
 		bloom_m.set_meta("fol_group", "flora")
 		mesh.surface_set_material(1, bloom_m)
