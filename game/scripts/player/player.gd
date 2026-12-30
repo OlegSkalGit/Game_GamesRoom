@@ -297,14 +297,23 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
-			if k.physical_keycode == KEY_E:
+			if ConfigManager.matches_main_key(k, "interact"):
 				_trigger_primary_action()
-			elif k.physical_keycode == KEY_F:
+			elif ConfigManager.matches_main_key(k, "lantern"):
 				_lantern_on = not _lantern_on
 				_lantern.visible = _lantern_on
 				AudioSfx.play_switch()
 				if _body_rig:
 					_body_rig.trigger_lantern_tap()
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if ConfigManager.matches_joy_event(event, "main", "interact", "main"):
+			_trigger_primary_action()
+		elif ConfigManager.matches_joy_event(event, "main", "lantern", "main"):
+			_lantern_on = not _lantern_on
+			_lantern.visible = _lantern_on
+			AudioSfx.play_switch()
+			if _body_rig:
+				_body_rig.trigger_lantern_tap()
 
 	# Left Mouse Button interacts with targeted painting/prop or marks labyrinth wall
 	elif event is InputEventMouseButton:
@@ -476,7 +485,7 @@ func _physics_process(delta: float) -> void:
 		var eq_offset := sub_depth - 1.32
 		velocity.y += (-GRAVITY * 0.28 + eq_offset * 15.5) * delta
 		velocity.y *= maxf(0.0, 1.0 - 3.8 * delta)
-		if Input.is_physical_key_pressed(KEY_SPACE):
+		if ConfigManager.is_main_held("jump"):
 			if on_floor or sub_depth <= 1.05 or is_on_wall():
 				velocity.y = maxf(velocity.y, 4.6)
 			else:
@@ -488,7 +497,7 @@ func _physics_process(delta: float) -> void:
 				velocity.y -= g_ast * delta
 				if velocity.y < -12.0:
 					velocity.y = lerpf(velocity.y, -12.0, clampf(delta * 4.0, 0.0, 1.0))
-				if velocity.y < -1.5 and Input.is_physical_key_pressed(KEY_SPACE):
+				if velocity.y < -1.5 and ConfigManager.is_main_held("jump"):
 					_is_gliding = true
 					velocity.y = lerpf(velocity.y, -5.5, clampf(delta * 4.5, 0.0, 1.0))
 			elif in_comet_zone:
@@ -496,7 +505,7 @@ func _physics_process(delta: float) -> void:
 				velocity.y -= g_comet * delta
 				if velocity.y < -15.0:
 					velocity.y = lerpf(velocity.y, -15.0, clampf(delta * 2.4, 0.0, 1.0))
-				if _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
+				if _sky_airborne and velocity.y < -2.2 and ConfigManager.is_main_held("jump"):
 					_is_gliding = true
 					var c_cap := -7.5 / COMET_GRAVITY_DIV
 					if velocity.y < c_cap:
@@ -508,7 +517,7 @@ func _physics_process(delta: float) -> void:
 						AudioSfx.play_boost_whoosh()
 			else:
 				velocity.y -= (GRAVITY * 0.45 if in_crater_anom else GRAVITY) * delta
-				if not deep_underground and _sky_airborne and velocity.y < -2.2 and Input.is_physical_key_pressed(KEY_SPACE):
+				if not deep_underground and _sky_airborne and velocity.y < -2.2 and ConfigManager.is_main_held("jump"):
 					_is_gliding = true
 					var glide_cap := -7.5
 					if velocity.y < glide_cap:
@@ -518,7 +527,7 @@ func _physics_process(delta: float) -> void:
 					if not was_gliding and _glide_sfx_cd <= 0.0:
 						_glide_sfx_cd = 0.8
 						AudioSfx.play_boost_whoosh()
-		elif Input.is_physical_key_pressed(KEY_SPACE):
+		elif ConfigManager.is_main_held("jump"):
 			if cloud_idx >= 0:
 				var c_jump := cloud_jump_vel if cloud_jump_vel > 0.0 else (CLOUD_JUMP_VELOCITY * sqrt(maxf(cloud_jump_h_mult, 1.0)))
 				if stood_on_comet or in_comet_zone:
@@ -541,14 +550,23 @@ func _physics_process(delta: float) -> void:
 				AudioSfx.play_player_jump()
 
 	var move_2d := Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+	if ConfigManager.is_main_held("forward"):
 		move_2d.y -= 1.0
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+	if ConfigManager.is_main_held("back"):
 		move_2d.y += 1.0
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+	if ConfigManager.is_main_held("left"):
 		move_2d.x -= 1.0
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+	if ConfigManager.is_main_held("right"):
 		move_2d.x += 1.0
+	var j_move := ConfigManager.get_joy_move_vec("main", "main")
+	if j_move.length_squared() > 0.01:
+		move_2d = j_move if move_2d.length_squared() < 0.01 else (move_2d + j_move).limit_length(1.0)
+	var j_look := ConfigManager.get_joy_right_stick("main")
+	if _boundary_turn_t <= 0.0 and j_look.length_squared() > 0.001:
+		var look_spd := float(ConfigManager.gamepad.get("look_sens", 2.4))
+		_yaw -= j_look.x * look_spd * delta
+		_pitch = clampf(_pitch - j_look.y * look_spd * delta, -1.35, 1.35)
+		_camera.rotation = Vector3(_pitch, _yaw, 0.0)
 
 	var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
@@ -556,7 +574,7 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.001:
 		wish_dir = wish_dir.normalized()
 
-	var is_sprinting := Input.is_physical_key_pressed(KEY_SHIFT)
+	var is_sprinting := ConfigManager.is_main_held("sprint")
 	var spd := SPRINT_SPEED if is_sprinting else WALK_SPEED
 	if _is_gliding:
 		spd *= 1.22

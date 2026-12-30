@@ -221,15 +221,15 @@ func on_key_pressed(phys_key: int) -> void:
 
 
 func _is_player_left() -> bool:
-	return get_move_vec(0, _two_player).x < 0.0 or Input.is_physical_key_pressed(KEY_A) or (not _two_player and Input.is_physical_key_pressed(KEY_LEFT))
+	return get_move_vec(0, _two_player).x < 0.0 or ConfigManager.is_bind_held("minigame_p1", "left") or (not _two_player and ConfigManager.is_bind_held("minigame_p2", "left"))
 
 
 func _is_player_right() -> bool:
-	return get_move_vec(0, _two_player).x > 0.0 or Input.is_physical_key_pressed(KEY_D) or (not _two_player and Input.is_physical_key_pressed(KEY_RIGHT))
+	return get_move_vec(0, _two_player).x > 0.0 or ConfigManager.is_bind_held("minigame_p1", "right") or (not _two_player and ConfigManager.is_bind_held("minigame_p2", "right"))
 
 
 func _is_player_jump() -> bool:
-	return get_move_vec(0, _two_player).y < 0.0 or Input.is_physical_key_pressed(KEY_W) or (not _two_player and Input.is_physical_key_pressed(KEY_UP))
+	return get_move_vec(0, _two_player).y < 0.0 or ConfigManager.is_bind_held("minigame_p1", "up") or (not _two_player and ConfigManager.is_bind_held("minigame_p2", "up"))
 
 
 func _trigger_blob_jump(pos: Vector2, anim: Dictionary) -> float:
@@ -522,10 +522,10 @@ func _step_p2_blob(dt: float) -> void:
 	var max_x := CANVAS_SIZE.x - BLOB_BOT_R - 6.0
 	var mv2 := get_move_vec(1, true)
 	var mv_x := mv2.x
-	if Input.is_physical_key_pressed(KEY_LEFT): mv_x = -1.0
-	elif Input.is_physical_key_pressed(KEY_RIGHT): mv_x = 1.0
+	if ConfigManager.is_bind_held("minigame_p2", "left"): mv_x = -1.0
+	elif ConfigManager.is_bind_held("minigame_p2", "right"): mv_x = 1.0
 	_ai_vel.x = mv_x * BLOB_SPEED
-	var jump_held := mv2.y < 0.0 or Input.is_physical_key_pressed(KEY_UP)
+	var jump_held := mv2.y < 0.0 or ConfigManager.is_bind_held("minigame_p2", "up")
 	if jump_held and _ai_pos.y >= FLOOR_Y - 1.5:
 		_ai_vel.y = _trigger_blob_jump(_ai_pos, _ai_anim)
 		_ai_squash = -0.25

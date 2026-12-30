@@ -91,7 +91,7 @@ func on_key_pressed(phys_key: int) -> void:
 		_cur = _cur.substr(0, _cur.length() - 1)
 		AudioSfx.play_switch()
 		queue_redraw()
-	elif phys_key == KEY_ENTER or phys_key == KEY_KP_ENTER or phys_key == KEY_SPACE:
+	elif is_action_key(phys_key) or phys_key == KEY_KP_ENTER:
 		_submit()
 
 

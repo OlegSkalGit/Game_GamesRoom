@@ -91,15 +91,14 @@ func _slide_idx(idx: int) -> void:
 func on_key_pressed(phys_key: int) -> void:
 	var br := _blank / _n; var bc := _blank % _n
 	var target := -1
-	match phys_key:
-		KEY_UP, KEY_W:
-			if br + 1 < _n: target = (br + 1) * _n + bc
-		KEY_DOWN, KEY_S:
-			if br - 1 >= 0: target = (br - 1) * _n + bc
-		KEY_LEFT, KEY_A:
-			if bc + 1 < _n: target = br * _n + (bc + 1)
-		KEY_RIGHT, KEY_D:
-			if bc - 1 >= 0: target = br * _n + (bc - 1)
+	if is_up_key(phys_key):
+		if br + 1 < _n: target = (br + 1) * _n + bc
+	elif is_down_key(phys_key):
+		if br - 1 >= 0: target = (br - 1) * _n + bc
+	elif is_left_key(phys_key):
+		if bc + 1 < _n: target = br * _n + (bc + 1)
+	elif is_right_key(phys_key):
+		if bc - 1 >= 0: target = br * _n + (bc - 1)
 	if target >= 0:
 		_slide_idx(target)
 

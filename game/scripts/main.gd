@@ -836,10 +836,18 @@ func _process(delta: float) -> void:
 
 	if _in_binoculars and _bino_cam:
 		var pan_spd := delta * (1.2 / maxf(_bino_zoom * 0.45, 1.0))
-		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): _bino_yaw += pan_spd
-		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): _bino_yaw -= pan_spd
-		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): _bino_pitch = clampf(_bino_pitch + pan_spd, -0.95, 0.65)
-		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): _bino_pitch = clampf(_bino_pitch - pan_spd, -0.95, 0.65)
+		if ConfigManager.is_main_held("left"): _bino_yaw += pan_spd
+		if ConfigManager.is_main_held("right"): _bino_yaw -= pan_spd
+		if ConfigManager.is_main_held("forward"): _bino_pitch = clampf(_bino_pitch + pan_spd, -0.95, 0.65)
+		if ConfigManager.is_main_held("back"): _bino_pitch = clampf(_bino_pitch - pan_spd, -0.95, 0.65)
+		var b_rs := ConfigManager.get_joy_right_stick("main")
+		if b_rs.length_squared() > 0.001:
+			_bino_yaw -= b_rs.x * pan_spd * 1.4
+			_bino_pitch = clampf(_bino_pitch - b_rs.y * pan_spd * 1.4, -0.95, 0.65)
+		var b_z := ConfigManager.get_joy_trigger("main", true) - ConfigManager.get_joy_trigger("main", false)
+		if absf(b_z) > 0.05:
+			_bino_zoom = clampf(_bino_zoom + b_z * delta * 6.0, 2.0, 14.0)
+			if _bino_ctrl: _bino_ctrl.queue_redraw()
 		_bino_cam.rotation = Vector3(_bino_pitch, _bino_yaw, 0.0)
 		_bino_cam.fov = clampf(72.0 / _bino_zoom, 5.0, 38.0)
 
@@ -939,15 +947,58 @@ func _input(event: InputEvent) -> void:
 		return
 	if _retro_console and _retro_console.is_active():
 		return
+	if _menu and _menu.visible and _menu.is_rebinding():
+		return
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if ConfigManager.matches_joy_event(event, "main", "save", "main"):
+			if _menu and _menu.is_game_started and not _transitioning:
+				get_viewport().set_input_as_handled()
+				quick_save()
+			return
+		if ConfigManager.matches_joy_event(event, "main", "load", "main"):
+			if not _transitioning:
+				get_viewport().set_input_as_handled()
+				quick_load()
+			return
+		if _in_binoculars:
+			if ConfigManager.matches_joy_event(event, "main", "interact", "main") or ConfigManager.matches_joy_event(event, "main", "reset", "main") or ConfigManager.matches_joy_event(event, "main", "pause", "main"):
+				get_viewport().set_input_as_handled()
+				_exit_binoculars()
+			return
+		if _games_map_panel and _games_map_panel.visible:
+			if ConfigManager.matches_joy_event(event, "main", "interact", "main") or ConfigManager.matches_joy_event(event, "main", "reset", "main") or ConfigManager.matches_joy_event(event, "main", "pause", "main"):
+				get_viewport().set_input_as_handled()
+				_toggle_games_map()
+			return
+		if _quest_journal_panel and _quest_journal_panel.visible:
+			if ConfigManager.matches_joy_event(event, "main", "quests", "main") or ConfigManager.matches_joy_event(event, "main", "interact", "main") or ConfigManager.matches_joy_event(event, "main", "reset", "main") or ConfigManager.matches_joy_event(event, "main", "pause", "main"):
+				get_viewport().set_input_as_handled()
+				_toggle_quest_journal()
+			return
+		if not _is_driving and not _in_buggy and not _in_horse and not _in_roulette and not _minigame_host.is_active() and not _transitioning:
+			if ConfigManager.matches_joy_event(event, "main", "quests", "main") and not (_menu and _menu.visible):
+				get_viewport().set_input_as_handled()
+				_toggle_quest_journal()
+				return
+			if ConfigManager.matches_joy_event(event, "main", "pause", "main"):
+				if _menu.visible and _menu.is_game_started:
+					get_viewport().set_input_as_handled()
+					_menu.close_menu()
+					_on_resume_requested()
+				elif not _menu.visible:
+					get_viewport().set_input_as_handled()
+					_pause_to_menu()
+				return
+		return
 	if event is InputEventKey:
 		var hk := event as InputEventKey
 		if hk.pressed and not hk.echo:
-			if hk.physical_keycode == KEY_F5:
+			if ConfigManager.matches_main_key(hk, "save"):
 				if _menu and _menu.is_game_started and not _transitioning:
 					get_viewport().set_input_as_handled()
 					quick_save()
 				return
-			elif hk.physical_keycode == KEY_F9:
+			elif ConfigManager.matches_main_key(hk, "load"):
 				if not _transitioning:
 					get_viewport().set_input_as_handled()
 					quick_load()
@@ -975,7 +1026,7 @@ func _input(event: InputEvent) -> void:
 		elif event is InputEventKey:
 			var bk := event as InputEventKey
 			if bk.pressed and not bk.echo:
-				if bk.physical_keycode == KEY_ESCAPE or bk.physical_keycode == KEY_E:
+				if bk.physical_keycode == KEY_ESCAPE or ConfigManager.matches_main_key(bk, "interact"):
 					get_viewport().set_input_as_handled()
 					_exit_binoculars()
 				elif bk.physical_keycode == KEY_EQUAL or bk.physical_keycode == KEY_KP_ADD:
@@ -994,16 +1045,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and _games_map_panel and _games_map_panel.visible:
-			if k.physical_keycode == KEY_ESCAPE or k.physical_keycode == KEY_E or k.physical_keycode == KEY_TAB:
+			if k.physical_keycode == KEY_ESCAPE or ConfigManager.matches_main_key(k, "interact") or k.physical_keycode == KEY_TAB:
 				get_viewport().set_input_as_handled()
 				_toggle_games_map()
 				return
 		if k.pressed and not k.echo and _quest_journal_panel and _quest_journal_panel.visible:
-			if k.physical_keycode == KEY_ESCAPE or k.physical_keycode == KEY_Q or k.physical_keycode == KEY_E:
+			if k.physical_keycode == KEY_ESCAPE or ConfigManager.matches_main_key(k, "quests") or ConfigManager.matches_main_key(k, "interact"):
 				get_viewport().set_input_as_handled()
 				_toggle_quest_journal()
 				return
-		if k.pressed and not k.echo and k.physical_keycode == KEY_Q:
+		if k.pressed and not k.echo and ConfigManager.matches_main_key(k, "quests"):
 			if _minigame_host.is_active() or _transitioning or (_menu and _menu.visible):
 				return
 			get_viewport().set_input_as_handled()

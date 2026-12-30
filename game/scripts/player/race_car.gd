@@ -184,14 +184,23 @@ func _input(event: InputEvent) -> void:
 			if k.physical_keycode == KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
 				exit_car_requested.emit()
-			elif k.physical_keycode == KEY_R:
+			elif ConfigManager.matches_main_key(k, "reset"):
 				get_viewport().set_input_as_handled()
 				if _phase == Phase.FINISHED:
 					start_race()
 				else:
 					reset_to_track()
-			elif k.physical_keycode == KEY_V:
+			elif ConfigManager.matches_main_key(k, "camera"):
 				_hood_cam = not _hood_cam
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if ConfigManager.matches_joy_event(event, "main", "reset", "main"):
+			get_viewport().set_input_as_handled()
+			if _phase == Phase.FINISHED:
+				start_race()
+			else:
+				reset_to_track()
+		elif ConfigManager.matches_joy_event(event, "main", "camera", "main"):
+			_hood_cam = not _hood_cam
 
 
 func _physics_process(delta: float) -> void:
@@ -209,8 +218,18 @@ func _physics_process(delta: float) -> void:
 			race_banner_updated.emit("", Color.WHITE, false)
 			_track.set_traffic_light("off")
 
-	var raw_accel := (1.0 if (Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)) else 0.0) - (1.0 if (Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) else 0.0)
-	var raw_steer := (1.0 if (Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)) else 0.0) - (1.0 if (Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) else 0.0)
+	var j_look := ConfigManager.get_joy_right_stick("main")
+	if j_look.length_squared() > 0.001:
+		var look_spd := float(ConfigManager.gamepad.get("look_sens", 2.4))
+		_cam_yaw_offset = clampf(_cam_yaw_offset - j_look.x * look_spd * delta, -deg_to_rad(105.0), deg_to_rad(105.0))
+		_cam_pitch_offset = clampf(_cam_pitch_offset - j_look.y * look_spd * delta, -deg_to_rad(24.0), deg_to_rad(30.0))
+		_cam_look_idle_t = 1.8
+	var raw_accel := (1.0 if ConfigManager.is_main_held("forward") else 0.0) - (1.0 if ConfigManager.is_main_held("back") else 0.0)
+	var trig_a := ConfigManager.get_joy_trigger("main", true) - ConfigManager.get_joy_trigger("main", false)
+	if absf(trig_a) > 0.05: raw_accel = clampf(trig_a, -1.0, 1.0)
+	var raw_steer := (1.0 if ConfigManager.is_main_held("left") else 0.0) - (1.0 if ConfigManager.is_main_held("right") else 0.0)
+	var j_mv := ConfigManager.get_joy_move_vec("main", "main")
+	if absf(j_mv.x) > 0.05: raw_steer = clampf(-j_mv.x, -1.0, 1.0)
 	_steer_input = move_toward(_steer_input, raw_steer, delta * (4.2 if absf(raw_steer) > 0.1 else 5.8))
 
 	# Countdown 3 -> 2 -> 1 -> GO! synchronized with 3D Start Gantry Traffic Light ("Світлофор")
@@ -248,7 +267,7 @@ func _physics_process(delta: float) -> void:
 	if _phase == Phase.RACING:
 		_race_time += delta
 
-	var boosting := (Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_SPACE)) and _nitro > 2.0 and raw_accel > 0.0
+	var boosting := (ConfigManager.is_main_held("sprint") or ConfigManager.is_main_held("jump")) and _nitro > 2.0 and raw_accel > 0.0
 	if boosting:
 		_nitro = maxf(0.0, _nitro - delta * 24.0)
 	else:

@@ -72,6 +72,23 @@ var _viewport_container: SubViewportContainer
 var _subviewport: SubViewport
 var _active_game: MinigameBase
 var _active_game_id: String = ""
+var _joy_emitted: Dictionary = {}
+var _vcursor_pos: Vector2 = Vector2(320.0, 200.0)
+var _vcursor_vis: bool = false
+var _vcursor_lmb: bool = false
+var _vcursor_rmb: bool = false
+var _vcursor_ctrl: Control
+
+
+class _VCursorOverlay extends Control:
+	var pos_canvas: Vector2 = Vector2(320.0, 200.0)
+	func _draw() -> void:
+		if size.x <= 1.0 or size.y <= 1.0:
+			return
+		var p := Vector2(pos_canvas.x / MinigameBase.CANVAS_SIZE.x * size.x, pos_canvas.y / MinigameBase.CANVAS_SIZE.y * size.y)
+		draw_circle(p, 9.0, Color(0.0, 0.0, 0.0, 0.55))
+		draw_arc(p, 7.5, 0.0, TAU, 20, Color(0.99, 0.85, 0.36, 0.96), 2.2)
+		draw_circle(p, 2.2, Color.WHITE)
 
 
 func _ready() -> void:
@@ -79,6 +96,32 @@ func _ready() -> void:
 	visible = false
 	_build_ui()
 	ConfigManager.language_changed.connect(_refresh_language)
+	ConfigManager.controls_changed.connect(_refresh_controls)
+	ConfigManager.gamepad_changed.connect(_refresh_controls)
+
+
+func _refresh_controls() -> void:
+	if _active_game:
+		_apply_active_game_texts(false)
+
+
+func _format_mg_p1_badge() -> String:
+	var u := ConfigManager.get_bind_label("minigame_p1", "up")
+	var l := ConfigManager.get_bind_label("minigame_p1", "left")
+	var d := ConfigManager.get_bind_label("minigame_p1", "down")
+	var r := ConfigManager.get_bind_label("minigame_p1", "right")
+	var a := ConfigManager.get_bind_label("minigame_p1", "action")
+	return "%s: %s/%s/%s/%s + %s" % [ConfigManager.t("ctrl_p1", "Player 1"), u, l, d, r, a]
+
+
+func _format_mg_p2_badge() -> String:
+	var u := ConfigManager.get_bind_label("minigame_p2", "up")
+	var l := ConfigManager.get_bind_label("minigame_p2", "left")
+	var d := ConfigManager.get_bind_label("minigame_p2", "down")
+	var r := ConfigManager.get_bind_label("minigame_p2", "right")
+	var a := ConfigManager.get_bind_label("minigame_p2", "action")
+	var aa := ConfigManager.get_bind_label("minigame_p2", "action_alt")
+	return "%s: %s/%s/%s/%s + %s / %s" % [ConfigManager.t("ctrl_p2", "Player 2"), u, l, d, r, a, aa]
 
 
 func _refresh_language() -> void:
@@ -194,16 +237,8 @@ func _rebuild_ctrl_chips() -> void:
 		else:
 			_ctrl_chips_box.add_child(_make_key_chip("", s, Color(0.86, 0.90, 0.94)))
 	if _active_game != null and _active_game.supports_two_player() and _active_game.is_two_player():
-		_ctrl_chips_box.add_child(_make_key_chip(
-			ConfigManager.t("mh_ctrl_p1", "Гр.1: WASD + Пробіл"),
-			"",
-			Color(0.45, 0.92, 0.72)
-		))
-		_ctrl_chips_box.add_child(_make_key_chip(
-			ConfigManager.t("mh_ctrl_p2", "Гр.2: Стрілки + Правий Ctrl / Num 0"),
-			"",
-			Color(0.98, 0.76, 0.36)
-		))
+		_ctrl_chips_box.add_child(_make_key_chip(_format_mg_p1_badge(), "", Color(0.45, 0.92, 0.72)))
+		_ctrl_chips_box.add_child(_make_key_chip(_format_mg_p2_badge(), "", Color(0.98, 0.76, 0.36)))
 
 
 func _apply_active_game_texts(update_score: bool) -> void:
@@ -215,7 +250,7 @@ func _apply_active_game_texts(update_score: bool) -> void:
 		_score_lbl.text = ConfigManager.t("mh_score") % _active_game.score
 	var base_hint := ConfigManager.t("mg_hint_" + _active_game_id, _active_game.get_controls_hint())
 	if _active_game.supports_two_player() and _active_game.is_two_player():
-		_hint_lbl.text = base_hint + " | " + ConfigManager.t("mh_ctrl_p2", "Гр.2: Стрілки + Правий Ctrl / Num 0")
+		_hint_lbl.text = base_hint + " | " + _format_mg_p2_badge()
 	else:
 		_hint_lbl.text = base_hint
 	_sync_opponent_button()
@@ -376,6 +411,12 @@ func _build_ui() -> void:
 	_subviewport.size_2d_override_stretch = true
 	_subviewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_viewport_container.add_child(_subviewport)
+
+	_vcursor_ctrl = _VCursorOverlay.new()
+	_vcursor_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vcursor_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vcursor_ctrl.visible = false
+	frame_panel.add_child(_vcursor_ctrl)
 
 	# Modern Bottom Controls Key-Cap Footer
 	var ctrl_card := PanelContainer.new()
@@ -667,11 +708,109 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	if ConfigManager.language_changed.is_connected(_refresh_language):
 		ConfigManager.language_changed.disconnect(_refresh_language)
+	if ConfigManager.controls_changed.is_connected(_refresh_controls):
+		ConfigManager.controls_changed.disconnect(_refresh_controls)
+	if ConfigManager.gamepad_changed.is_connected(_refresh_controls):
+		ConfigManager.gamepad_changed.disconnect(_refresh_controls)
 	_save_active_game()
 	_active_game_id = ""
 
 
+func _clear_joy_state() -> void:
+	if _active_game != null:
+		for jk: String in _joy_emitted.keys():
+			if bool(_joy_emitted[jk]):
+				var p := jk.split(".")
+				if p.size() == 2:
+					_emit_joy_key(p[0], p[1], false)
+		if _vcursor_lmb:
+			_emit_vcursor_btn(MOUSE_BUTTON_LEFT, false)
+		if _vcursor_rmb:
+			_emit_vcursor_btn(MOUSE_BUTTON_RIGHT, false)
+	_joy_emitted.clear()
+	_vcursor_lmb = false
+	_vcursor_rmb = false
+	_vcursor_vis = false
+	if _vcursor_ctrl:
+		_vcursor_ctrl.visible = false
+
+
+func _emit_joy_key(scope: String, act: String, pressed: bool) -> void:
+	if _active_game == null:
+		return
+	var bind := ConfigManager.get_bind(scope, act)
+	var raw := ConfigManager.raw_keycode(bind)
+	if raw <= 0:
+		return
+	var ev := InputEventKey.new()
+	ev.physical_keycode = raw
+	ev.keycode = raw
+	ev.pressed = pressed
+	ev.location = KEY_LOCATION_RIGHT if ConfigManager.is_right_mod(bind) else KEY_LOCATION_LEFT if (raw == KEY_CTRL or raw == KEY_SHIFT or raw == KEY_ALT) else KEY_LOCATION_UNSPECIFIED
+	_active_game.handle_input_event(ev)
+
+
+func _emit_vcursor_motion() -> void:
+	if _active_game == null:
+		return
+	var mev := InputEventMouseMotion.new()
+	mev.position = _vcursor_pos
+	_active_game.handle_input_event(mev)
+
+
+func _emit_vcursor_btn(btn_idx: MouseButton, pressed: bool) -> void:
+	if _active_game == null:
+		return
+	var mb := InputEventMouseButton.new()
+	mb.button_index = btn_idx
+	mb.pressed = pressed
+	mb.position = _vcursor_pos
+	_active_game.handle_input_event(mb)
+
+
+func _poll_minigame_gamepads(delta: float) -> void:
+	if _active_game == null:
+		return
+	var scopes := [["minigame_p1", "p1"], ["minigame_p2", "p2"]]
+	var acts := ["up", "down", "left", "right", "action", "action_alt"]
+	for pair in scopes:
+		var sc: String = pair[0]
+		var slot: String = pair[1]
+		for act: String in acts:
+			var jk := sc + "." + act
+			var now := ConfigManager.is_joy_action_held(sc, act, slot)
+			var prev := bool(_joy_emitted.get(jk, false))
+			if now != prev:
+				_joy_emitted[jk] = now
+				_emit_joy_key(sc, act, now)
+	# Virtual mouse cursor via P1 right stick (R3/RB = left click, LB = right click)
+	var rs := ConfigManager.get_joy_right_stick("p1")
+	if rs.length_squared() > 0.001:
+		_vcursor_vis = true
+		var spd := 280.0 * (float(ConfigManager.gamepad.get("look_sens", 2.4)) / 2.4)
+		_vcursor_pos = Vector2(
+			clampf(_vcursor_pos.x + rs.x * spd * delta, 0.0, MinigameBase.CANVAS_SIZE.x),
+			clampf(_vcursor_pos.y + rs.y * spd * delta, 0.0, MinigameBase.CANVAS_SIZE.y)
+		)
+		if _vcursor_ctrl:
+			_vcursor_ctrl.visible = true
+			(_vcursor_ctrl as _VCursorOverlay).pos_canvas = _vcursor_pos
+			_vcursor_ctrl.queue_redraw()
+		_emit_vcursor_motion()
+	if _vcursor_vis:
+		var p1_dev := ConfigManager.resolve_joy_device("p1")
+		var lmb_now := ConfigManager.is_joy_bind_active("btn:%d" % JOY_BUTTON_RIGHT_STICK, p1_dev) or ConfigManager.is_joy_bind_active("btn:%d" % JOY_BUTTON_RIGHT_SHOULDER, p1_dev)
+		var rmb_now := ConfigManager.is_joy_bind_active("btn:%d" % JOY_BUTTON_LEFT_SHOULDER, p1_dev)
+		if lmb_now != _vcursor_lmb:
+			_vcursor_lmb = lmb_now
+			_emit_vcursor_btn(MOUSE_BUTTON_LEFT, lmb_now)
+		if rmb_now != _vcursor_rmb:
+			_vcursor_rmb = rmb_now
+			_emit_vcursor_btn(MOUSE_BUTTON_RIGHT, rmb_now)
+
+
 func close_game() -> void:
+	_clear_joy_state()
 	_set_help_open(false)
 	if _active_game:
 		if _active_game.two_player_changed.is_connected(_on_two_player_changed):
@@ -715,9 +854,29 @@ func _input(event: InputEvent) -> void:
 				else:
 					exit_requested.emit()
 				return
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed:
+			var p1_dev := ConfigManager.resolve_joy_device("p1")
+			if p1_dev == -1 or jb.device == p1_dev:
+				if jb.button_index == JOY_BUTTON_BACK:
+					get_viewport().set_input_as_handled()
+					_toggle_help()
+					return
+				if jb.button_index == JOY_BUTTON_START:
+					get_viewport().set_input_as_handled()
+					if is_help_open():
+						AudioSfx.play_ui_click()
+						_set_help_open(false)
+					else:
+						exit_requested.emit()
+					return
 	if is_help_open():
 		return
 	if event is InputEventMouse:
+		if _vcursor_vis:
+			_vcursor_vis = false
+			if _vcursor_ctrl: _vcursor_ctrl.visible = false
 		var rect := _viewport_container.get_global_rect()
 		if rect.size.x > 0.0 and rect.size.y > 0.0:
 			var mpos := (event as InputEventMouse).position
@@ -733,4 +892,5 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	if is_active() and not is_help_open():
+		_poll_minigame_gamepads(delta)
 		_active_game.step_game(delta)

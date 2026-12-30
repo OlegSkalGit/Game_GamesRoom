@@ -162,7 +162,7 @@ func on_key_pressed(phys_key: int) -> void:
 		_lvl = (_lvl + 1) % LEVELS.size(); reset_game(); return
 	elif phys_key == KEY_PAGEUP:
 		_lvl = posmod(_lvl - 1, LEVELS.size()); reset_game(); return
-	if _won and (phys_key == KEY_ENTER or phys_key == KEY_KP_ENTER or phys_key == KEY_SPACE):
+	if _won and (is_action_key(phys_key) or phys_key == KEY_KP_ENTER):
 		_lvl = (_lvl + 1) % LEVELS.size(); reset_game(); return
 	if phys_key >= KEY_1 and phys_key <= KEY_8:
 		_push_color(phys_key - KEY_1)
@@ -170,7 +170,7 @@ func on_key_pressed(phys_key: int) -> void:
 		_push_color(phys_key - KEY_KP_1)
 	elif phys_key == KEY_BACKSPACE:
 		_pop_color()
-	elif phys_key == KEY_ENTER or phys_key == KEY_KP_ENTER or phys_key == KEY_SPACE:
+	elif is_action_key(phys_key) or phys_key == KEY_KP_ENTER:
 		_submit_guess()
 
 

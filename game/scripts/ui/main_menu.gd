@@ -116,7 +116,18 @@ var _res_list: Array[Vector2i] = []
 var _pending_gfx: Dictionary = {}
 var _pending_disp: Dictionary = {}
 var _pending_audio: Dictionary = {}
+var _pending_controls: Dictionary = {}
+var _pending_gamepad: Dictionary = {}
+var _pending_joy_controls: Dictionary = {}
 var _pending_active: bool = false
+var _controls_subtab: String = "kbd"
+var _rebind_target: Dictionary = {}
+var _rebind_btns: Dictionary = {}
+var _gp_status_lbl: Label
+
+
+func is_rebinding() -> bool:
+	return not _rebind_target.is_empty()
 
 
 func _ready() -> void:
@@ -124,12 +135,21 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	ConfigManager.language_changed.connect(_refresh_language_texts)
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	open_menu()
 
 
 func _exit_tree() -> void:
 	if ConfigManager.language_changed.is_connected(_refresh_language_texts):
 		ConfigManager.language_changed.disconnect(_refresh_language_texts)
+	if Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
+
+
+func _on_joy_connection_changed(_dev: int, _connected: bool) -> void:
+	if visible and _active_tab == "controls" and _controls_subtab == "joy":
+		_update_gp_status_label()
+		_refresh_joy_rebind_buttons()
 
 
 func open_menu() -> void:
@@ -149,6 +169,7 @@ func close_menu() -> void:
 	visible = false
 	_pending_active = false
 	_active_tab = ""
+	_rebind_target.clear()
 	_sub_panel.visible = false
 	if _confirm_overlay:
 		_confirm_overlay.visible = false
@@ -159,6 +180,9 @@ func _sync_pending_from_config() -> void:
 	_pending_gfx = ConfigManager.graphics.duplicate(true)
 	_pending_disp = ConfigManager.display.duplicate(true)
 	_pending_audio = ConfigManager.audio.duplicate(true)
+	_pending_controls = ConfigManager.get_controls_copy()
+	_pending_gamepad = ConfigManager.get_gamepad_copy()
+	_pending_joy_controls = ConfigManager.get_joy_controls_copy()
 
 
 func set_game_started(started: bool) -> void:
@@ -468,6 +492,62 @@ func _build_ui() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if not _rebind_target.is_empty():
+		var kind := str(_rebind_target.get("kind", "kbd"))
+		var sc := str(_rebind_target["scope"])
+		var act := str(_rebind_target["action"])
+		var vp := get_viewport()
+		if kind == "joy":
+			if event is InputEventKey:
+				var jk := event as InputEventKey
+				if vp: vp.set_input_as_handled()
+				if jk.pressed and not jk.echo:
+					if jk.physical_keycode == KEY_BACKSPACE or jk.physical_keycode == KEY_DELETE:
+						if not _pending_joy_controls.has(sc): _pending_joy_controls[sc] = {}
+						_pending_joy_controls[sc][act] = ""
+						_rebind_target.clear()
+						AudioSfx.play_ui_click()
+						_refresh_joy_rebind_buttons()
+					elif jk.physical_keycode == KEY_ESCAPE or jk.keycode == KEY_ESCAPE:
+						_rebind_target.clear()
+						AudioSfx.play_ui_click()
+						_refresh_joy_rebind_buttons()
+				return
+			elif event is InputEventJoypadButton:
+				var jb := event as InputEventJoypadButton
+				if vp: vp.set_input_as_handled()
+				if jb.pressed:
+					if not _pending_joy_controls.has(sc): _pending_joy_controls[sc] = {}
+					_pending_joy_controls[sc][act] = ConfigManager.encode_joy_button(jb.button_index)
+					_rebind_target.clear()
+					AudioSfx.play_ui_click()
+					_refresh_joy_rebind_buttons()
+				return
+			elif event is InputEventJoypadMotion:
+				var jm := event as InputEventJoypadMotion
+				if absf(jm.axis_value) >= 0.55:
+					if vp: vp.set_input_as_handled()
+					if not _pending_joy_controls.has(sc): _pending_joy_controls[sc] = {}
+					_pending_joy_controls[sc][act] = ConfigManager.encode_joy_axis(jm.axis, 1 if jm.axis_value > 0.0 else -1)
+					_rebind_target.clear()
+					AudioSfx.play_ui_click()
+					_refresh_joy_rebind_buttons()
+				return
+		elif event is InputEventKey:
+			var rk := event as InputEventKey
+			if vp:
+				vp.set_input_as_handled()
+			if rk.pressed and not rk.echo:
+				if rk.physical_keycode != KEY_ESCAPE and rk.keycode != KEY_ESCAPE:
+					var enc := ConfigManager.encode_key_event(rk)
+					if enc > 0:
+						if not _pending_controls.has(sc):
+							_pending_controls[sc] = {}
+						_pending_controls[sc][act] = enc
+				_rebind_target.clear()
+				AudioSfx.play_ui_click()
+				_refresh_rebind_buttons()
+			return
 	if _confirm_overlay and _confirm_overlay.visible and event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and k.physical_keycode == KEY_ESCAPE:
@@ -526,6 +606,9 @@ func _clear_tab_widget_refs() -> void:
 	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
 	_opt_preset = null; _opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
 	_gfx_slider_updaters.clear()
+	_rebind_target.clear()
+	_rebind_btns.clear()
+	_gp_status_lbl = null
 
 
 func _open_subtab(tab: String) -> void:
@@ -791,73 +874,539 @@ func _build_saves_panel() -> void:
 		row.add_child(btn_del)
 
 
-func _build_controls_panel() -> void:
-	var sections := [
-		["ctrl_cat_walk", [
-			["ctrl_k_walk_move", "ctrl_d_walk_move"],
-			["ctrl_k_walk_sprint", "ctrl_d_walk_sprint"],
-			["ctrl_k_walk_jump", "ctrl_d_walk_jump"],
-			["ctrl_k_walk_look", "ctrl_d_walk_look"],
-			["ctrl_k_walk_use", "ctrl_d_walk_use"],
-			["ctrl_k_walk_flash", "ctrl_d_walk_flash"],
-			["ctrl_k_walk_mark", "ctrl_d_walk_mark"],
-			["ctrl_k_walk_quest", "ctrl_d_walk_quest"],
-			["ctrl_k_walk_f5", "ctrl_d_walk_f5"],
-			["ctrl_k_walk_f9", "ctrl_d_walk_f9"],
-			["ctrl_k_walk_esc", "ctrl_d_walk_esc"]
-		]],
-		["ctrl_cat_race", [
-			["ctrl_k_race_gas", "ctrl_d_race_gas"],
-			["ctrl_k_race_steer", "ctrl_d_race_steer"],
-			["ctrl_k_race_nitro", "ctrl_d_race_nitro"],
-			["ctrl_k_race_look", "ctrl_d_race_look"],
-			["ctrl_k_race_cam", "ctrl_d_race_cam"],
-			["ctrl_k_race_rst", "ctrl_d_race_rst"],
-			["ctrl_k_race_exit", "ctrl_d_race_exit"]
-		]],
-		["ctrl_cat_bino", [
-			["ctrl_k_bino_look", "ctrl_d_bino_look"],
-			["ctrl_k_bino_zoom", "ctrl_d_bino_zoom"],
-			["ctrl_k_bino_exit", "ctrl_d_bino_exit"]
-		]],
-		["ctrl_cat_mini", [
-			["ctrl_k_mini_play", "ctrl_d_mini_play"],
-			["ctrl_k_mini_act", "ctrl_d_mini_act"],
-			["ctrl_k_mini_rst", "ctrl_d_mini_rst"],
-			["ctrl_k_mini_exit", "ctrl_d_mini_exit"]
-		]]
+func _style_bind_btn(btn: Button, listening: bool, duplicate_warn: bool) -> void:
+	var bg := Color(0.28, 0.22, 0.08, 0.98) if listening else (Color(0.28, 0.16, 0.08, 0.95) if duplicate_warn else Color(0.08, 0.15, 0.13, 0.96))
+	var bd := Color(1.0, 0.86, 0.32, 1.0) if listening else (Color(0.96, 0.62, 0.24, 0.95) if duplicate_warn else Color(0.76, 0.64, 0.30, 0.72))
+	var sb := _make_panel_style(bg, bd, 6, 2 if listening else 1)
+	sb.content_margin_left = 8; sb.content_margin_right = 8
+	sb.content_margin_top = 4; sb.content_margin_bottom = 4
+	btn.add_theme_stylebox_override("normal", sb)
+	btn.add_theme_stylebox_override("hover", _make_panel_style(bg.lightened(0.10), Color(1.0, 0.88, 0.44), 6, 1))
+	btn.add_theme_stylebox_override("pressed", sb)
+	btn.add_theme_stylebox_override("focus", sb)
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.68) if listening else Color(0.96, 0.96, 0.88))
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _get_pending_bind(scope: String, action: String) -> int:
+	if _pending_controls.has(scope) and (_pending_controls[scope] as Dictionary).has(action):
+		return int(_pending_controls[scope][action])
+	return ConfigManager.get_bind(scope, action)
+
+
+func _refresh_rebind_buttons() -> void:
+	var groups := [
+		["main"],
+		["minigame_p1", "minigame_p2"],
+		["retro_p1", "retro_p2"],
 	]
-	var key_sb := _make_panel_style(Color(0.08, 0.14, 0.12, 0.96), Color(0.84, 0.68, 0.28, 0.65), 6, 1)
-	key_sb.content_margin_left = 10; key_sb.content_margin_right = 10
-	key_sb.content_margin_top = 4; key_sb.content_margin_bottom = 4
-	for sec in sections:
-		var cat_lbl := Label.new()
-		cat_lbl.text = ConfigManager.t(str(sec[0]))
-		cat_lbl.add_theme_font_size_override("font_size", 17)
-		cat_lbl.add_theme_color_override("font_color", Color(0.98, 0.84, 0.36))
-		_sub_vbox.add_child(cat_lbl)
-		for pair in (sec[1] as Array):
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 12)
-			var kp := PanelContainer.new()
-			kp.custom_minimum_size.x = 175
-			kp.add_theme_stylebox_override("panel", key_sb)
-			var kl := Label.new()
-			kl.text = ConfigManager.t(str(pair[0]))
-			kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			kl.add_theme_font_size_override("font_size", 13)
-			kl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.88))
-			kp.add_child(kl)
-			row.add_child(kp)
-			var dl := Label.new()
-			dl.text = ConfigManager.t(str(pair[1]))
-			dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			dl.add_theme_font_size_override("font_size", 14)
-			dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
-			row.add_child(dl)
-			_sub_vbox.add_child(row)
-		_sub_vbox.add_child(HSeparator.new())
+	var dup_keys: Dictionary = {}
+	for grp in groups:
+		var counts: Dictionary = {}
+		for sc: String in grp:
+			if not ConfigManager.DEFAULT_CONTROLS.has(sc):
+				continue
+			for act: String in (ConfigManager.DEFAULT_CONTROLS[sc] as Dictionary).keys():
+				var kv := _get_pending_bind(sc, act)
+				counts[kv] = int(counts.get(kv, 0)) + 1
+		for sc: String in grp:
+			if not ConfigManager.DEFAULT_CONTROLS.has(sc):
+				continue
+			for act: String in (ConfigManager.DEFAULT_CONTROLS[sc] as Dictionary).keys():
+				var kv := _get_pending_bind(sc, act)
+				if int(counts.get(kv, 0)) > 1:
+					dup_keys[sc + "." + act] = true
+	for bk: String in _rebind_btns.keys():
+		var btn: Button = _rebind_btns[bk]
+		if not is_instance_valid(btn):
+			continue
+		var parts := bk.split(".")
+		var sc := parts[0]
+		var act := parts[1]
+		var listening := (not _rebind_target.is_empty() and str(_rebind_target["scope"]) == sc and str(_rebind_target["action"]) == act)
+		btn.text = ConfigManager.t("ctrl_press_key", "...") if listening else ConfigManager.format_bind(_get_pending_bind(sc, act))
+		_style_bind_btn(btn, listening, dup_keys.has(bk))
+
+
+func _make_bind_button(scope: String, action: String, min_w: float) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(min_w, 32)
+	btn.clip_text = true
+	var bk := scope + "." + action
+	_rebind_btns[bk] = btn
+	btn.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		if not _rebind_target.is_empty() and str(_rebind_target["scope"]) == scope and str(_rebind_target["action"]) == action:
+			_rebind_target.clear()
+		else:
+			_rebind_target = {"scope": scope, "action": action}
+		_refresh_rebind_buttons()
+	)
+	return btn
+
+
+func _add_ctrl_header(title_text: String, p1_lbl: String = "", p2_lbl: String = "") -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var cat_lbl := Label.new()
+	cat_lbl.text = title_text
+	cat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_lbl.add_theme_font_size_override("font_size", 17)
+	cat_lbl.add_theme_color_override("font_color", Color(0.98, 0.84, 0.36))
+	row.add_child(cat_lbl)
+	if p1_lbl != "":
+		var l1 := Label.new()
+		l1.text = p1_lbl
+		l1.custom_minimum_size.x = 148
+		l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l1.add_theme_font_size_override("font_size", 13)
+		l1.add_theme_color_override("font_color", Color(0.55, 0.94, 0.76))
+		row.add_child(l1)
+	if p2_lbl != "":
+		var l2 := Label.new()
+		l2.text = p2_lbl
+		l2.custom_minimum_size.x = 148
+		l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l2.add_theme_font_size_override("font_size", 13)
+		l2.add_theme_color_override("font_color", Color(0.99, 0.78, 0.42))
+		row.add_child(l2)
+	_sub_vbox.add_child(row)
+
+
+func _get_pending_joy_bind(scope: String, action: String) -> String:
+	if _pending_joy_controls.has(scope) and (_pending_joy_controls[scope] as Dictionary).has(action):
+		return str(_pending_joy_controls[scope][action])
+	return ConfigManager.get_joy_bind(scope, action)
+
+
+func _pending_joy_profile_eff() -> String:
+	var p := str(_pending_gamepad.get("profile", ConfigManager.gamepad.get("profile", "auto")))
+	if p != "auto":
+		return p
+	var connected := Input.get_connected_joypads()
+	if not connected.is_empty():
+		return ConfigManager.detect_joypad_profile(int(connected[0]))
+	return "xbox"
+
+
+func _refresh_joy_rebind_buttons() -> void:
+	var prof := _pending_joy_profile_eff()
+	var groups := [["main"], ["minigame_p1"], ["minigame_p2"], ["retro_p1"], ["retro_p2"]]
+	var dup_keys: Dictionary = {}
+	for grp in groups:
+		var counts: Dictionary = {}
+		for sc: String in grp:
+			if not ConfigManager.DEFAULT_JOY_CONTROLS.has(sc):
+				continue
+			for act: String in (ConfigManager.DEFAULT_JOY_CONTROLS[sc] as Dictionary).keys():
+				var bs := _get_pending_joy_bind(sc, act)
+				if bs != "":
+					counts[bs] = int(counts.get(bs, 0)) + 1
+		for sc: String in grp:
+			if not ConfigManager.DEFAULT_JOY_CONTROLS.has(sc):
+				continue
+			for act: String in (ConfigManager.DEFAULT_JOY_CONTROLS[sc] as Dictionary).keys():
+				var bs := _get_pending_joy_bind(sc, act)
+				if bs != "" and int(counts.get(bs, 0)) > 1:
+					dup_keys[sc + "." + act] = true
+	for bk: String in _rebind_btns.keys():
+		var btn: Button = _rebind_btns[bk]
+		if not is_instance_valid(btn):
+			continue
+		var parts := bk.split(".")
+		var sc := parts[0]
+		var act := parts[1]
+		var listening := (not _rebind_target.is_empty() and str(_rebind_target.get("kind", "kbd")) == "joy" and str(_rebind_target["scope"]) == sc and str(_rebind_target["action"]) == act)
+		btn.text = ConfigManager.t("ctrl_press_key", "...") if listening else ConfigManager.format_joy_bind(_get_pending_joy_bind(sc, act), prof)
+		_style_bind_btn(btn, listening, dup_keys.has(bk))
+
+
+func _make_joy_bind_button(scope: String, action: String, min_w: float) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(min_w, 32)
+	btn.clip_text = true
+	var bk := scope + "." + action
+	_rebind_btns[bk] = btn
+	btn.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		if not _rebind_target.is_empty() and str(_rebind_target.get("kind", "kbd")) == "joy" and str(_rebind_target["scope"]) == scope and str(_rebind_target["action"]) == action:
+			_rebind_target.clear()
+		else:
+			_rebind_target = {"kind": "joy", "scope": scope, "action": action}
+		_refresh_joy_rebind_buttons()
+	)
+	return btn
+
+
+func _update_gp_status_label() -> void:
+	if not is_instance_valid(_gp_status_lbl):
+		return
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		_gp_status_lbl.text = ConfigManager.t("gp_none_connected", "No gamepads connected")
+		_gp_status_lbl.add_theme_color_override("font_color", Color(0.76, 0.72, 0.64))
+	else:
+		var parts: Array[String] = []
+		for d in pads:
+			var prof := ConfigManager.detect_joypad_profile(int(d)).to_upper()
+			parts.append("#%d: %s (%s)" % [int(d) + 1, Input.get_joy_name(int(d)), prof])
+		_gp_status_lbl.text = " • ".join(parts)
+		_gp_status_lbl.add_theme_color_override("font_color", Color(0.55, 0.94, 0.76))
+
+
+func _make_dev_option(setting_key: String, label_key: String) -> void:
+	var opt := OptionButton.new()
+	opt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	opt.add_item(ConfigManager.t("gp_dev_auto", "Auto (Kbd + Pad)"), -1)
+	opt.add_item(ConfigManager.t("ctrl_dev_kbd", "Keyboard"), -2)
+	for i in range(4):
+		opt.add_item(ConfigManager.t("gp_pad_num", "Gamepad %d") % (i + 1), i)
+	var cur := int(_pending_gamepad.get(setting_key, -1))
+	for idx in range(opt.item_count):
+		if opt.get_item_id(idx) == cur:
+			opt.selected = idx
+			break
+	opt.item_selected.connect(func(_idx: int):
+		AudioSfx.play_ui_click()
+		_pending_gamepad[setting_key] = opt.get_selected_id()
+	)
+	_add_row(ConfigManager.t(label_key), opt)
+
+
+func _build_controls_panel() -> void:
+	if _pending_controls.is_empty():
+		_pending_controls = ConfigManager.get_controls_copy()
+	if _pending_gamepad.is_empty():
+		_pending_gamepad = ConfigManager.get_gamepad_copy()
+	if _pending_joy_controls.is_empty():
+		_pending_joy_controls = ConfigManager.get_joy_controls_copy()
+	_rebind_btns.clear()
+	_rebind_target.clear()
+
+	# Keyboard / Gamepad sub-tabs
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 10)
+	var btn_kbd := Button.new()
+	btn_kbd.text = ConfigManager.t("ctrl_dev_kbd", "Keyboard")
+	btn_kbd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_bind_btn(btn_kbd, _controls_subtab == "kbd", false)
+	btn_kbd.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_controls_subtab = "kbd"
+		_open_subtab("controls")
+	)
+	mode_row.add_child(btn_kbd)
+	var btn_gp := Button.new()
+	btn_gp.text = ConfigManager.t("ctrl_dev_gp", "Gamepad")
+	btn_gp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_bind_btn(btn_gp, _controls_subtab == "joy", false)
+	btn_gp.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_controls_subtab = "joy"
+		_open_subtab("controls")
+	)
+	mode_row.add_child(btn_gp)
+	_sub_vbox.add_child(mode_row)
+
+	if _controls_subtab == "joy":
+		_build_gamepad_subpanel()
+		return
+
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	var tip_l := Label.new()
+	tip_l.text = ConfigManager.t("ctrl_press_hint", "Click a key to rebind (Esc — cancel)")
+	tip_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tip_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_l.add_theme_font_size_override("font_size", 13)
+	tip_l.add_theme_color_override("font_color", Color(0.74, 0.84, 0.79))
+	top_bar.add_child(tip_l)
+	var btn_reset := Button.new()
+	btn_reset.text = ConfigManager.t("ctrl_reset", "Reset to Defaults")
+	_style_bind_btn(btn_reset, false, false)
+	btn_reset.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_rebind_target.clear()
+		_pending_controls = ConfigManager.DEFAULT_CONTROLS.duplicate(true)
+		_refresh_rebind_buttons()
+	)
+	top_bar.add_child(btn_reset)
+	_sub_vbox.add_child(top_bar)
+
+	# 1. Main Game (editable)
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_main", "Main Game"))
+	var main_rows := [
+		["forward", ConfigManager.t("ctrl_act_up", "Forward / Up")],
+		["back", ConfigManager.t("ctrl_act_down", "Back / Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["sprint", ConfigManager.t("ctrl_d_walk_sprint")],
+		["jump", ConfigManager.t("ctrl_d_walk_jump")],
+		["interact", ConfigManager.t("ctrl_d_walk_use")],
+		["lantern", ConfigManager.t("ctrl_d_walk_flash")],
+		["quests", ConfigManager.t("ctrl_d_walk_quest")],
+		["camera", ConfigManager.t("ctrl_d_race_cam")],
+		["reset", ConfigManager.t("ctrl_d_race_rst")],
+		["save", ConfigManager.t("ctrl_d_walk_f5")],
+		["load", ConfigManager.t("ctrl_d_walk_f9")],
+	]
+	for item in main_rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_bind_button("main", str(item[0]), 180.0))
+		_sub_vbox.add_child(row)
+
+	for info_pair in [
+		[ConfigManager.t("ctrl_k_walk_look"), ConfigManager.t("ctrl_d_walk_look")],
+		[ConfigManager.t("ctrl_k_bino_zoom"), ConfigManager.t("ctrl_d_bino_zoom")],
+		[ConfigManager.t("ctrl_k_walk_esc"), ConfigManager.t("ctrl_d_walk_esc")],
+	]:
+		var irow := HBoxContainer.new()
+		irow.add_theme_constant_override("separation", 10)
+		var il := Label.new()
+		il.text = "%s — %s" % [str(info_pair[0]), str(info_pair[1])]
+		il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		il.add_theme_font_size_override("font_size", 12)
+		il.add_theme_color_override("font_color", Color(0.68, 0.76, 0.72))
+		irow.add_child(il)
+		_sub_vbox.add_child(irow)
+
+	_sub_vbox.add_child(HSeparator.new())
+
+	# 2. Minigames (P1 | P2)
+	var p1_t := ConfigManager.t("ctrl_p1", "Player 1")
+	var p2_t := ConfigManager.t("ctrl_p2", "Player 2")
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_mini", "Minigames"), p1_t, p2_t)
+	var mini_rows := [
+		["up", ConfigManager.t("ctrl_act_up", "Up")],
+		["down", ConfigManager.t("ctrl_act_down", "Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["action", ConfigManager.t("ctrl_act_action", "Action")],
+		["action_alt", ConfigManager.t("ctrl_act_action_alt", "Action (alt.)")],
+	]
+	for item in mini_rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_bind_button("minigame_p1", str(item[0]), 148.0))
+		row.add_child(_make_bind_button("minigame_p2", str(item[0]), 148.0))
+		_sub_vbox.add_child(row)
+
+	_sub_vbox.add_child(HSeparator.new())
+
+	# 3. Retro Games (P1 | P2)
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_retro", "Retro Games"), p1_t, p2_t)
+	var retro_rows := [
+		["up", ConfigManager.t("ctrl_act_up", "Up")],
+		["down", ConfigManager.t("ctrl_act_down", "Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["b", "NES B / Sega A"],
+		["a", "NES A / Sega B"],
+		["c", "Sega C"],
+		["x", "Sega X"],
+		["y", "Sega Y"],
+		["z", "Sega Z"],
+		["select", "Select / Mode"],
+		["start", "Start"],
+	]
+	for item in retro_rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_bind_button("retro_p1", str(item[0]), 148.0))
+		row.add_child(_make_bind_button("retro_p2", str(item[0]), 148.0))
+		_sub_vbox.add_child(row)
+
+	_refresh_rebind_buttons()
+
+
+func _build_gamepad_subpanel() -> void:
+	_gp_status_lbl = Label.new()
+	_gp_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gp_status_lbl.add_theme_font_size_override("font_size", 13)
+	_sub_vbox.add_child(_gp_status_lbl)
+	_update_gp_status_label()
+
+	var prof_row := HBoxContainer.new()
+	prof_row.add_theme_constant_override("separation", 8)
+	var prof_lbl := Label.new()
+	prof_lbl.text = ConfigManager.t("gp_profile", "Gamepad Type")
+	prof_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prof_lbl.add_theme_font_size_override("font_size", 14)
+	prof_lbl.add_theme_color_override("font_color", Color(0.92, 0.93, 0.90))
+	prof_row.add_child(prof_lbl)
+	var opt_prof := OptionButton.new()
+	opt_prof.custom_minimum_size.x = 165
+	var prof_labels := [
+		["auto", ConfigManager.t("gp_profile_auto", "Auto")],
+		["xbox", "Xbox"],
+		["ps", "PlayStation"],
+		["nintendo", "Nintendo"],
+		["sega", "Sega 6-Button"],
+		["generic", ConfigManager.t("gp_profile_generic", "Generic / Custom")],
+	]
+	var cur_prof := str(_pending_gamepad.get("profile", "auto"))
+	for i in range(prof_labels.size()):
+		opt_prof.add_item(str(prof_labels[i][1]), i)
+		opt_prof.set_item_metadata(i, str(prof_labels[i][0]))
+		if str(prof_labels[i][0]) == cur_prof:
+			opt_prof.selected = i
+	opt_prof.item_selected.connect(func(idx: int):
+		AudioSfx.play_ui_click()
+		_pending_gamepad["profile"] = str(opt_prof.get_item_metadata(idx))
+		_refresh_joy_rebind_buttons()
+	)
+	prof_row.add_child(opt_prof)
+	var btn_preset := Button.new()
+	btn_preset.text = ConfigManager.t("gp_apply_preset", "Apply Preset")
+	_style_bind_btn(btn_preset, false, false)
+	btn_preset.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		var p := str(_pending_gamepad.get("profile", "auto"))
+		var eff := _pending_joy_profile_eff() if p == "auto" else p
+		ConfigManager.apply_joy_profile_to_dict(_pending_joy_controls, eff)
+		_refresh_joy_rebind_buttons()
+	)
+	prof_row.add_child(btn_preset)
+	_sub_vbox.add_child(prof_row)
+
+	_make_dev_option("main_device", "gp_dev_main")
+	_make_dev_option("p1_device", "gp_dev_p1")
+	_make_dev_option("p2_device", "gp_dev_p2")
+
+	var sld_dz := _make_slider("gp_deadzone", 0.10, 0.60, 0.05, _fmt_pct, func(v: float): _pending_gamepad["deadzone"] = v)
+	sld_dz.set_value_no_signal(float(_pending_gamepad.get("deadzone", 0.25)))
+	var sld_ls := _make_slider("gp_look_sens", 0.8, 6.0, 0.2, func(v: float) -> String: return "%.1f" % v, func(v: float): _pending_gamepad["look_sens"] = v)
+	sld_ls.set_value_no_signal(float(_pending_gamepad.get("look_sens", 2.4)))
+	for cb in _gfx_slider_updaters:
+		cb.call()
+
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	var tip_l := Label.new()
+	tip_l.text = ConfigManager.t("gp_press_hint", "Press button or stick (Backspace — clear, Esc — cancel)")
+	tip_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tip_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_l.add_theme_font_size_override("font_size", 12)
+	tip_l.add_theme_color_override("font_color", Color(0.74, 0.84, 0.79))
+	top_bar.add_child(tip_l)
+	var btn_reset := Button.new()
+	btn_reset.text = ConfigManager.t("ctrl_reset", "Reset Defaults")
+	_style_bind_btn(btn_reset, false, false)
+	btn_reset.pressed.connect(func():
+		AudioSfx.play_ui_click()
+		_rebind_target.clear()
+		_pending_joy_controls = ConfigManager.DEFAULT_JOY_CONTROLS.duplicate(true)
+		ConfigManager.apply_joy_profile_to_dict(_pending_joy_controls, _pending_joy_profile_eff())
+		_refresh_joy_rebind_buttons()
+	)
+	top_bar.add_child(btn_reset)
+	_sub_vbox.add_child(top_bar)
+
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_main", "Main Game"))
+	var main_rows := [
+		["forward", ConfigManager.t("ctrl_act_up", "Forward / Up")],
+		["back", ConfigManager.t("ctrl_act_down", "Back / Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["sprint", ConfigManager.t("ctrl_d_walk_sprint")],
+		["jump", ConfigManager.t("ctrl_d_walk_jump")],
+		["interact", ConfigManager.t("ctrl_d_walk_use")],
+		["lantern", ConfigManager.t("ctrl_d_walk_flash")],
+		["quests", ConfigManager.t("ctrl_d_walk_quest")],
+		["camera", ConfigManager.t("ctrl_d_race_cam")],
+		["reset", ConfigManager.t("ctrl_d_race_rst")],
+		["pause", ConfigManager.t("ctrl_d_walk_esc")],
+		["save", ConfigManager.t("ctrl_d_walk_f5")],
+		["load", ConfigManager.t("ctrl_d_walk_f9")],
+	]
+	for item in main_rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_joy_bind_button("main", str(item[0]), 180.0))
+		_sub_vbox.add_child(row)
+
+	_sub_vbox.add_child(HSeparator.new())
+	var p1_t := ConfigManager.t("ctrl_p1", "Player 1")
+	var p2_t := ConfigManager.t("ctrl_p2", "Player 2")
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_mini", "Minigames"), p1_t, p2_t)
+	for item in [
+		["up", ConfigManager.t("ctrl_act_up", "Up")],
+		["down", ConfigManager.t("ctrl_act_down", "Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["action", ConfigManager.t("ctrl_act_action", "Action")],
+		["action_alt", ConfigManager.t("ctrl_act_action_alt", "Action (alt.)")],
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_joy_bind_button("minigame_p1", str(item[0]), 148.0))
+		row.add_child(_make_joy_bind_button("minigame_p2", str(item[0]), 148.0))
+		_sub_vbox.add_child(row)
+
+	_sub_vbox.add_child(HSeparator.new())
+	_add_ctrl_header(ConfigManager.t("ctrl_tab_retro", "Retro Games"), p1_t, p2_t)
+	for item in [
+		["up", ConfigManager.t("ctrl_act_up", "Up")],
+		["down", ConfigManager.t("ctrl_act_down", "Down")],
+		["left", ConfigManager.t("ctrl_act_left", "Left")],
+		["right", ConfigManager.t("ctrl_act_right", "Right")],
+		["b", "NES B / Sega A"],
+		["a", "NES A / Sega B"],
+		["c", "Sega C"],
+		["x", "Sega X"],
+		["y", "Sega Y"],
+		["z", "Sega Z"],
+		["select", "Select / Mode"],
+		["start", "Start"],
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var dl := Label.new()
+		dl.text = str(item[1])
+		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dl.add_theme_font_size_override("font_size", 14)
+		dl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.89))
+		row.add_child(dl)
+		row.add_child(_make_joy_bind_button("retro_p1", str(item[0]), 148.0))
+		row.add_child(_make_joy_bind_button("retro_p2", str(item[0]), 148.0))
+		_sub_vbox.add_child(row)
+
+	_refresh_joy_rebind_buttons()
 
 
 func _add_row(label_text: String, control: Control) -> void:
@@ -1169,6 +1718,8 @@ func _apply_settings() -> void:
 		ConfigManager.audio[k] = _pending_audio[k]
 
 	var new_lang := str(ConfigManager.display.get("language", prev_lang))
+	ConfigManager.apply_controls_copy(_pending_controls)
+	ConfigManager.apply_gamepad_copy(_pending_gamepad, _pending_joy_controls)
 	ConfigManager.apply_all()
 	var new_weather := int(ConfigManager.graphics.get("weather_mode", 0))
 	if new_weather != prev_weather:

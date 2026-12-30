@@ -873,13 +873,13 @@ func step_game(delta: float) -> void:
 
 	# Player steering & physics
 	var turn_in := 0.0
-	if _keys_held.get(KEY_D, false) or _keys_held.get(KEY_RIGHT, false): turn_in += 1.0
-	if _keys_held.get(KEY_A, false) or _keys_held.get(KEY_LEFT, false): turn_in -= 1.0
+	if is_right_held(): turn_in += 1.0
+	if is_left_held(): turn_in -= 1.0
 	_p_turn = move_toward(_p_turn, turn_in, dt * 14.0)
 	_p_angle += _p_turn * TURN_SPEED * dt
 	_p_bank = lerpf(_p_bank, -_p_turn * MAX_BANK, clampf(dt * 8.0, 0.0, 1.0))
 
-	var boosting: bool = (bool(_keys_held.get(KEY_SPACE, false)) or bool(_keys_held.get(KEY_SHIFT, false))) and _p_boost_energy > 2.0
+	var boosting: bool = (is_action_held() or bool(_keys_held.get(KEY_SHIFT, false))) and _p_boost_energy > 2.0
 	_p_boost_energy = maxf(0.0, _p_boost_energy - 35.0 * dt) if boosting else minf(100.0, _p_boost_energy + 20.0 * dt)
 
 	var spd := _base_speed * (BOOST_RATIO if boosting else 1.0)

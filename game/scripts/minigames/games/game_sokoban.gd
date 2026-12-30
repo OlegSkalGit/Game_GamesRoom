@@ -161,17 +161,18 @@ func _update_status() -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
-	match phys_key:
-		KEY_W, KEY_UP: _move(Vector2i(0, -1))
-		KEY_S, KEY_DOWN: _move(Vector2i(0, 1))
-		KEY_A, KEY_LEFT: _move(Vector2i(-1, 0))
-		KEY_D, KEY_RIGHT: _move(Vector2i(1, 0))
-		KEY_Z, KEY_BACKSPACE: _do_undo()
-		KEY_SPACE:
-			if _won:
-				_load_level(_lvl + 1)
-		KEY_N, KEY_PAGEDOWN: _load_level(_lvl + 1)
-		KEY_P, KEY_PAGEUP: _load_level(_lvl - 1)
+	if is_up_key(phys_key): _move(Vector2i(0, -1))
+	elif is_down_key(phys_key): _move(Vector2i(0, 1))
+	elif is_left_key(phys_key): _move(Vector2i(-1, 0))
+	elif is_right_key(phys_key): _move(Vector2i(1, 0))
+	elif is_action_key(phys_key):
+		if _won:
+			_load_level(_lvl + 1)
+	else:
+		match phys_key:
+			KEY_Z, KEY_BACKSPACE: _do_undo()
+			KEY_N, KEY_PAGEDOWN: _load_level(_lvl + 1)
+			KEY_P, KEY_PAGEUP: _load_level(_lvl - 1)
 
 
 func on_mouse_click(pos: Vector2) -> void:

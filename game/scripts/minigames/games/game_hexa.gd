@@ -225,14 +225,17 @@ func step_game(delta: float) -> void:
 
 
 func on_key_pressed(phys_key: int) -> void:
-	match phys_key:
-		KEY_E: _try_slide(0)
-		KEY_D, KEY_RIGHT: _try_slide(1)
-		KEY_C, KEY_X, KEY_S, KEY_DOWN: _try_slide(2)
-		KEY_Z: _try_slide(3)
-		KEY_A, KEY_LEFT: _try_slide(4)
-		KEY_Q, KEY_W, KEY_UP: _try_slide(5)
-		KEY_U, KEY_BACKSPACE: _do_undo()
+	if is_right_key(phys_key): _try_slide(1)
+	elif is_down_key(phys_key): _try_slide(2)
+	elif is_left_key(phys_key): _try_slide(4)
+	elif is_up_key(phys_key): _try_slide(5)
+	else:
+		match phys_key:
+			KEY_E: _try_slide(0)
+			KEY_C, KEY_X: _try_slide(2)
+			KEY_Z: _try_slide(3)
+			KEY_Q: _try_slide(5)
+			KEY_U, KEY_BACKSPACE: _do_undo()
 
 
 func _do_undo() -> void:

@@ -146,7 +146,13 @@ func _input(event: InputEvent) -> void:
 		_cam_yaw_off -= event.relative.x * 0.0028
 		_cam_pitch_off = clampf(_cam_pitch_off - event.relative.y * 0.0022, -0.55, 0.35)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_E or event.physical_keycode == KEY_ESCAPE:
+		if ConfigManager.matches_main_key(event, "interact") or event.physical_keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			if Time.get_ticks_msec() < _enter_lock_ms:
+				return
+			exit_requested.emit()
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if ConfigManager.matches_joy_event(event, "main", "interact", "main"):
 			get_viewport().set_input_as_handled()
 			if Time.get_ticks_msec() < _enter_lock_ms:
 				return
@@ -155,13 +161,21 @@ func _input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not active: return
+	var j_look := ConfigManager.get_joy_right_stick("main")
+	if j_look.length_squared() > 0.001:
+		var look_spd := float(ConfigManager.gamepad.get("look_sens", 2.4))
+		_cam_yaw_off -= j_look.x * look_spd * delta
+		_cam_pitch_off = clampf(_cam_pitch_off - j_look.y * look_spd * delta, -0.55, 0.35)
 	var move := 0.0
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): move += 1.0
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): move -= 0.45
+	if ConfigManager.is_main_held("forward"): move += 1.0
+	if ConfigManager.is_main_held("back"): move -= 0.45
 	var turn := 0.0
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): turn += 1.0
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): turn -= 1.0
-	var gallop := Input.is_physical_key_pressed(KEY_SHIFT) and move > 0.1
+	if ConfigManager.is_main_held("left"): turn += 1.0
+	if ConfigManager.is_main_held("right"): turn -= 1.0
+	var j_mv := ConfigManager.get_joy_move_vec("main", "main")
+	if absf(j_mv.y) > 0.05: move = clampf(-j_mv.y, -0.45, 1.0)
+	if absf(j_mv.x) > 0.05: turn = clampf(-j_mv.x, -1.0, 1.0)
+	var gallop := ConfigManager.is_main_held("sprint") and move > 0.1
 	_yaw += turn * 2.25 * delta
 	var spd := (21.5 if gallop else 11.8) * move
 	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
@@ -194,7 +208,7 @@ func _physics_process(delta: float) -> void:
 	var gy := _sample_y(next_p.x, next_p.z, next_p.y)
 	var wy := DesertMath.get_water_level_at(next_p.x, next_p.z)
 	var floor_y := maxf(gy, wy - 0.65)
-	if not _airborne and Input.is_physical_key_pressed(KEY_SPACE):
+	if not _airborne and ConfigManager.is_main_held("jump"):
 		_vel.y = 8.4; _airborne = true
 	if next_p.y <= floor_y + 0.12 and _vel.y <= 0.5:
 		next_p.y = floor_y; _vel.y = 0.0; _airborne = false

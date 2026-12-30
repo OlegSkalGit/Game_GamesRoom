@@ -711,15 +711,15 @@ func on_key_pressed(phys_key: int) -> void:
 		_load_level(_lvl_idx + 1)
 	elif phys_key == KEY_H:
 		_apply_hint()
-	elif phys_key == KEY_LEFT or phys_key == KEY_A:
+	elif is_left_key(phys_key):
 		_cursor.x = posmod(_cursor.x - 1, _n); queue_redraw()
-	elif phys_key == KEY_RIGHT or phys_key == KEY_D:
+	elif is_right_key(phys_key):
 		_cursor.x = posmod(_cursor.x + 1, _n); queue_redraw()
-	elif phys_key == KEY_UP or phys_key == KEY_W:
+	elif is_up_key(phys_key):
 		_cursor.y = posmod(_cursor.y - 1, _n); queue_redraw()
-	elif phys_key == KEY_DOWN or phys_key == KEY_S:
+	elif is_down_key(phys_key):
 		_cursor.y = posmod(_cursor.y + 1, _n); queue_redraw()
-	elif phys_key == KEY_SPACE or phys_key == KEY_ENTER:
+	elif is_action_key(phys_key):
 		if _solved:
 			_load_level(_lvl_idx + 1)
 		else:

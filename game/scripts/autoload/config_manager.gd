@@ -3,6 +3,143 @@ extends Node
 signal graphics_changed
 signal display_changed
 signal language_changed
+signal controls_changed
+signal gamepad_changed
+
+const JOY_PROFILES: Array[String] = ["auto", "xbox", "ps", "nintendo", "sega", "generic"]
+const DEFAULT_GAMEPAD: Dictionary = {
+	"profile": "auto",
+	"deadzone": 0.25,
+	"look_sens": 2.4,
+	"main_device": -1,
+	"p1_device": -1,
+	"p2_device": -1,
+}
+const DEFAULT_JOY_CONTROLS: Dictionary = {
+	"main": {
+		"forward": "axis:1:-",
+		"back": "axis:1:+",
+		"left": "axis:0:-",
+		"right": "axis:0:+",
+		"sprint": "btn:9",
+		"jump": "btn:0",
+		"interact": "btn:2",
+		"lantern": "btn:10",
+		"quests": "btn:4",
+		"camera": "btn:3",
+		"reset": "btn:1",
+		"pause": "btn:6",
+		"save": "",
+		"load": "",
+	},
+	"minigame_p1": {
+		"up": "btn:11",
+		"down": "btn:12",
+		"left": "btn:13",
+		"right": "btn:14",
+		"action": "btn:0",
+		"action_alt": "btn:1",
+	},
+	"minigame_p2": {
+		"up": "btn:11",
+		"down": "btn:12",
+		"left": "btn:13",
+		"right": "btn:14",
+		"action": "btn:0",
+		"action_alt": "btn:1",
+	},
+	"retro_p1": {
+		"up": "btn:11",
+		"down": "btn:12",
+		"left": "btn:13",
+		"right": "btn:14",
+		"b": "btn:2",
+		"a": "btn:0",
+		"c": "btn:1",
+		"x": "btn:9",
+		"y": "btn:3",
+		"z": "btn:10",
+		"select": "btn:4",
+		"start": "btn:6",
+	},
+	"retro_p2": {
+		"up": "btn:11",
+		"down": "btn:12",
+		"left": "btn:13",
+		"right": "btn:14",
+		"b": "btn:2",
+		"a": "btn:0",
+		"c": "btn:1",
+		"x": "btn:9",
+		"y": "btn:3",
+		"z": "btn:10",
+		"select": "btn:4",
+		"start": "btn:6",
+	},
+}
+
+const BIND_RIGHT_FLAG: int = 0x40000000
+const DEFAULT_CONTROLS: Dictionary = {
+	"main": {
+		"forward": KEY_W,
+		"back": KEY_S,
+		"left": KEY_A,
+		"right": KEY_D,
+		"sprint": KEY_SHIFT,
+		"jump": KEY_SPACE,
+		"interact": KEY_E,
+		"lantern": KEY_F,
+		"quests": KEY_Q,
+		"camera": KEY_V,
+		"reset": KEY_R,
+		"save": KEY_F5,
+		"load": KEY_F9,
+	},
+	"minigame_p1": {
+		"up": KEY_W,
+		"down": KEY_S,
+		"left": KEY_A,
+		"right": KEY_D,
+		"action": KEY_SPACE,
+		"action_alt": KEY_ENTER,
+	},
+	"minigame_p2": {
+		"up": KEY_UP,
+		"down": KEY_DOWN,
+		"left": KEY_LEFT,
+		"right": KEY_RIGHT,
+		"action": KEY_CTRL | BIND_RIGHT_FLAG,
+		"action_alt": KEY_KP_0,
+	},
+	"retro_p1": {
+		"up": KEY_W,
+		"down": KEY_S,
+		"left": KEY_A,
+		"right": KEY_D,
+		"b": KEY_J,
+		"a": KEY_K,
+		"c": KEY_L,
+		"x": KEY_U,
+		"y": KEY_I,
+		"z": KEY_O,
+		"select": KEY_SPACE,
+		"start": KEY_ENTER,
+	},
+	"retro_p2": {
+		"up": KEY_UP,
+		"down": KEY_DOWN,
+		"left": KEY_LEFT,
+		"right": KEY_RIGHT,
+		"b": KEY_KP_1,
+		"a": KEY_KP_2,
+		"c": KEY_KP_3,
+		"x": KEY_KP_4,
+		"y": KEY_KP_5,
+		"z": KEY_KP_6,
+		"select": KEY_KP_0,
+		"start": KEY_KP_ENTER,
+	},
+}
 
 const _LATIN_FOLD_GROUPS := [
 	["áàâäãåăắằẳẵặấầẩẫậąảạ", "a"],
@@ -133,6 +270,10 @@ var audio: Dictionary = {
 	"master_volume": 0.8
 }
 
+var controls: Dictionary = {}
+var gamepad: Dictionary = {}
+var joy_controls: Dictionary = {}
+
 var _ui_font: FontVariation
 var _languages: Array[Dictionary] = []
 var _strings: Dictionary = {}
@@ -146,11 +287,541 @@ var _save_seq: int = 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_reset_controls_dict()
+	_reset_gamepad_dict()
 	_init_ui_font()
 	load_available_languages()
 	load_config()
 	set_language(str(display.get("language", "en")), false)
 	apply_all()
+
+
+func _reset_controls_dict() -> void:
+	controls = DEFAULT_CONTROLS.duplicate(true)
+
+
+func _reset_gamepad_dict() -> void:
+	gamepad = DEFAULT_GAMEPAD.duplicate(true)
+	joy_controls = DEFAULT_JOY_CONTROLS.duplicate(true)
+
+
+func _clamp_gamepad() -> void:
+	var p := str(gamepad.get("profile", "auto")).to_lower()
+	if not JOY_PROFILES.has(p):
+		p = "auto"
+	gamepad["profile"] = p
+	gamepad["deadzone"] = clampf(float(gamepad.get("deadzone", 0.25)), 0.10, 0.60)
+	gamepad["look_sens"] = clampf(float(gamepad.get("look_sens", 2.4)), 0.8, 6.0)
+	for dk: String in ["main_device", "p1_device", "p2_device"]:
+		gamepad[dk] = clampi(int(gamepad.get(dk, -1)), -2, 3)
+
+
+static func encode_joy_button(btn_idx: int) -> String:
+	return "btn:%d" % btn_idx
+
+
+static func encode_joy_axis(axis_idx: int, dir: int) -> String:
+	return "axis:%d:%s" % [axis_idx, "+" if dir >= 0 else "-"]
+
+
+func get_joy_bind(scope: String, action: String) -> String:
+	if joy_controls.has(scope):
+		var sc: Dictionary = joy_controls[scope]
+		if sc.has(action):
+			return str(sc[action])
+	if DEFAULT_JOY_CONTROLS.has(scope):
+		var dsc: Dictionary = DEFAULT_JOY_CONTROLS[scope]
+		if dsc.has(action):
+			return str(dsc[action])
+	return ""
+
+
+func set_joy_bind(scope: String, action: String, bind_str: String) -> void:
+	if not DEFAULT_JOY_CONTROLS.has(scope) or not (DEFAULT_JOY_CONTROLS[scope] as Dictionary).has(action):
+		return
+	if not joy_controls.has(scope):
+		joy_controls[scope] = (DEFAULT_JOY_CONTROLS[scope] as Dictionary).duplicate(true)
+	joy_controls[scope][action] = bind_str
+	gamepad_changed.emit()
+
+
+func reset_gamepad() -> void:
+	var keep_dev := {
+		"profile": str(gamepad.get("profile", "auto")),
+		"main_device": int(gamepad.get("main_device", -1)),
+		"p1_device": int(gamepad.get("p1_device", -1)),
+		"p2_device": int(gamepad.get("p2_device", -1)),
+	}
+	_reset_gamepad_dict()
+	for k in keep_dev.keys():
+		gamepad[k] = keep_dev[k]
+	apply_joy_profile_to_dict(joy_controls, str(gamepad["profile"]))
+	gamepad_changed.emit()
+
+
+func get_gamepad_copy() -> Dictionary:
+	return gamepad.duplicate(true)
+
+
+func get_joy_controls_copy() -> Dictionary:
+	var out: Dictionary = {}
+	for scope: String in DEFAULT_JOY_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_JOY_CONTROLS[scope]
+		var sc_out: Dictionary = {}
+		for act: String in dsc.keys():
+			sc_out[act] = get_joy_bind(scope, act)
+		out[scope] = sc_out
+	return out
+
+
+func apply_gamepad_copy(gp_src: Dictionary, jc_src: Dictionary) -> void:
+	for k: String in DEFAULT_GAMEPAD.keys():
+		if gp_src.has(k):
+			gamepad[k] = gp_src[k]
+	_clamp_gamepad()
+	for scope: String in DEFAULT_JOY_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_JOY_CONTROLS[scope]
+		if not joy_controls.has(scope):
+			joy_controls[scope] = dsc.duplicate(true)
+		if jc_src.has(scope) and jc_src[scope] is Dictionary:
+			var ssc: Dictionary = jc_src[scope]
+			for act: String in dsc.keys():
+				if ssc.has(act):
+					joy_controls[scope][act] = str(ssc[act])
+	gamepad_changed.emit()
+
+
+static func apply_joy_profile_to_dict(jc: Dictionary, profile: String) -> void:
+	for sc_name: String in ["retro_p1", "retro_p2"]:
+		if not jc.has(sc_name):
+			jc[sc_name] = (DEFAULT_JOY_CONTROLS[sc_name] as Dictionary).duplicate(true)
+		var sc: Dictionary = jc[sc_name]
+		match profile:
+			"nintendo":
+				sc["b"] = "btn:0"; sc["a"] = "btn:1"; sc["c"] = "btn:3"
+				sc["x"] = "btn:9"; sc["y"] = "btn:2"; sc["z"] = "btn:10"
+			"sega":
+				sc["b"] = "btn:0"; sc["a"] = "btn:1"; sc["c"] = "btn:10"
+				sc["x"] = "btn:2"; sc["y"] = "btn:3"; sc["z"] = "btn:9"
+			_:
+				sc["b"] = "btn:2"; sc["a"] = "btn:0"; sc["c"] = "btn:1"
+				sc["x"] = "btn:9"; sc["y"] = "btn:3"; sc["z"] = "btn:10"
+		sc["up"] = "btn:11"; sc["down"] = "btn:12"; sc["left"] = "btn:13"; sc["right"] = "btn:14"
+		sc["select"] = "btn:4"; sc["start"] = "btn:6"
+
+
+static func detect_joypad_profile(dev_idx: int) -> String:
+	var n := Input.get_joy_name(dev_idx).to_lower()
+	if n.contains("xbox") or n.contains("xinput") or n.contains("360") or n.contains("x-box"):
+		return "xbox"
+	if n.contains("ps4") or n.contains("ps5") or n.contains("dualsense") or n.contains("dualshock") or n.contains("playstation") or n.contains("sony"):
+		return "ps"
+	if n.contains("nintendo") or n.contains("switch") or n.contains("joy-con") or n.contains("pro controller") or n.contains("snes"):
+		return "nintendo"
+	if n.contains("sega") or n.contains("genesis") or n.contains("mega drive") or n.contains("saturn") or n.contains("m30"):
+		return "sega"
+	return "generic"
+
+
+func get_effective_joy_profile(dev_idx: int = 0) -> String:
+	var p := str(gamepad.get("profile", "auto"))
+	if p != "auto":
+		return p
+	var connected := Input.get_connected_joypads()
+	if connected.has(dev_idx):
+		return detect_joypad_profile(dev_idx)
+	if not connected.is_empty():
+		return detect_joypad_profile(int(connected[0]))
+	return "xbox"
+
+
+func resolve_joy_device(slot: String) -> int:
+	if slot == "main":
+		return int(gamepad.get("main_device", -1))
+	var key := "p1_device" if slot == "p1" else "p2_device"
+	var cfg_v := int(gamepad.get(key, -1))
+	if cfg_v == -1:
+		return 0 if slot == "p1" else 1
+	return cfg_v
+
+
+func _joy_devs_for_setting(dev_id: int) -> Array[int]:
+	var out: Array[int] = []
+	if dev_id == -2:
+		return out
+	var connected := Input.get_connected_joypads()
+	if dev_id == -1:
+		for c in connected:
+			out.append(int(c))
+	elif connected.has(dev_id):
+		out.append(dev_id)
+	return out
+
+
+func get_joy_bind_strength(bind_str: String, dev_id: int) -> float:
+	if bind_str == "" or dev_id == -2:
+		return 0.0
+	var devs := _joy_devs_for_setting(dev_id)
+	if devs.is_empty():
+		return 0.0
+	var dz := clampf(float(gamepad.get("deadzone", 0.25)), 0.10, 0.60)
+	var parts := bind_str.split(":")
+	if parts.size() < 2:
+		return 0.0
+	var best := 0.0
+	if parts[0] == "btn":
+		var bidx := int(parts[1])
+		for d in devs:
+			if Input.is_joy_button_pressed(d, bidx):
+				return 1.0
+	elif parts[0] == "axis" and parts.size() >= 3:
+		var aidx := int(parts[1])
+		var sign_pos := (parts[2] == "+")
+		for d in devs:
+			var av := Input.get_joy_axis(d, aidx)
+			var mag := av if sign_pos else -av
+			if mag > dz:
+				var scaled := clampf((mag - dz) / maxf(1.0 - dz, 0.05), 0.0, 1.0)
+				if scaled > best:
+					best = scaled
+	return best
+
+
+func is_joy_bind_active(bind_str: String, dev_id: int) -> bool:
+	if bind_str == "":
+		return false
+	if bind_str.begins_with("btn:"):
+		return get_joy_bind_strength(bind_str, dev_id) >= 0.5
+	return get_joy_bind_strength(bind_str, dev_id) >= 0.25
+
+
+func is_joy_action_held(scope: String, action: String, slot: String) -> bool:
+	var dev_id := resolve_joy_device(slot)
+	if is_joy_bind_active(get_joy_bind(scope, action), dev_id):
+		return true
+	# Directional convenience: allow BOTH D-pad and Left Stick on any pad
+	var dpad_btn := -1
+	var stick_bind := ""
+	match action:
+		"forward", "up":
+			dpad_btn = JOY_BUTTON_DPAD_UP; stick_bind = "axis:1:-"
+		"back", "down":
+			dpad_btn = JOY_BUTTON_DPAD_DOWN; stick_bind = "axis:1:+"
+		"left":
+			dpad_btn = JOY_BUTTON_DPAD_LEFT; stick_bind = "axis:0:-"
+		"right":
+			dpad_btn = JOY_BUTTON_DPAD_RIGHT; stick_bind = "axis:0:+"
+	if dpad_btn >= 0 and is_joy_bind_active("btn:%d" % dpad_btn, dev_id):
+		return true
+	if stick_bind != "" and is_joy_bind_active(stick_bind, dev_id):
+		return true
+	return false
+
+
+func get_joy_move_vec(scope: String, slot: String) -> Vector2:
+	var dev_id := resolve_joy_device(slot)
+	var devs := _joy_devs_for_setting(dev_id)
+	if devs.is_empty():
+		return Vector2.ZERO
+	var up_act := "forward" if scope == "main" else "up"
+	var dn_act := "back" if scope == "main" else "down"
+	var vx := maxf(get_joy_bind_strength(get_joy_bind(scope, "right"), dev_id), get_joy_bind_strength("btn:%d" % JOY_BUTTON_DPAD_RIGHT, dev_id)) - maxf(get_joy_bind_strength(get_joy_bind(scope, "left"), dev_id), get_joy_bind_strength("btn:%d" % JOY_BUTTON_DPAD_LEFT, dev_id))
+	var vy := maxf(get_joy_bind_strength(get_joy_bind(scope, dn_act), dev_id), get_joy_bind_strength("btn:%d" % JOY_BUTTON_DPAD_DOWN, dev_id)) - maxf(get_joy_bind_strength(get_joy_bind(scope, up_act), dev_id), get_joy_bind_strength("btn:%d" % JOY_BUTTON_DPAD_UP, dev_id))
+	var sx := get_joy_bind_strength("axis:0:+", dev_id) - get_joy_bind_strength("axis:0:-", dev_id)
+	var sy := get_joy_bind_strength("axis:1:+", dev_id) - get_joy_bind_strength("axis:1:-", dev_id)
+	if absf(sx) > absf(vx): vx = sx
+	if absf(sy) > absf(vy): vy = sy
+	return Vector2(clampf(vx, -1.0, 1.0), clampf(vy, -1.0, 1.0))
+
+
+func get_joy_right_stick(slot: String) -> Vector2:
+	var dev_id := resolve_joy_device(slot)
+	var devs := _joy_devs_for_setting(dev_id)
+	if devs.is_empty():
+		return Vector2.ZERO
+	var dz := clampf(float(gamepad.get("deadzone", 0.25)), 0.10, 0.60)
+	var best := Vector2.ZERO
+	for d in devs:
+		var v := Vector2(Input.get_joy_axis(d, JOY_AXIS_RIGHT_X), Input.get_joy_axis(d, JOY_AXIS_RIGHT_Y))
+		var len_v := v.length()
+		if len_v > dz:
+			var sc := clampf((len_v - dz) / maxf(1.0 - dz, 0.05), 0.0, 1.0)
+			var norm := v.normalized() * sc
+			if norm.length_squared() > best.length_squared():
+				best = norm
+	return best
+
+
+func get_joy_trigger(slot: String, is_right: bool) -> float:
+	var dev_id := resolve_joy_device(slot)
+	return get_joy_bind_strength("axis:%d:+" % (JOY_AXIS_TRIGGER_RIGHT if is_right else JOY_AXIS_TRIGGER_LEFT), dev_id)
+
+
+func matches_joy_event(ev: InputEvent, scope: String, action: String, slot: String) -> bool:
+	var bind_str := get_joy_bind(scope, action)
+	if bind_str == "":
+		return false
+	var dev_id := resolve_joy_device(slot)
+	if dev_id == -2:
+		return false
+	if dev_id >= 0 and ev.device != dev_id:
+		return false
+	var parts := bind_str.split(":")
+	if parts.size() < 2:
+		return false
+	if ev is InputEventJoypadButton:
+		var jb := ev as InputEventJoypadButton
+		return jb.pressed and parts[0] == "btn" and jb.button_index == int(parts[1])
+	if ev is InputEventJoypadMotion and parts[0] == "axis" and parts.size() >= 3:
+		var jm := ev as InputEventJoypadMotion
+		var sign_pos := (parts[2] == "+")
+		return jm.axis == int(parts[1]) and (jm.axis_value >= 0.55 if sign_pos else jm.axis_value <= -0.55)
+	return false
+
+
+func format_joy_bind(bind_str: String, profile_override: String = "") -> String:
+	if bind_str == "":
+		return "—"
+	var prof := profile_override if profile_override != "" else get_effective_joy_profile(0)
+	var parts := bind_str.split(":")
+	if parts.size() < 2:
+		return bind_str
+	if parts[0] == "btn":
+		var b := int(parts[1])
+		match b:
+			JOY_BUTTON_DPAD_UP: return "D-↑"
+			JOY_BUTTON_DPAD_DOWN: return "D-↓"
+			JOY_BUTTON_DPAD_LEFT: return "D-←"
+			JOY_BUTTON_DPAD_RIGHT: return "D-→"
+			JOY_BUTTON_LEFT_STICK: return "L3"
+			JOY_BUTTON_RIGHT_STICK: return "R3"
+			JOY_BUTTON_GUIDE: return "Guide"
+		match prof:
+			"ps":
+				match b:
+					0: return "✕"
+					1: return "○"
+					2: return "□"
+					3: return "△"
+					4: return "Share"
+					6: return "Options"
+					9: return "L1"
+					10: return "R1"
+			"nintendo":
+				match b:
+					0: return "B"
+					1: return "A"
+					2: return "Y"
+					3: return "X"
+					4: return "-"
+					6: return "+"
+					9: return "L"
+					10: return "R"
+			"sega":
+				match b:
+					0: return "A"
+					1: return "B"
+					2: return "X"
+					3: return "Y"
+					4: return "Mode"
+					6: return "Start"
+					9: return "Z"
+					10: return "C"
+			"generic":
+				return "Btn %d" % b
+			_: # xbox
+				match b:
+					0: return "A"
+					1: return "B"
+					2: return "X"
+					3: return "Y"
+					4: return "View"
+					6: return "Menu"
+					9: return "LB"
+					10: return "RB"
+		return "Btn %d" % b
+	if parts[0] == "axis" and parts.size() >= 3:
+		var a := int(parts[1])
+		var s := parts[2]
+		if a == 4 and s == "+":
+			return "L2" if prof == "ps" else ("ZL" if prof == "nintendo" else "LT")
+		if a == 5 and s == "+":
+			return "R2" if prof == "ps" else ("ZR" if prof == "nintendo" else "RT")
+		match a:
+			0: return "LS→" if s == "+" else "LS←"
+			1: return "LS↓" if s == "+" else "LS↑"
+			2: return "RS→" if s == "+" else "RS←"
+			3: return "RS↓" if s == "+" else "RS↑"
+		return "Ax%d%s" % [a, s]
+	return bind_str
+
+
+func get_joy_bind_label(scope: String, action: String, dev_idx: int = 0) -> String:
+	return format_joy_bind(get_joy_bind(scope, action), get_effective_joy_profile(dev_idx))
+
+
+static func encode_key_event(k: InputEventKey) -> int:
+	var phys := k.physical_keycode
+	if phys == 0:
+		phys = k.keycode
+	if (phys == KEY_CTRL or phys == KEY_SHIFT or phys == KEY_ALT) and k.location == KEY_LOCATION_RIGHT:
+		return phys | BIND_RIGHT_FLAG
+	return phys
+
+
+static func raw_keycode(bind: int) -> int:
+	return bind & ~BIND_RIGHT_FLAG
+
+
+static func is_right_mod(bind: int) -> bool:
+	return (bind & BIND_RIGHT_FLAG) != 0
+
+
+func get_bind(scope: String, action: String) -> int:
+	if controls.has(scope):
+		var sc: Dictionary = controls[scope]
+		if sc.has(action):
+			return int(sc[action])
+	if DEFAULT_CONTROLS.has(scope):
+		var dsc: Dictionary = DEFAULT_CONTROLS[scope]
+		if dsc.has(action):
+			return int(dsc[action])
+	return 0
+
+
+func set_bind(scope: String, action: String, encoded_key: int) -> void:
+	if not DEFAULT_CONTROLS.has(scope) or not (DEFAULT_CONTROLS[scope] as Dictionary).has(action):
+		return
+	if encoded_key <= 0:
+		return
+	if not controls.has(scope):
+		controls[scope] = (DEFAULT_CONTROLS[scope] as Dictionary).duplicate(true)
+	controls[scope][action] = encoded_key
+	controls_changed.emit()
+
+
+func reset_controls() -> void:
+	_reset_controls_dict()
+	controls_changed.emit()
+
+
+func get_controls_copy() -> Dictionary:
+	var out: Dictionary = {}
+	for scope: String in DEFAULT_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_CONTROLS[scope]
+		var sc_out: Dictionary = {}
+		for act: String in dsc.keys():
+			sc_out[act] = get_bind(scope, act)
+		out[scope] = sc_out
+	return out
+
+
+func apply_controls_copy(src: Dictionary) -> void:
+	for scope: String in DEFAULT_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_CONTROLS[scope]
+		if not controls.has(scope):
+			controls[scope] = dsc.duplicate(true)
+		if src.has(scope) and src[scope] is Dictionary:
+			var ssc: Dictionary = src[scope]
+			for act: String in dsc.keys():
+				if ssc.has(act) and int(ssc[act]) > 0:
+					controls[scope][act] = int(ssc[act])
+	controls_changed.emit()
+
+
+func is_key_bound_in(scope: String, encoded_key: int) -> bool:
+	if not controls.has(scope):
+		return false
+	var sc: Dictionary = controls[scope]
+	for act in sc.keys():
+		if int(sc[act]) == encoded_key:
+			return true
+	return false
+
+
+func matches_bind_event(k: InputEventKey, scope: String, action: String) -> bool:
+	var b := get_bind(scope, action)
+	if b <= 0:
+		return false
+	var enc := encode_key_event(k)
+	if enc == b:
+		return true
+	var raw := raw_keycode(b)
+	if not is_right_mod(b) and (raw == KEY_SHIFT or raw == KEY_CTRL or raw == KEY_ALT):
+		return raw_keycode(enc) == raw
+	return false
+
+
+func matches_main_key(k: InputEventKey, action: String) -> bool:
+	return matches_bind_event(k, "main", action)
+
+
+func is_bind_held(scope: String, action: String) -> bool:
+	var b := get_bind(scope, action)
+	if b > 0 and Input.is_physical_key_pressed(raw_keycode(b)):
+		return true
+	if scope == "minigame_p1":
+		return is_joy_action_held(scope, action, "p1")
+	if scope == "minigame_p2":
+		return is_joy_action_held(scope, action, "p2")
+	return false
+
+
+func is_main_held(action: String) -> bool:
+	var b := get_bind("main", action)
+	if b > 0 and Input.is_physical_key_pressed(raw_keycode(b)):
+		return true
+	if is_joy_action_held("main", action, "main"):
+		return true
+	var alias_key := 0
+	match action:
+		"forward": alias_key = KEY_UP
+		"back": alias_key = KEY_DOWN
+		"left": alias_key = KEY_LEFT
+		"right": alias_key = KEY_RIGHT
+	if alias_key != 0 and not is_key_bound_in("main", alias_key):
+		return Input.is_physical_key_pressed(alias_key)
+	return false
+
+
+func format_bind(bind: int) -> String:
+	var raw := raw_keycode(bind)
+	var is_r := is_right_mod(bind)
+	match raw:
+		KEY_CTRL:
+			return t("ctrl_k_right_ctrl", "Right Ctrl") if is_r else t("ctrl_k_left_ctrl", "Ctrl")
+		KEY_SHIFT:
+			return "R-Shift" if is_r else "Shift"
+		KEY_ALT:
+			return "R-Alt" if is_r else "Alt"
+		KEY_UP: return "↑"
+		KEY_DOWN: return "↓"
+		KEY_LEFT: return "←"
+		KEY_RIGHT: return "→"
+		KEY_SPACE: return "Space"
+		KEY_ENTER: return "Enter"
+		KEY_KP_ENTER: return "Num Enter"
+		KEY_BACKSPACE: return "Backspace"
+		KEY_TAB: return "Tab"
+		KEY_DELETE: return "Del"
+		KEY_KP_0: return "Num 0"
+		KEY_KP_1: return "Num 1"
+		KEY_KP_2: return "Num 2"
+		KEY_KP_3: return "Num 3"
+		KEY_KP_4: return "Num 4"
+		KEY_KP_5: return "Num 5"
+		KEY_KP_6: return "Num 6"
+		KEY_KP_7: return "Num 7"
+		KEY_KP_8: return "Num 8"
+		KEY_KP_9: return "Num 9"
+	if raw <= 0:
+		return "?"
+	var s := OS.get_keycode_string(raw)
+	return s if s != "" else str(raw)
+
+
+func get_bind_label(scope: String, action: String) -> String:
+	return format_bind(get_bind(scope, action))
 
 
 func _exit_tree() -> void:
@@ -521,6 +1192,28 @@ func load_config() -> void:
 	for key in audio.keys():
 		if cfg.has_section_key("audio", key):
 			audio[key] = cfg.get_value("audio", key, audio[key])
+	_reset_controls_dict()
+	if cfg.has_section("controls"):
+		for scope: String in DEFAULT_CONTROLS.keys():
+			var dsc: Dictionary = DEFAULT_CONTROLS[scope]
+			for act: String in dsc.keys():
+				var ck := scope + "." + act
+				if cfg.has_section_key("controls", ck):
+					var val := int(cfg.get_value("controls", ck, int(dsc[act])))
+					if val > 0:
+						controls[scope][act] = val
+	_reset_gamepad_dict()
+	if cfg.has_section("gamepad"):
+		for gk: String in DEFAULT_GAMEPAD.keys():
+			if cfg.has_section_key("gamepad", gk):
+				gamepad[gk] = cfg.get_value("gamepad", gk, DEFAULT_GAMEPAD[gk])
+		_clamp_gamepad()
+		for scope: String in DEFAULT_JOY_CONTROLS.keys():
+			var dsc: Dictionary = DEFAULT_JOY_CONTROLS[scope]
+			for act: String in dsc.keys():
+				var jck := scope + "." + act
+				if cfg.has_section_key("gamepad", jck):
+					joy_controls[scope][act] = str(cfg.get_value("gamepad", jck, str(dsc[act])))
 	var has_dedicated := _load_minigame_states_file()
 	if cfg.has_section("minigame_states"):
 		if not has_dedicated:
@@ -632,6 +1325,16 @@ func save_config() -> void:
 		cfg.set_value("display", key, display[key])
 	for key in audio.keys():
 		cfg.set_value("audio", key, audio[key])
+	for scope: String in DEFAULT_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_CONTROLS[scope]
+		for act: String in dsc.keys():
+			cfg.set_value("controls", scope + "." + act, get_bind(scope, act))
+	for gk: String in DEFAULT_GAMEPAD.keys():
+		cfg.set_value("gamepad", gk, gamepad.get(gk, DEFAULT_GAMEPAD[gk]))
+	for scope: String in DEFAULT_JOY_CONTROLS.keys():
+		var dsc: Dictionary = DEFAULT_JOY_CONTROLS[scope]
+		for act: String in dsc.keys():
+			cfg.set_value("gamepad", scope + "." + act, get_joy_bind(scope, act))
 	if cfg.has_section("minigame_states"):
 		cfg.erase_section("minigame_states")
 	var err := cfg.save(path)

@@ -610,9 +610,17 @@ func _input(event: InputEvent) -> void:
 		_cam_pitch_off = clampf(_cam_pitch_off - event.relative.y * 0.0022, -0.65, 0.38)
 		_cam_idle_t = 0.0
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_V:
+		if ConfigManager.matches_main_key(event, "camera"):
 			_hood_cam = not _hood_cam
-		elif event.physical_keycode == KEY_E or event.physical_keycode == KEY_ESCAPE:
+		elif ConfigManager.matches_main_key(event, "interact") or event.physical_keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			if Time.get_ticks_msec() < _enter_lock_ms:
+				return
+			exit_requested.emit()
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		if ConfigManager.matches_joy_event(event, "main", "camera", "main"):
+			_hood_cam = not _hood_cam
+		elif ConfigManager.matches_joy_event(event, "main", "interact", "main"):
 			get_viewport().set_input_as_handled()
 			if Time.get_ticks_msec() < _enter_lock_ms:
 				return
@@ -622,13 +630,23 @@ func _input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
+	var j_look := ConfigManager.get_joy_right_stick("main")
+	if j_look.length_squared() > 0.001:
+		var look_spd := float(ConfigManager.gamepad.get("look_sens", 2.4))
+		_cam_yaw_off -= j_look.x * look_spd * delta
+		_cam_pitch_off = clampf(_cam_pitch_off - j_look.y * look_spd * delta, -0.65, 0.38)
+		_cam_idle_t = 0.0
 	var throttle := 0.0
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): throttle += 1.0
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): throttle -= 0.72
+	if ConfigManager.is_main_held("forward"): throttle += 1.0
+	if ConfigManager.is_main_held("back"): throttle -= 0.72
+	var trig_t := ConfigManager.get_joy_trigger("main", true) - ConfigManager.get_joy_trigger("main", false) * 0.72
+	if absf(trig_t) > 0.05: throttle = clampf(trig_t, -0.72, 1.0)
 	var steer := 0.0
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): steer += 1.0
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): steer -= 1.0
-	var boost := Input.is_physical_key_pressed(KEY_SHIFT) and throttle > 0.1 and _nitro > 2.0
+	if ConfigManager.is_main_held("left"): steer += 1.0
+	if ConfigManager.is_main_held("right"): steer -= 1.0
+	var j_mv := ConfigManager.get_joy_move_vec("main", "main")
+	if absf(j_mv.x) > 0.05: steer = clampf(-j_mv.x, -1.0, 1.0)
+	var boost := ConfigManager.is_main_held("sprint") and throttle > 0.1 and _nitro > 2.0
 
 	var on_salt := DesertMath.is_on_salt_flat(global_position.x, global_position.z)
 	var max_spd := (MAX_SPEED_TURBO if turbo_unlocked else MAX_SPEED_SALT) if on_salt else (MAX_SPEED_SAND * (1.28 if turbo_unlocked else 1.0))

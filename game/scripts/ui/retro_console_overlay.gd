@@ -6,25 +6,21 @@ const NES_EXTS := ["nes", "unf", "unif", "fds", "nsf", "nsfe"]
 const SEGA_EXTS := ["bin", "gen", "smd", "md", "mdx", "sms", "gg", "sg", "sc", "mv"]
 const CORES_DIR := "res://addons/libretro_emu/cores"
 
-const KEY_TO_BTN := {
-	KEY_J: 0,      # NES B | Sega A
-	KEY_U: 1,      # Sega X
-	KEY_SPACE: 2,  # Select / Mode
-	KEY_ENTER: 3,  # Start
-	KEY_KP_ENTER: 3,
-	KEY_W: 4,      # Up
-	KEY_UP: 4,
-	KEY_S: 5,      # Down
-	KEY_DOWN: 5,
-	KEY_A: 6,      # Left
-	KEY_LEFT: 6,
-	KEY_D: 7,      # Right
-	KEY_RIGHT: 7,
-	KEY_K: 8,      # NES A | Sega B
-	KEY_I: 9,      # Sega Y
-	KEY_O: 10,     # Sega Z
-	KEY_L: 11,     # Sega C
+const RETRO_ACT_TO_BTN := {
+	"b": 0,      # NES B | Sega A
+	"x": 1,      # Sega X
+	"select": 2, # Select / Mode
+	"start": 3,  # Start
+	"up": 4,
+	"down": 5,
+	"left": 6,
+	"right": 7,
+	"a": 8,      # NES A | Sega B
+	"y": 9,      # Sega Y
+	"z": 10,     # Sega Z
+	"c": 11,     # Sega C
 }
+var _held_encoded: Dictionary = {}
 
 var emu = null # LibretroPlayer (instantiated via ClassDB so script parses safely even without GDExtension)
 var audio_player: AudioStreamPlayer
@@ -38,6 +34,7 @@ var side_hint: Label
 var system_tabs: TabBar
 var folder_tabs: TabBar
 var search_edit: LineEdit
+var _path_lbl: Label
 var rom_tree: Tree
 var _play_btn: Button
 var play_panel: VBoxContainer
@@ -54,6 +51,8 @@ var help_dialog: _PadHelpDialog
 
 var all_roms: Array[Dictionary] = []
 var filtered_roms: Array[Dictionary] = []
+var _sys_dirs: Dictionary = {"dendy": {}, "sega": {}} # lower_rel -> display_rel (relative to Dendy/ or Sega/)
+var _cur_dir: Dictionary = {"dendy": "", "sega": ""}
 var _favorites: Dictionary = {} # normalized rel_path (lowercase) -> true
 var _dendy_match: int = 0
 var _sega_match: int = 0
@@ -97,11 +96,22 @@ func _ready() -> void:
 	_apply_filter()
 	_set_playing_ui(false)
 	ConfigManager.language_changed.connect(_refresh_language)
+	ConfigManager.controls_changed.connect(_refresh_controls)
+	ConfigManager.gamepad_changed.connect(_refresh_controls)
+
+
+func _refresh_controls() -> void:
+	if help_dialog and help_dialog.canvas:
+		help_dialog.canvas.queue_redraw()
 
 
 func _exit_tree() -> void:
 	if ConfigManager.language_changed.is_connected(_refresh_language):
 		ConfigManager.language_changed.disconnect(_refresh_language)
+	if ConfigManager.controls_changed.is_connected(_refresh_controls):
+		ConfigManager.controls_changed.disconnect(_refresh_controls)
+	if ConfigManager.gamepad_changed.is_connected(_refresh_controls):
+		ConfigManager.gamepad_changed.disconnect(_refresh_controls)
 	if emu != null:
 		emu.unload_core()
 		emu = null
@@ -249,6 +259,11 @@ func _build_ui() -> void:
 	folder_tabs.add_tab("★ Обране")
 	folder_tabs.tab_changed.connect(func(_idx: int) -> void: _apply_filter())
 	side_panel.add_child(folder_tabs)
+
+	_path_lbl = Label.new()
+	_path_lbl.add_theme_font_size_override("font_size", 14)
+	_path_lbl.add_theme_color_override("font_color", Color(0.74, 0.86, 0.96))
+	side_panel.add_child(_path_lbl)
 
 	rom_tree = Tree.new()
 	rom_tree.columns = 2
@@ -595,9 +610,29 @@ func _on_help_visibility_changed() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or not (event is InputEventKey and event.pressed and not event.echo):
+	if not visible or not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
+	var phys := k.physical_keycode if k.physical_keycode != 0 else k.keycode
+	var enc := ConfigManager.encode_key_event(k)
+	if not k.pressed:
+		if phys == KEY_CTRL or phys == KEY_SHIFT or phys == KEY_ALT:
+			if k.location == KEY_LOCATION_RIGHT:
+				_held_encoded[phys | ConfigManager.BIND_RIGHT_FLAG] = false
+			elif k.location == KEY_LOCATION_LEFT:
+				_held_encoded[phys] = false
+			else:
+				_held_encoded[phys] = false
+				_held_encoded[phys | ConfigManager.BIND_RIGHT_FLAG] = false
+		else:
+			_held_encoded[enc] = false
+			_held_encoded[phys] = false
+		return
+	if k.echo:
+		return
+	_held_encoded[enc] = true
+	if not ConfigManager.is_right_mod(enc):
+		_held_encoded[phys] = true
 	var is_f1 := (k.keycode == KEY_F1 or k.physical_keycode == KEY_F1)
 	var is_f6 := (k.keycode == KEY_F6 or k.physical_keycode == KEY_F6)
 	var is_f10 := (k.keycode == KEY_F10 or k.physical_keycode == KEY_F10)
@@ -625,13 +660,20 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		# Keep gameplay keys (even under Cyrillic layout) from shifting UI focus while playing.
-		if KEY_TO_BTN.has(k.keycode) or KEY_TO_BTN.has(k.physical_keycode):
+		if ConfigManager.is_key_bound_in("retro_p1", enc) or ConfigManager.is_key_bound_in("retro_p2", enc) or ConfigManager.is_key_bound_in("retro_p1", k.keycode) or ConfigManager.is_key_bound_in("retro_p2", k.keycode):
 			get_viewport().set_input_as_handled()
 		return
 	if is_esc:
 		get_viewport().set_input_as_handled()
 		AudioSfx.play_ui_click()
 		exit_requested.emit()
+		return
+	var is_bs := (k.keycode == KEY_BACKSPACE or k.physical_keycode == KEY_BACKSPACE)
+	if is_bs and (search_edit == null or not search_edit.has_focus()) and (search_edit == null or search_edit.text.strip_edges().is_empty()) and (folder_tabs == null or folder_tabs.current_tab == 0):
+		var sys := "sega" if system_tabs.current_tab == 1 else "dendy"
+		if not String(_cur_dir[sys]).is_empty():
+			_navigate_up(sys)
+			get_viewport().set_input_as_handled()
 
 
 static func _resolve_games_dir() -> String:
@@ -655,8 +697,36 @@ func _rel_path_for_rom(abs_path: String) -> String:
 	return norm_abs
 
 
+func _rel_within_system(rel_path: String) -> String:
+	var norm := rel_path.replace("\\", "/")
+	var low := norm.to_lower()
+	if low.begins_with("dendy/"):
+		return norm.substr(6)
+	if low.begins_with("sega/"):
+		return norm.substr(5)
+	return norm
+
+
+static func _parent_rel_dir(dir_rel: String) -> String:
+	var p := dir_rel.get_base_dir()
+	if p == "." or p == "/":
+		return ""
+	return p
+
+
+func _register_dir_chain(sys: String, dir_rel: String) -> void:
+	var cur := dir_rel.replace("\\", "/").strip_edges().trim_prefix("/").trim_suffix("/")
+	var dmap: Dictionary = _sys_dirs[sys]
+	while not cur.is_empty():
+		var k := cur.to_lower()
+		if not dmap.has(k):
+			dmap[k] = cur
+		cur = _parent_rel_dir(cur)
+
+
 func _scan_rom_dirs() -> void:
 	all_roms.clear()
+	_sys_dirs = {"dendy": {}, "sega": {}}
 	_games_abs_root = _resolve_games_dir()
 	if _games_abs_root.is_empty():
 		search_edit.placeholder_text = ConfigManager.t("retro_no_games_dir", "Папку roms не знайдено")
@@ -667,6 +737,10 @@ func _scan_rom_dirs() -> void:
 	all_roms.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["name"]).nocasecmp_to(String(b["name"])) < 0
 	)
+	for sys_k in ["dendy", "sega"]:
+		var cur_d := String(_cur_dir[sys_k])
+		if not cur_d.is_empty() and not (_sys_dirs[sys_k] as Dictionary).has(cur_d.to_lower()):
+			_cur_dir[sys_k] = ""
 
 
 func _walk_dir(dir_path: String) -> void:
@@ -679,6 +753,12 @@ func _walk_dir(dir_path: String) -> void:
 		if not item.begins_with("."):
 			var full := dir_path.path_join(item)
 			if dir.current_is_dir():
+				var drel := _rel_path_for_rom(full).replace("\\", "/")
+				var dlow := drel.to_lower()
+				if dlow.begins_with("dendy/"):
+					_register_dir_chain("dendy", drel.substr(6))
+				elif dlow.begins_with("sega/"):
+					_register_dir_chain("sega", drel.substr(5))
 				_walk_dir(full)
 			else:
 				var ext := item.get_extension().to_lower()
@@ -689,7 +769,11 @@ func _walk_dir(dir_path: String) -> void:
 					var parts := rel.to_lower().split("/", false)
 					if ("обране" in parts) or ("favorites" in parts):
 						_favorites[_norm_key(rel)] = true
-					all_roms.append({"name": item, "path": full, "rel": rel, "system": sys})
+					var sys_rel := _rel_within_system(rel)
+					var folder := _parent_rel_dir(sys_rel)
+					if not folder.is_empty():
+						_register_dir_chain(sys, folder)
+					all_roms.append({"name": item, "path": full, "rel": rel, "folder": folder, "system": sys})
 		item = dir.get_next()
 	dir.list_dir_end()
 
@@ -721,10 +805,26 @@ func _style_star_cell(ti: TreeItem, is_fav: bool) -> void:
 	ti.set_tooltip_text(1, ConfigManager.t("retro_fav_rem", "Прибрати з обраного") if is_fav else ConfigManager.t("retro_fav_add", "Додати в обране"))
 
 
+func _navigate_up(sys: String) -> void:
+	var cur := String(_cur_dir[sys])
+	if cur.is_empty():
+		return
+	_cur_dir[sys] = _parent_rel_dir(cur)
+	AudioSfx.play_ui_click()
+	_apply_filter()
+	var first := rom_tree.get_root().get_first_child() if rom_tree and rom_tree.get_root() else null
+	if first:
+		first.select(0)
+
+
 func _apply_filter() -> void:
 	var target_sys := "sega" if system_tabs.current_tab == 1 else "dendy"
 	var only_fav := (folder_tabs != null and folder_tabs.current_tab == 1)
 	var q := search_edit.text.strip_edges().to_lower()
+	var browse_folders := q.is_empty() and not only_fav
+	var cur_dir := String(_cur_dir[target_sys])
+	var cur_low := cur_dir.to_lower()
+
 	_dendy_match = 0
 	_sega_match = 0
 	_dendy_fav_match = 0
@@ -732,6 +832,24 @@ func _apply_filter() -> void:
 	filtered_roms.clear()
 	rom_tree.clear()
 	var root := rom_tree.create_item()
+
+	if _path_lbl:
+		var sys_title := "Sega" if target_sys == "sega" else "Dendy"
+		_path_lbl.visible = browse_folders
+		if browse_folders:
+			_path_lbl.text = "📁 " + (sys_title if cur_dir.is_empty() else (sys_title + " / " + cur_dir.replace("/", " / ")))
+
+	# Top "go up" row ONLY inside nested subfolders (hidden for root Dendy / Sega folders).
+	if browse_folders and not cur_dir.is_empty():
+		var up_ti := rom_tree.create_item(root)
+		up_ti.set_text(0, "⬆ ..")
+		up_ti.set_text(1, "")
+		up_ti.set_custom_color(0, Color(0.98, 0.85, 0.42))
+		up_ti.set_metadata(0, {"type": "up"})
+
+	# Collect matching ROM counts globally + direct child folders when browsing filesystem structure.
+	var child_dir_counts: Dictionary = {} # lower_sub_rel -> int
+	var direct_roms: Array[Dictionary] = []
 	for rom in all_roms:
 		var nm: String = rom["name"]
 		if not q.is_empty() and not nm.to_lower().contains(q):
@@ -751,12 +869,49 @@ func _apply_filter() -> void:
 			continue
 		if only_fav and not is_fav:
 			continue
+		if browse_folders:
+			var f_rel := String(rom.get("folder", ""))
+			var f_low := f_rel.to_lower()
+			if f_low == cur_low:
+				direct_roms.append(rom)
+			elif cur_low.is_empty() or f_low.begins_with(cur_low + "/"):
+				var rest := f_rel if cur_low.is_empty() else f_rel.substr(cur_dir.length() + 1)
+				var first_seg := rest.get_slice("/", 0)
+				if not first_seg.is_empty():
+					var sub_rel := first_seg if cur_dir.is_empty() else (cur_dir + "/" + first_seg)
+					var sk := sub_rel.to_lower()
+					child_dir_counts[sk] = int(child_dir_counts.get(sk, 0)) + 1
+		else:
+			direct_roms.append(rom)
+
+	if browse_folders:
+		var dmap: Dictionary = _sys_dirs[target_sys]
+		var sub_dirs: Array[Dictionary] = []
+		for dk_var in dmap.keys():
+			var d_disp := String(dmap[dk_var])
+			if _parent_rel_dir(d_disp).to_lower() == cur_low:
+				var dk := String(dk_var)
+				sub_dirs.append({"name": d_disp.get_file(), "rel": d_disp, "count": int(child_dir_counts.get(dk, 0))})
+		sub_dirs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return String(a["name"]).nocasecmp_to(String(b["name"])) < 0
+		)
+		for sd in sub_dirs:
+			var dti := rom_tree.create_item(root)
+			dti.set_text(0, "📁 " + String(sd["name"]))
+			dti.set_text(1, str(int(sd["count"])))
+			dti.set_text_alignment(1, HORIZONTAL_ALIGNMENT_CENTER)
+			dti.set_custom_color(0, Color(0.84, 0.92, 1.0))
+			dti.set_custom_color(1, Color(0.56, 0.68, 0.80))
+			dti.set_metadata(0, {"type": "dir", "path": String(sd["rel"])})
+
+	for rom in direct_roms:
 		var idx := filtered_roms.size()
 		filtered_roms.append(rom)
 		var ti := rom_tree.create_item(root)
-		ti.set_text(0, nm)
-		ti.set_metadata(0, idx)
-		_style_star_cell(ti, is_fav)
+		ti.set_text(0, String(rom["name"]))
+		ti.set_tooltip_text(0, String(rom["rel"]))
+		ti.set_metadata(0, {"type": "rom", "idx": idx})
+		_style_star_cell(ti, is_favorite(String(rom["rel"])))
 	_update_tab_ui()
 
 
@@ -772,7 +927,10 @@ func _on_rom_tree_gui_input(event: InputEvent) -> void:
 	var col := rom_tree.get_column_at_position(mb.position)
 	if col != 1:
 		return
-	var idx := int(ti.get_metadata(0))
+	var meta: Variant = ti.get_metadata(0)
+	if not (meta is Dictionary) or String((meta as Dictionary).get("type", "")) != "rom":
+		return
+	var idx := int((meta as Dictionary).get("idx", -1))
 	if idx < 0 or idx >= filtered_roms.size():
 		return
 	var rel: String = filtered_roms[idx]["rel"]
@@ -789,9 +947,25 @@ func _on_rom_tree_activated() -> void:
 	var sel := rom_tree.get_selected()
 	if sel == null:
 		return
-	var idx := int(sel.get_metadata(0))
-	if idx >= 0 and idx < filtered_roms.size():
-		_launch_rom(filtered_roms[idx]["path"], filtered_roms[idx]["rel"])
+	var meta: Variant = sel.get_metadata(0)
+	if not (meta is Dictionary):
+		return
+	var m := meta as Dictionary
+	var mtype := String(m.get("type", ""))
+	var target_sys := "sega" if system_tabs.current_tab == 1 else "dendy"
+	if mtype == "up":
+		_navigate_up(target_sys)
+	elif mtype == "dir":
+		_cur_dir[target_sys] = String(m.get("path", ""))
+		AudioSfx.play_ui_click()
+		_apply_filter()
+		var first := rom_tree.get_root().get_first_child() if rom_tree and rom_tree.get_root() else null
+		if first:
+			first.select(0)
+	elif mtype == "rom":
+		var idx := int(m.get("idx", -1))
+		if idx >= 0 and idx < filtered_roms.size():
+			_launch_rom(filtered_roms[idx]["path"], filtered_roms[idx]["rel"])
 
 
 func _launch_selected_rom() -> void:
@@ -857,6 +1031,7 @@ func _launch_rom(rom_path: String, rom_rel: String = "") -> void:
 	current_rom_rel = rom_rel if not rom_rel.is_empty() else _rel_path_for_rom(rom_path)
 	paused = false
 	paused_by_help = false
+	_held_encoded.clear()
 	pause_btn.text = ConfigManager.t("retro_pause", "Пауза")
 	frame_accum = 0.0
 	saved_state = _load_rom_state_bytes(current_rom_rel)
@@ -898,6 +1073,7 @@ func _exit_game() -> void:
 	current_rom_rel = ""
 	paused = false
 	paused_by_help = false
+	_held_encoded.clear()
 	pause_btn.text = ConfigManager.t("retro_pause", "Пауза")
 	frame_accum = 0.0
 	saved_state = PackedByteArray()
@@ -921,17 +1097,32 @@ func _process(delta: float) -> void:
 		screen.texture = tex
 
 
+func _is_retro_bind_pressed(scope: String, action: String) -> bool:
+	var b := ConfigManager.get_bind(scope, action)
+	if b <= 0:
+		return false
+	if ConfigManager.is_right_mod(b):
+		return bool(_held_encoded.get(b, false))
+	var raw := ConfigManager.raw_keycode(b)
+	if raw == KEY_CTRL or raw == KEY_SHIFT or raw == KEY_ALT:
+		return bool(_held_encoded.get(raw, false))
+	return bool(_held_encoded.get(raw, false)) or Input.is_physical_key_pressed(raw)
+
+
 func _poll_keyboard() -> void:
 	if search_edit.has_focus() or help_dialog.visible:
+		_held_encoded.clear()
 		emu.clear_buttons()
 		return
-	var pressed := {}
-	for keycode in KEY_TO_BTN:
-		var btn_id: int = KEY_TO_BTN[keycode]
-		if Input.is_physical_key_pressed(keycode):
-			pressed[btn_id] = true
-	for btn_id in range(16):
-		emu.set_button(0, btn_id, pressed.has(btn_id))
+	for port in range(2):
+		var scope := "retro_p1" if port == 0 else "retro_p2"
+		var slot := "p1" if port == 0 else "p2"
+		var pressed := {}
+		for act: String in RETRO_ACT_TO_BTN.keys():
+			if _is_retro_bind_pressed(scope, act) or ConfigManager.is_joy_action_held(scope, act, slot):
+				pressed[int(RETRO_ACT_TO_BTN[act])] = true
+		for btn_id in range(16):
+			emu.set_button(port, btn_id, pressed.has(btn_id))
 
 
 func _toggle_pause() -> void:
@@ -971,7 +1162,7 @@ class _PadHelpDialog extends AcceptDialog:
 	var canvas: _PadCanvas
 
 	func _init() -> void:
-		min_size = Vector2i(760, 424)
+		min_size = Vector2i(800, 492)
 
 		var vbox := VBoxContainer.new()
 		vbox.add_theme_constant_override("separation", 8)
@@ -984,7 +1175,7 @@ class _PadHelpDialog extends AcceptDialog:
 		vbox.add_child(tab_bar)
 
 		canvas = _PadCanvas.new(self)
-		canvas.custom_minimum_size = Vector2(730, 326)
+		canvas.custom_minimum_size = Vector2(770, 396)
 		canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vbox.add_child(canvas)
@@ -1014,14 +1205,30 @@ class _PadCanvas extends Control:
 		var w := size.x
 		var h := size.y
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.11, 0.12, 0.14))
-		if owner_dlg.tab_bar.current_tab == 1:
-			_draw_sega(font, Vector2(w * 0.5, h * 0.44))
+		var is_sega := (owner_dlg.tab_bar.current_tab == 1)
+		if is_sega:
+			_draw_sega(font, Vector2(w * 0.5, h * 0.37))
 		else:
-			_draw_dendy(font, Vector2(w * 0.5, h * 0.44))
+			_draw_dendy(font, Vector2(w * 0.5, h * 0.37))
+		var p1_s := ""
+		var p2_s := ""
+		if is_sega:
+			p1_s = "%s: %s/%s/%s/%s  •  A:%s B:%s C:%s X:%s Y:%s Z:%s  •  Mode:%s Start:%s" % [ConfigManager.t("ctrl_p1", "P1"), ConfigManager.get_bind_label("retro_p1", "up"), ConfigManager.get_bind_label("retro_p1", "left"), ConfigManager.get_bind_label("retro_p1", "down"), ConfigManager.get_bind_label("retro_p1", "right"), ConfigManager.get_bind_label("retro_p1", "b"), ConfigManager.get_bind_label("retro_p1", "a"), ConfigManager.get_bind_label("retro_p1", "c"), ConfigManager.get_bind_label("retro_p1", "x"), ConfigManager.get_bind_label("retro_p1", "y"), ConfigManager.get_bind_label("retro_p1", "z"), ConfigManager.get_bind_label("retro_p1", "select"), ConfigManager.get_bind_label("retro_p1", "start")]
+			p2_s = "%s: %s/%s/%s/%s  •  A:%s B:%s C:%s X:%s Y:%s Z:%s  •  Mode:%s Start:%s" % [ConfigManager.t("ctrl_p2", "P2"), ConfigManager.get_bind_label("retro_p2", "up"), ConfigManager.get_bind_label("retro_p2", "left"), ConfigManager.get_bind_label("retro_p2", "down"), ConfigManager.get_bind_label("retro_p2", "right"), ConfigManager.get_bind_label("retro_p2", "b"), ConfigManager.get_bind_label("retro_p2", "a"), ConfigManager.get_bind_label("retro_p2", "c"), ConfigManager.get_bind_label("retro_p2", "x"), ConfigManager.get_bind_label("retro_p2", "y"), ConfigManager.get_bind_label("retro_p2", "z"), ConfigManager.get_bind_label("retro_p2", "select"), ConfigManager.get_bind_label("retro_p2", "start")]
+		else:
+			p1_s = "%s: %s/%s/%s/%s  •  B:%s A:%s  •  Sel:%s Start:%s" % [ConfigManager.t("ctrl_p1", "P1"), ConfigManager.get_bind_label("retro_p1", "up"), ConfigManager.get_bind_label("retro_p1", "left"), ConfigManager.get_bind_label("retro_p1", "down"), ConfigManager.get_bind_label("retro_p1", "right"), ConfigManager.get_bind_label("retro_p1", "b"), ConfigManager.get_bind_label("retro_p1", "a"), ConfigManager.get_bind_label("retro_p1", "select"), ConfigManager.get_bind_label("retro_p1", "start")]
+			p2_s = "%s: %s/%s/%s/%s  •  B:%s A:%s  •  Sel:%s Start:%s" % [ConfigManager.t("ctrl_p2", "P2"), ConfigManager.get_bind_label("retro_p2", "up"), ConfigManager.get_bind_label("retro_p2", "left"), ConfigManager.get_bind_label("retro_p2", "down"), ConfigManager.get_bind_label("retro_p2", "right"), ConfigManager.get_bind_label("retro_p2", "b"), ConfigManager.get_bind_label("retro_p2", "a"), ConfigManager.get_bind_label("retro_p2", "select"), ConfigManager.get_bind_label("retro_p2", "start")]
+		_draw_center_text(font, Vector2(w * 0.5, h - 92.0), p1_s, 12, Color(0.55, 0.94, 0.76))
+		_draw_center_text(font, Vector2(w * 0.5, h - 72.0), p2_s, 12, Color(0.99, 0.78, 0.42))
+		var prof := ConfigManager.get_effective_joy_profile(0).to_upper()
+		var gp_s := "GP (%s): B:%s A:%s  •  Sel:%s Start:%s" % [prof, ConfigManager.get_joy_bind_label("retro_p1", "b"), ConfigManager.get_joy_bind_label("retro_p1", "a"), ConfigManager.get_joy_bind_label("retro_p1", "select"), ConfigManager.get_joy_bind_label("retro_p1", "start")]
+		if is_sega:
+			gp_s = "GP (%s): A:%s B:%s C:%s X:%s Y:%s Z:%s  •  Mode:%s Start:%s" % [prof, ConfigManager.get_joy_bind_label("retro_p1", "b"), ConfigManager.get_joy_bind_label("retro_p1", "a"), ConfigManager.get_joy_bind_label("retro_p1", "c"), ConfigManager.get_joy_bind_label("retro_p1", "x"), ConfigManager.get_joy_bind_label("retro_p1", "y"), ConfigManager.get_joy_bind_label("retro_p1", "z"), ConfigManager.get_joy_bind_label("retro_p1", "select"), ConfigManager.get_joy_bind_label("retro_p1", "start")]
+		_draw_center_text(font, Vector2(w * 0.5, h - 52.0), gp_s, 12, Color(0.70, 0.86, 1.0))
 		var line1 := ConfigManager.t("retro_help_states", "F6 — зберегти стан гри   •   F10 — завантажити стан гри")
 		var line2 := ConfigManager.t("retro_help_nav", "Esc — вихід із гри до списку   •   F1 — відкрити / закрити довідку")
-		_draw_center_text(font, Vector2(w * 0.5, h - 38.0), line1, 14, Color(0.98, 0.88, 0.44))
-		_draw_center_text(font, Vector2(w * 0.5, h - 16.0), line2, 13, Color(0.82, 0.85, 0.90))
+		_draw_center_text(font, Vector2(w * 0.5, h - 30.0), line1, 13, Color(0.98, 0.88, 0.44))
+		_draw_center_text(font, Vector2(w * 0.5, h - 12.0), line2, 12, Color(0.82, 0.85, 0.90))
 
 	func _box(rect: Rect2, col: Color, radius: int = 8, border_col: Color = Color.TRANSPARENT, border_w: int = 0) -> void:
 		var sb := StyleBoxFlat.new()
@@ -1041,19 +1248,21 @@ class _PadCanvas extends Control:
 		_box(Rect2(c.x - arm_len, c.y - arm_w * 0.5, arm_len * 2.0, arm_w), bg, 6)
 		draw_circle(c, arm_w * 0.28, bg.darkened(0.25))
 		var off := arm_len * 0.66
-		_draw_center_text(font, Vector2(c.x, c.y - off), "W", 16, key_col)
-		_draw_center_text(font, Vector2(c.x, c.y + off), "S", 16, key_col)
-		_draw_center_text(font, Vector2(c.x - off, c.y), "A", 16, key_col)
-		_draw_center_text(font, Vector2(c.x + off, c.y), "D", 16, key_col)
-		_draw_center_text(font, Vector2(c.x, c.y + arm_len + 22.0), "або ↑ ↓ ← →", 13, Color(0.75, 0.78, 0.84))
+		_draw_center_text(font, Vector2(c.x, c.y - off), ConfigManager.get_bind_label("retro_p1", "up"), 13, key_col)
+		_draw_center_text(font, Vector2(c.x, c.y + off), ConfigManager.get_bind_label("retro_p1", "down"), 13, key_col)
+		_draw_center_text(font, Vector2(c.x - off, c.y), ConfigManager.get_bind_label("retro_p1", "left"), 13, key_col)
+		_draw_center_text(font, Vector2(c.x + off, c.y), ConfigManager.get_bind_label("retro_p1", "right"), 13, key_col)
+		var p2_dir := "%s: %s %s %s %s" % [ConfigManager.t("ctrl_p2", "P2"), ConfigManager.get_bind_label("retro_p2", "up"), ConfigManager.get_bind_label("retro_p2", "down"), ConfigManager.get_bind_label("retro_p2", "left"), ConfigManager.get_bind_label("retro_p2", "right")]
+		_draw_center_text(font, Vector2(c.x, c.y + arm_len + 20.0), p2_dir, 12, Color(0.99, 0.78, 0.42))
 
 	func _draw_round_btn(font: Font, c: Vector2, r: float, bg: Color, ring: Color, btn_lbl: String, key_lbl: String, key_offset: Vector2) -> void:
 		draw_circle(c, r + 3.0, ring)
 		draw_circle(c, r, bg)
 		_draw_center_text(font, c, btn_lbl, 16, Color.WHITE)
 		var pill_c := c + key_offset
-		_box(Rect2(pill_c.x - 24.0, pill_c.y - 12.0, 48.0, 24.0), Color(0.22, 0.25, 0.31), 6, Color(0.55, 0.60, 0.70), 1)
-		_draw_center_text(font, pill_c, key_lbl, 13, Color(0.98, 0.96, 0.72))
+		var pw := maxf(48.0, font.get_string_size(key_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 14.0)
+		_box(Rect2(pill_c.x - pw * 0.5, pill_c.y - 12.0, pw, 24.0), Color(0.22, 0.25, 0.31), 6, Color(0.55, 0.60, 0.70), 1)
+		_draw_center_text(font, pill_c, key_lbl, 12, Color(0.98, 0.96, 0.72))
 
 	func _draw_dendy(font: Font, center: Vector2) -> void:
 		var body := Rect2(center.x - 270.0, center.y - 102.0, 540.0, 204.0)
@@ -1070,11 +1279,11 @@ class _PadCanvas extends Control:
 		_box(Rect2(center.x + 10.0, center.y + 34.0, 52.0, 16.0), Color(0.18, 0.18, 0.20), 8)
 		_draw_center_text(font, Vector2(center.x - 36.0, center.y + 8.0), "SELECT", 11, Color(0.95, 0.75, 0.75))
 		_draw_center_text(font, Vector2(center.x + 36.0, center.y + 8.0), "START", 11, Color(0.95, 0.75, 0.75))
-		_draw_center_text(font, Vector2(center.x - 36.0, center.y + 78.0), "Space", 13, Color(0.98, 0.96, 0.72))
-		_draw_center_text(font, Vector2(center.x + 36.0, center.y + 78.0), "Enter", 13, Color(0.98, 0.96, 0.72))
+		_draw_center_text(font, Vector2(center.x - 36.0, center.y + 78.0), ConfigManager.get_bind_label("retro_p1", "select"), 12, Color(0.98, 0.96, 0.72))
+		_draw_center_text(font, Vector2(center.x + 36.0, center.y + 78.0), ConfigManager.get_bind_label("retro_p1", "start"), 12, Color(0.98, 0.96, 0.72))
 
-		_draw_round_btn(font, Vector2(center.x + 126.0, center.y + 18.0), 25.0, Color(0.80, 0.16, 0.18), Color(0.82, 0.80, 0.76), "B", "J", Vector2(0, 46))
-		_draw_round_btn(font, Vector2(center.x + 196.0, center.y + 18.0), 25.0, Color(0.80, 0.16, 0.18), Color(0.82, 0.80, 0.76), "A", "K", Vector2(0, 46))
+		_draw_round_btn(font, Vector2(center.x + 126.0, center.y + 18.0), 25.0, Color(0.80, 0.16, 0.18), Color(0.82, 0.80, 0.76), "B", ConfigManager.get_bind_label("retro_p1", "b"), Vector2(0, 46))
+		_draw_round_btn(font, Vector2(center.x + 196.0, center.y + 18.0), 25.0, Color(0.80, 0.16, 0.18), Color(0.82, 0.80, 0.76), "A", ConfigManager.get_bind_label("retro_p1", "a"), Vector2(0, 46))
 
 	func _draw_sega(font: Font, center: Vector2) -> void:
 		var body := Rect2(center.x - 292.0, center.y - 108.0, 584.0, 216.0)
@@ -1088,16 +1297,16 @@ class _PadCanvas extends Control:
 
 		_box(Rect2(center.x - 42.0, center.y - 42.0, 84.0, 24.0), Color(0.26, 0.28, 0.33), 12)
 		_draw_center_text(font, Vector2(center.x, center.y - 30.0), "MODE", 11, Color.WHITE)
-		_draw_center_text(font, Vector2(center.x, center.y - 6.0), "Space", 12, Color(0.98, 0.96, 0.72))
+		_draw_center_text(font, Vector2(center.x, center.y - 6.0), ConfigManager.get_bind_label("retro_p1", "select"), 12, Color(0.98, 0.96, 0.72))
 
 		_box(Rect2(center.x - 46.0, center.y + 18.0, 92.0, 28.0), Color(0.28, 0.30, 0.36), 14, Color(0.55, 0.58, 0.66), 1)
 		_draw_center_text(font, Vector2(center.x, center.y + 32.0), "START", 12, Color.WHITE)
-		_draw_center_text(font, Vector2(center.x, center.y + 62.0), "Enter", 13, Color(0.98, 0.96, 0.72))
+		_draw_center_text(font, Vector2(center.x, center.y + 62.0), ConfigManager.get_bind_label("retro_p1", "start"), 12, Color(0.98, 0.96, 0.72))
 
-		_draw_round_btn(font, Vector2(center.x + 104.0, center.y - 26.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "X", "U", Vector2(0, -34))
-		_draw_round_btn(font, Vector2(center.x + 156.0, center.y - 40.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "Y", "I", Vector2(0, -34))
-		_draw_round_btn(font, Vector2(center.x + 208.0, center.y - 48.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "Z", "O", Vector2(0, -34))
+		_draw_round_btn(font, Vector2(center.x + 104.0, center.y - 26.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "X", ConfigManager.get_bind_label("retro_p1", "x"), Vector2(0, -34))
+		_draw_round_btn(font, Vector2(center.x + 156.0, center.y - 40.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "Y", ConfigManager.get_bind_label("retro_p1", "y"), Vector2(0, -34))
+		_draw_round_btn(font, Vector2(center.x + 208.0, center.y - 48.0), 17.0, Color(0.32, 0.35, 0.42), Color(0.50, 0.54, 0.62), "Z", ConfigManager.get_bind_label("retro_p1", "z"), Vector2(0, -34))
 
-		_draw_round_btn(font, Vector2(center.x + 106.0, center.y + 32.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "A", "J", Vector2(0, 42))
-		_draw_round_btn(font, Vector2(center.x + 162.0, center.y + 18.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "B", "K", Vector2(0, 42))
-		_draw_round_btn(font, Vector2(center.x + 218.0, center.y + 8.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "C", "L", Vector2(0, 42))
+		_draw_round_btn(font, Vector2(center.x + 106.0, center.y + 32.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "A", ConfigManager.get_bind_label("retro_p1", "b"), Vector2(0, 42))
+		_draw_round_btn(font, Vector2(center.x + 162.0, center.y + 18.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "B", ConfigManager.get_bind_label("retro_p1", "a"), Vector2(0, 42))
+		_draw_round_btn(font, Vector2(center.x + 218.0, center.y + 8.0), 22.0, Color(0.20, 0.22, 0.27), Color(0.62, 0.66, 0.76), "C", ConfigManager.get_bind_label("retro_p1", "c"), Vector2(0, 42))

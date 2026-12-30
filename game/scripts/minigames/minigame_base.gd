@@ -8,12 +8,13 @@ signal difficulty_changed
 
 const CANVAS_SIZE := Vector2(640.0, 400.0)
 const STATE_VERSION := 2
-const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_right_ctrl_held", "_last_key_location", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
+const _SKIP_STATE_KEYS: Array[String] = ["_keys_held", "_mods_held", "_right_ctrl_held", "_last_key_location", "_dragging", "_drag_active", "_drag_from_tray_i", "_drag_pos", "_drag_start"]
 const _PROGRESS_KEYS: Array[String] = ["_best", "_best_score", "_wins_p", "_wins_ai", "_draws", "_solved_lvls"]
 
 var score: int = 0
 var game_over: bool = false
 var _keys_held: Dictionary = {}
+var _mods_held: Dictionary = {}
 var _right_ctrl_held: bool = false
 var _last_key_location: int = KEY_LOCATION_UNSPECIFIED
 
@@ -107,6 +108,7 @@ func import_state(data: Dictionary) -> void:
 		return
 	_apply_saved_props(data)
 	_keys_held.clear()
+	_mods_held.clear()
 	_right_ctrl_held = false
 	_last_key_location = KEY_LOCATION_UNSPECIFIED
 	_on_state_restored()
@@ -158,6 +160,7 @@ func get_controls_hint() -> String:
 func reset_game() -> void:
 	score = 0
 	game_over = false
+	_mods_held.clear()
 	_right_ctrl_held = false
 	_last_key_location = KEY_LOCATION_UNSPECIFIED
 	score_changed.emit(score)
@@ -187,8 +190,10 @@ func handle_input_event(event: InputEvent) -> void:
 				_right_ctrl_held = k.pressed
 			elif not k.pressed:
 				_right_ctrl_held = false
+		var enc := ConfigManager.encode_key_event(k)
 		if k.pressed and not k.echo:
 			_keys_held[phys] = true
+			_mods_held[enc] = true
 			_last_key_location = k.location
 			if phys == KEY_R:
 				reset_game()
@@ -196,6 +201,16 @@ func handle_input_event(event: InputEvent) -> void:
 			on_key_pressed(phys)
 		elif not k.pressed:
 			_keys_held[phys] = false
+			if phys == KEY_CTRL or phys == KEY_SHIFT or phys == KEY_ALT:
+				if k.location == KEY_LOCATION_RIGHT:
+					_mods_held[phys | ConfigManager.BIND_RIGHT_FLAG] = false
+				elif k.location == KEY_LOCATION_LEFT:
+					_mods_held[phys] = false
+				else:
+					_mods_held[phys] = false
+					_mods_held[phys | ConfigManager.BIND_RIGHT_FLAG] = false
+			else:
+				_mods_held[enc] = false
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
@@ -280,28 +295,68 @@ static func draw_playing_card(ci: CanvasItem, pos: Vector2, card_size: Vector2, 
 	draw_suit_pip(ci, pos + card_size * 0.52, suit, minf(card_size.x, card_size.y) * 0.22, col)
 
 
+static func _cfg_bind(scope: String, action: String, fallback: int) -> int:
+	var ml := Engine.get_main_loop() as SceneTree
+	if ml != null and ml.root != null:
+		var cm := ml.root.get_node_or_null("ConfigManager")
+		if cm != null:
+			return int(cm.call("get_bind", scope, action))
+	return fallback
+
+
+func _encoded_press(phys: int) -> int:
+	if (phys == KEY_CTRL or phys == KEY_SHIFT or phys == KEY_ALT) and _last_key_location == KEY_LOCATION_RIGHT:
+		return phys | ConfigManager.BIND_RIGHT_FLAG
+	return phys
+
+
+func _is_mg_bind_held(scope: String, action: String) -> bool:
+	var b := ConfigManager.get_bind(scope, action)
+	if b <= 0:
+		return false
+	if ConfigManager.is_right_mod(b):
+		return bool(_mods_held.get(b, false))
+	var raw := ConfigManager.raw_keycode(b)
+	if raw == KEY_CTRL or raw == KEY_SHIFT or raw == KEY_ALT:
+		return bool(_mods_held.get(raw, false))
+	return is_phys_held(raw)
+
+
+func _matches_mg_bind_key(phys: int, scope: String, action: String) -> bool:
+	var b := ConfigManager.get_bind(scope, action)
+	if b <= 0:
+		return false
+	var enc := _encoded_press(phys)
+	if enc == b:
+		return true
+	var raw := ConfigManager.raw_keycode(b)
+	if not ConfigManager.is_right_mod(b) and (raw == KEY_CTRL or raw == KEY_SHIFT or raw == KEY_ALT):
+		return phys == raw and _last_key_location != KEY_LOCATION_RIGHT
+	return false
+
+
 func is_phys_held(phys_key: int) -> bool:
 	return bool(_keys_held.get(phys_key, false))
 
 
 func is_left_held() -> bool:
-	return is_phys_held(KEY_A) or is_phys_held(KEY_LEFT)
+	return _is_mg_bind_held("minigame_p1", "left") or _is_mg_bind_held("minigame_p2", "left")
 
 
 func is_right_held() -> bool:
-	return is_phys_held(KEY_D) or is_phys_held(KEY_RIGHT)
+	return _is_mg_bind_held("minigame_p1", "right") or _is_mg_bind_held("minigame_p2", "right")
 
 
 func is_up_held() -> bool:
-	return is_phys_held(KEY_W) or is_phys_held(KEY_UP)
+	return _is_mg_bind_held("minigame_p1", "up") or _is_mg_bind_held("minigame_p2", "up")
 
 
 func is_down_held() -> bool:
-	return is_phys_held(KEY_S) or is_phys_held(KEY_DOWN)
+	return _is_mg_bind_held("minigame_p1", "down") or _is_mg_bind_held("minigame_p2", "down")
 
 
 func is_action_held() -> bool:
-	return is_phys_held(KEY_SPACE) or is_phys_held(KEY_ENTER)
+	return _is_mg_bind_held("minigame_p1", "action") or _is_mg_bind_held("minigame_p1", "action_alt")
 
 
 func step_game(_delta: float) -> void:
@@ -309,23 +364,23 @@ func step_game(_delta: float) -> void:
 
 
 static func is_left_key(phys: int) -> bool:
-	return phys == KEY_A or phys == KEY_LEFT
+	return phys == _cfg_bind("minigame_p1", "left", KEY_A) or phys == _cfg_bind("minigame_p2", "left", KEY_LEFT)
 
 
 static func is_right_key(phys: int) -> bool:
-	return phys == KEY_D or phys == KEY_RIGHT
+	return phys == _cfg_bind("minigame_p1", "right", KEY_D) or phys == _cfg_bind("minigame_p2", "right", KEY_RIGHT)
 
 
 static func is_up_key(phys: int) -> bool:
-	return phys == KEY_W or phys == KEY_UP
+	return phys == _cfg_bind("minigame_p1", "up", KEY_W) or phys == _cfg_bind("minigame_p2", "up", KEY_UP)
 
 
 static func is_down_key(phys: int) -> bool:
-	return phys == KEY_S or phys == KEY_DOWN
+	return phys == _cfg_bind("minigame_p1", "down", KEY_S) or phys == _cfg_bind("minigame_p2", "down", KEY_DOWN)
 
 
 static func is_action_key(phys: int) -> bool:
-	return phys == KEY_SPACE or phys == KEY_ENTER
+	return phys == _cfg_bind("minigame_p1", "action", KEY_SPACE) or phys == _cfg_bind("minigame_p1", "action_alt", KEY_ENTER)
 
 
 func get_move_vec(player: int = 0, two_player: bool = false) -> Vector2:
@@ -336,23 +391,18 @@ func get_move_vec(player: int = 0, two_player: bool = false) -> Vector2:
 		if is_up_held(): v.y -= 1.0
 		if is_down_held(): v.y += 1.0
 		return v
-	if player == 0:
-		if is_phys_held(KEY_A): v.x -= 1.0
-		if is_phys_held(KEY_D): v.x += 1.0
-		if is_phys_held(KEY_W): v.y -= 1.0
-		if is_phys_held(KEY_S): v.y += 1.0
-	elif player == 1:
-		if is_phys_held(KEY_LEFT): v.x -= 1.0
-		if is_phys_held(KEY_RIGHT): v.x += 1.0
-		if is_phys_held(KEY_UP): v.y -= 1.0
-		if is_phys_held(KEY_DOWN): v.y += 1.0
+	var scope := "minigame_p1" if player == 0 else "minigame_p2"
+	if _is_mg_bind_held(scope, "left"): v.x -= 1.0
+	if _is_mg_bind_held(scope, "right"): v.x += 1.0
+	if _is_mg_bind_held(scope, "up"): v.y -= 1.0
+	if _is_mg_bind_held(scope, "down"): v.y += 1.0
 	return v
 
 
 func is_player_action_held(player: int = 0, two_player: bool = false) -> bool:
 	if player == 0:
-		return is_phys_held(KEY_SPACE) if two_player else is_action_held()
-	return _right_ctrl_held or is_phys_held(KEY_KP_0)
+		return _is_mg_bind_held("minigame_p1", "action") if two_player else is_action_held()
+	return _is_mg_bind_held("minigame_p2", "action") or _is_mg_bind_held("minigame_p2", "action_alt")
 
 
 static func get_key_move_step(phys: int, player: int = 0, two_player: bool = false) -> Vector2i:
@@ -362,23 +412,22 @@ static func get_key_move_step(phys: int, player: int = 0, two_player: bool = fal
 		if is_up_key(phys): return Vector2i(0, -1)
 		if is_down_key(phys): return Vector2i(0, 1)
 		return Vector2i.ZERO
-	if player == 0:
-		if phys == KEY_A: return Vector2i(-1, 0)
-		if phys == KEY_D: return Vector2i(1, 0)
-		if phys == KEY_W: return Vector2i(0, -1)
-		if phys == KEY_S: return Vector2i(0, 1)
-	elif player == 1:
-		if phys == KEY_LEFT: return Vector2i(-1, 0)
-		if phys == KEY_RIGHT: return Vector2i(1, 0)
-		if phys == KEY_UP: return Vector2i(0, -1)
-		if phys == KEY_DOWN: return Vector2i(0, 1)
+	var scope := "minigame_p1" if player == 0 else "minigame_p2"
+	var fl := KEY_A if player == 0 else KEY_LEFT
+	var fr := KEY_D if player == 0 else KEY_RIGHT
+	var fu := KEY_W if player == 0 else KEY_UP
+	var fd := KEY_S if player == 0 else KEY_DOWN
+	if phys == _cfg_bind(scope, "left", fl): return Vector2i(-1, 0)
+	if phys == _cfg_bind(scope, "right", fr): return Vector2i(1, 0)
+	if phys == _cfg_bind(scope, "up", fu): return Vector2i(0, -1)
+	if phys == _cfg_bind(scope, "down", fd): return Vector2i(0, 1)
 	return Vector2i.ZERO
 
 
 func is_player_action_key(phys: int, player: int = 0, two_player: bool = false) -> bool:
 	if player == 0:
-		return phys == KEY_SPACE if two_player else is_action_key(phys)
-	return (phys == KEY_CTRL and _last_key_location == KEY_LOCATION_RIGHT) or phys == KEY_KP_0
+		return _matches_mg_bind_key(phys, "minigame_p1", "action") if two_player else (_matches_mg_bind_key(phys, "minigame_p1", "action") or _matches_mg_bind_key(phys, "minigame_p1", "action_alt"))
+	return _matches_mg_bind_key(phys, "minigame_p2", "action") or _matches_mg_bind_key(phys, "minigame_p2", "action_alt")
 
 
 static func draw_bg_gradient(ci: CanvasItem, rect: Rect2, top_col: Color, bot_col: Color) -> void:
