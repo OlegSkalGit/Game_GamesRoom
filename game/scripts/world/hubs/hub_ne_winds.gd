@@ -91,6 +91,7 @@ func _build_mini_windmill(pos: Vector3, scale_k: float, stone: Material, wood: M
 		_add_mesh_part(arm, _box_mesh(Vector3(0.28, 7.6, 0.22)), wood, Vector3(0.0, 3.8, 0.0))
 		_add_mesh_part(arm, _box_mesh(Vector3(1.8, 5.8, 0.12)), cloth, Vector3(0.95, 4.4, 0.08), Vector3(0, 10, 0))
 	_anim_nodes.append({"node": blades, "kind": "spin_z", "spd": randf_range(0.65, 1.15)})
+	DesertHubBase.batch_static_meshes(wm, [blades])
 
 
 func _build_architecture() -> void:
@@ -160,6 +161,8 @@ func _build_architecture() -> void:
 		for ri in range(4):
 			_add_mesh_part(arm, _box_mesh(Vector3(2.9, 0.20, 0.22)), wood_d, Vector3(1.35, 3.4 + float(ri) * 2.5, 0.12))
 	_anim_nodes.append({"node": hub_blades, "kind": "spin_z", "spd": 0.88})
+	DesertHubBase.batch_static_meshes(tw, [hub_blades])
+	DesertHubBase._add_box_occluder(tw, Vector3(8.0, 16.0, 8.0), Vector3(0.0, 17.0, 0.0))
 
 	# 5 Companion Windmills across NE Wind Ridge (total 6 windmills matching the plan!)
 	var extra_wms := [
@@ -186,6 +189,7 @@ func _build_architecture() -> void:
 		var gy := DesertMath.sample_desert_height(ap.x, ap.z)
 		var drop := maxf(24.0, ap.y - minf(gy, -2.5) + 12.0)
 		_build_curved_arch(arch, rock, 18.5, drop)
+		DesertHubBase.batch_static_meshes(arch)
 		# Soft translucent wind-thermal updraft column + glowing speed-boost ring cleanly ABOVE deck (y+13.0)!
 		_add_beam(arch, Vector3(0.0, -2.0, 0.0), 30.0, 3.8, 5.6, Color(0.76, 0.94, 1.0), 0.14)
 		var ring_m := StandardMaterial3D.new(); ring_m.albedo_color = Color(0.28, 0.96, 1.0); ring_m.emission_enabled = true; ring_m.emission = Color(0.28, 0.96, 1.0); ring_m.emission_energy_multiplier = 2.6
@@ -215,6 +219,8 @@ func _build_architecture() -> void:
 	_add_mesh_part(sp, _cyl_mesh(11.0, 12.0, 1.2, 10), stone_base, Vector3(0.0, 24.2, 0.0))
 	_add_mesh_part(sp, _flat_prism_mesh(1.8, 0.25, 6.2, 6), gold, Vector3(0.0, 27.8, 0.0))
 	_add_beam(sp, Vector3(0.0, 25.0, 0.0), 135.0, 3.6, 7.0, Color(0.45, 0.95, 1.0), 0.24)
+	DesertHubBase.batch_static_meshes(sp)
+	DesertHubBase._add_box_occluder(sp, Vector3(18.0, 36.0, 18.0), Vector3(0.0, 0.0, 0.0))
 	_add_interact_box(_active_root, _spire_pos + Vector3(0.0, 26.0, 0.0), Vector3(4.5, 4.5, 4.5), "ne_spire_seal", ConfigManager.t("d_ne_spire_seal"))
 	_add_interact_box(_active_root, _super_thermal_pos + Vector3(0.0, 0.5, 0.0), Vector3(4.2, 4.2, 4.2), "ne_super_thermal", ConfigManager.t("d_ne_thermal"))
 

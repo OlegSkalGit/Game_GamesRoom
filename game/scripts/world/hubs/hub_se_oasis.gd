@@ -254,6 +254,7 @@ func _build_architecture() -> void:
 		skip_pier.append(orb)
 	DesertHubBase.batch_static_meshes(pier, skip_pier)
 	DesertHubBase.batch_static_meshes(lh, [_lh_beam])
+	DesertHubBase._add_box_occluder(lh, Vector3(8.5, 40.0, 8.5), Vector3(0.0, 29.5, 0.0))
 	var skip_root: Array = [pier, lh, _vip_yacht]
 	for bf in _brazier_flames:
 		skip_root.append(bf)

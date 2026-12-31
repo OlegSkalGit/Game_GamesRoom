@@ -177,6 +177,16 @@ func _build_architecture() -> void:
 			gp.look_at(deck_pt, Vector3.UP)
 			_add_mesh_part(gp, _box_mesh(Vector3(3.2, 0.4, g_len)), hull_wood, Vector3.ZERO)
 			_add_static_box_col(gp, Vector3.ZERO, Vector3(3.4, 0.45, g_len))
+		DesertHubBase.batch_static_meshes(sh)
+	# Batch static fort/hall architecture + occluders inside fort back & captain's hall
+	DesertHubBase.batch_static_meshes(hall)
+	DesertHubBase._add_box_occluder(hall, Vector3(21.0, 6.0, 0.55), Vector3(0.0, 3.0, -5.3))
+	DesertHubBase._add_box_occluder(hall, Vector3(0.55, 6.0, 10.2), Vector3(-10.8, 3.0, 0.0))
+	DesertHubBase._add_box_occluder(hall, Vector3(0.55, 6.0, 10.2), Vector3(10.8, 3.0, 0.0))
+	DesertHubBase.batch_static_meshes(fort, [hall, _cannon_piv])
+	DesertHubBase._add_box_occluder(fort, Vector3(36.0, 10.0, 1.0), Vector3(0.0, 5.0, -18.5))
+	DesertHubBase._add_box_occluder(fort, Vector3(1.0, 10.0, 36.0), Vector3(-18.5, 5.0, 0.0))
+	DesertHubBase._add_box_occluder(fort, Vector3(1.0, 10.0, 36.0), Vector3(18.5, 5.0, 0.0))
 
 	# Sealed Sea Grotto entrance
 	var gy := maxf(DesertMath.sample_desert_height(-1560.0, 1340.0), 1.0)

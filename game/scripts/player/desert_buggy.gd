@@ -318,6 +318,16 @@ func _build_mesh() -> void:
 	_blob_shadow.rotation_degrees = Vector3(-90.0, 0.0, 0.0); _blob_shadow.position = Vector3(0.0, 0.04, 0.0)
 	add_child(_blob_shadow)
 
+	# Batch static buggy chassis, steering wheel, spare wheel, and rolling wheels (349 -> ~25 draw calls!)
+	DesertHubBase.batch_static_meshes(_body_pivot, [_steer_wheel, sp_piv])
+	DesertHubBase.batch_static_meshes(_steer_wheel)
+	DesertHubBase.batch_static_meshes(sp_piv)
+	for spin_p: Node3D in _wheel_spin_pivots:
+		DesertHubBase.batch_static_meshes(spin_p)
+	for vis_root: Node3D in [_body_pivot] + _wheel_spin_pivots:
+		for ch in vis_root.find_children("*", "MeshInstance3D", true, false):
+			(ch as MeshInstance3D).visibility_range_end = 420.0
+
 	_interact_body = StaticBody3D.new()
 	_interact_body.collision_layer = 2
 	_interact_body.collision_mask = 0

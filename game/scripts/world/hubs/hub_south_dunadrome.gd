@@ -173,6 +173,19 @@ func _build_architecture() -> void:
 
 	# Active checkpoint beacon ring
 	_cp_marker = _add_mesh_part(_active_root, _torus_mesh(5.2, 6.2, 16, 8), orange, _rally_pts[0] + Vector3(0, 5.5, 0), Vector3(90, 0, 0))
+	# Batch static cafe & hub architecture + occluders inside solid diner back wall & Drive-In screen
+	var skip_cafe: Array = [_slot_lamp]
+	for an: Dictionary in _anim_nodes:
+		skip_cafe.append(an["node"])
+	DesertHubBase.batch_static_meshes(cafe, skip_cafe)
+	DesertHubBase._add_box_occluder(cafe, Vector3(19.0, 5.8, 0.45), Vector3(0.0, 3.0, -6.5))
+	DesertHubBase._add_box_occluder(cafe, Vector3(15.6, 8.4, 0.5), Vector3(0.0, 7.6, 26.0))
+	var skip_s: Array = [cafe, _cp_marker]
+	for dl in _drag_lights:
+		skip_s.append(dl)
+	for an: Dictionary in _anim_nodes:
+		skip_s.append(an["node"])
+	DesertHubBase.batch_static_meshes(_active_root, skip_s)
 	_cp_marker.visible = false
 
 	# 3 animated AI rally buggies orbiting the loop (chassis + rollcage + 4 wheels)

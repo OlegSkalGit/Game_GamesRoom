@@ -66,6 +66,7 @@ var _labyrinth_visible: bool = true
 var _lava_visible: bool = false
 var _asteroid_visible: bool = false
 var _casino_culled_in_maze: bool = false
+var _casino_far_culled: bool = false
 var _sg_singleton: Node
 var _peak_sky_y: float = 0.0
 
@@ -220,7 +221,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		if in_asteroid and is_instance_valid(casino_room):
 			casino_room.visible = false
 			casino_room.set_process(false)
-		elif not in_asteroid and is_instance_valid(casino_room) and not _casino_culled_in_maze:
+		elif not in_asteroid and is_instance_valid(casino_room) and not _casino_culled_in_maze and not _casino_far_culled:
 			casino_room.visible = true
 			casino_room.set_process(true)
 
@@ -256,8 +257,9 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		want_casino_cull = false
 	if is_instance_valid(casino_room) and want_casino_cull != _casino_culled_in_maze:
 		_casino_culled_in_maze = want_casino_cull
-		casino_room.visible = not want_casino_cull
-		casino_room.set_process(not want_casino_cull)
+		var show_cas := (not _casino_culled_in_maze) and (not _casino_far_culled) and (not in_asteroid)
+		casino_room.visible = show_cas
+		casino_room.set_process(show_cas)
 
 	# 3. Inside windowless Casino Basement (X:-19.6..19.6, Z:-8.6..8.6, Y<3.65) or enclosed LabStairTunnel,
 	#    hide heavy outdoor trees/foliage/track/sun-shadows while leaving outdoor meadows untouched!
@@ -296,6 +298,13 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 			if is_instance_valid(wildlife):
 				wildlife.visible = fl_vis
 				wildlife.set_process(fl_vis)
+		var want_cas_far := r_xz > 460.0 and p_pos.y < 55.0
+		if want_cas_far != _casino_far_culled:
+			_casino_far_culled = want_cas_far
+			if is_instance_valid(casino_room):
+				var show_cas_f := (not _casino_culled_in_maze) and (not _casino_far_culled)
+				casino_room.visible = show_cas_f
+				casino_room.set_process(show_cas_f)
 		var want_dug := is_instance_valid(desert_manager) and desert_manager.is_player_underground_desert(p_pos)
 		if want_dug != _desert_ug_culled:
 			_desert_ug_culled = want_dug
@@ -1587,9 +1596,11 @@ func _build_lakes_and_rocks() -> void:
 	if rock_c_mesh and rc_tfs.size() > 0:
 		_rock_mms.append_array(_populate_chunked_mm("RockC", rock_c_mesh, null, rc_tfs, true, 100.0, 135.0, 6, true))
 
-	# Fallen mossy dead tree trunks (pre-decimated in Blender)
+	# Fallen mossy dead tree trunks (weld dense vertices safely while preserving bark UVs & normals)
 	var trunk_mesh := _extract_merged_mesh("res://assets/models/generated/dead_tree_trunk.glb")
-	if trunk_mesh == null:
+	if trunk_mesh:
+		trunk_mesh = _decimate_mesh_grid(trunk_mesh, 0.08)
+	else:
 		var trunk_raw := _extract_merged_mesh("res://assets/models/dead_tree_trunk/dead_tree_trunk.gltf")
 		trunk_mesh = _decimate_mesh_grid(trunk_raw, 0.16) if trunk_raw else null
 	_enforce_solid_cull_back(trunk_mesh)

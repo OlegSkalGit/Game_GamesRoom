@@ -114,6 +114,21 @@ func _build_architecture() -> void:
 		var bp := Vector3(-790.0 + cos(ba) * 145.0, 32.0, sin(ba) * 145.0)
 		_add_mesh_part(_active_root, _cyl_mesh(0.18, 0.26, 4.5, 6), carbon, bp + Vector3(0, 2.25, 0))
 		_add_lamp_orb(_active_root, bp + Vector3(0, 4.7, 0), Color(1.0, 0.48, 0.10), 0.32, 3.4)
+	# Batch static UFO, airlock, camp, and radar pedestals + solid occluders
+	DesertHubBase.batch_static_meshes(ufo)
+	DesertHubBase._add_box_occluder(ufo, Vector3(26.0, 3.8, 26.0), Vector3(0.0, 0.2, 0.0))
+	DesertHubBase.batch_static_meshes(hatch)
+	DesertHubBase.batch_static_meshes(camp)
+	DesertHubBase._add_box_occluder(camp, Vector3(10.5, 4.0, 0.35), Vector3(0.0, 2.0, -2.95))
+	DesertHubBase._add_box_occluder(camp, Vector3(0.35, 4.0, 5.8), Vector3(5.35, 2.0, 0.0))
+	var skip_w: Array = [ufo, hatch, camp, _drone_node]
+	for rp in _radar_pivs:
+		skip_w.append(rp)
+	for cn in _core_nodes.values():
+		skip_w.append(cn)
+	for an: Dictionary in _anim_nodes:
+		skip_w.append(an["node"])
+	DesertHubBase.batch_static_meshes(_active_root, skip_w)
 
 
 func _build_interactives() -> void:

@@ -136,6 +136,13 @@ func _build_architecture() -> void:
 		_add_mesh_part(_active_root, _box_mesh(Vector3(0.45, 3.6, 0.45)), wood_dark, pb - Vector3(0, 1.8, 0))
 		var cab := _add_mesh_part(_active_root, _box_mesh(Vector3(0.14, 0.14, pa.distance_to(pb))), rust, (pa + pb) * 0.5)
 		cab.look_at(pb, Vector3.UP)
+	# Batch static town/bridge/depot structures + occluders inside solid canyon buildings/mesas
+	DesertHubBase.batch_static_meshes(saloon)
+	DesertHubBase._add_box_occluder(saloon, Vector3(15.2, 7.6, 0.35), Vector3(0.0, 3.8, -4.8))
+	DesertHubBase.batch_static_meshes(shf)
+	DesertHubBase.batch_static_meshes(wt)
+	DesertHubBase.batch_static_meshes(bridge)
+	DesertHubBase.batch_static_meshes(depot)
 
 
 func _build_props_mm() -> void:

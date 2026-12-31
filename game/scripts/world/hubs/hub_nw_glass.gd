@@ -76,6 +76,7 @@ func _build_architecture() -> void:
 	_add_beam(obs, Vector3(0.0, 18.0, 0.0), 175.0, 1.8, 5.8, Color(0.76, 0.56, 1.0), 0.30)
 	_add_light_anchor(Vector3(-1510.0, oy + 6.0, -1510.0), Color(0.78, 0.52, 1.0), 5.0, 28.0)
 	_add_light_anchor(Vector3(-1510.0, oy + 20.0, -1510.0), Color(0.72, 0.44, 1.0), 4.6, 42.0)
+	DesertHubBase.batch_static_meshes(obs, [orrery])
 
 	# Octagonal Brass-Framed Mirror Labyrinth (4 wide doorway gaps between glass walls)
 	var my := DesertMath.sample_desert_height(-1380.0, -1380.0)
@@ -134,6 +135,7 @@ func _build_architecture() -> void:
 		beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 		beam.visible = _prisms_ok[i]
 		_prism_beams.append(beam)
+	DesertHubBase.batch_static_meshes(mz)
 
 
 func _build_props_mm() -> void:

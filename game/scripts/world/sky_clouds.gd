@@ -92,6 +92,13 @@ var _super_cap_mat: StandardMaterial3D
 var _comet_mat: ShaderMaterial
 var _comet_tail_mat: ShaderMaterial
 var _comet_mist_mat: ShaderMaterial
+var _comet_mesh_hi: Mesh
+var _comet_mesh_lo: Mesh
+var _tail_mesh_hi: Mesh
+var _tail_mesh_lo: Mesh
+var _puff_mesh_hi: Mesh
+var _puff_mesh_lo: Mesh
+var _far_sky_lod: bool = false
 var _puff_tfs: Array[Transform3D] = []
 var _balloon_indices: Array[int] = []
 var _comet_indices: Array[int] = []
@@ -1210,6 +1217,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_basket_mm = MultiMeshInstance3D.new()
 	_basket_mm.name = "BalloonBasketsMultiMesh"
 	_basket_mm.multimesh = bask_mm
+	_basket_mm.visibility_range_end = 460.0
 	_basket_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_basket_mm)
 
@@ -1300,6 +1308,11 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	var puff_m := SphereMesh.new()
 	puff_m.radius = 1.0; puff_m.height = 1.65; puff_m.radial_segments = 12; puff_m.rings = 6
 	puff_m.material = _cloud_mat
+	_puff_mesh_hi = puff_m
+	var puff_lo := SphereMesh.new()
+	puff_lo.radius = 1.0; puff_lo.height = 1.65; puff_lo.radial_segments = 8; puff_lo.rings = 4
+	puff_lo.material = _cloud_mat
+	_puff_mesh_lo = puff_lo
 	var p_mm := MultiMesh.new()
 	p_mm.transform_format = MultiMesh.TRANSFORM_3D
 	p_mm.use_colors = true
@@ -1329,6 +1342,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_beacon_halo_mm = MultiMeshInstance3D.new()
 	_beacon_halo_mm.name = "SkyParkourBeaconsMultiMesh"
 	_beacon_halo_mm.multimesh = bh_mm
+	_beacon_halo_mm.visibility_range_end = 260.0
 	_beacon_halo_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_beacon_halo_mm)
 
@@ -1358,6 +1372,11 @@ void fragment() {
 	var comet_core_m := SphereMesh.new()
 	comet_core_m.radius = 1.0; comet_core_m.height = 1.1; comet_core_m.radial_segments = 10; comet_core_m.rings = 5
 	comet_core_m.material = _comet_mat
+	_comet_mesh_hi = comet_core_m
+	var comet_core_lo := SphereMesh.new()
+	comet_core_lo.radius = 1.0; comet_core_lo.height = 1.1; comet_core_lo.radial_segments = 6; comet_core_lo.rings = 3
+	comet_core_lo.material = _comet_mat
+	_comet_mesh_lo = comet_core_lo
 	var cm_mm := MultiMesh.new()
 	cm_mm.transform_format = MultiMesh.TRANSFORM_3D
 	cm_mm.use_colors = true
@@ -1371,8 +1390,12 @@ void fragment() {
 
 	_comet_tail_mat = ShaderMaterial.new()
 	_comet_tail_mat.shader = load(COMET_TAIL_SHADER_PATH)
-	var comet_tail_m := _build_comet_tail_mesh()
+	var comet_tail_m := _build_comet_tail_mesh(8, 5, 2)
 	comet_tail_m.surface_set_material(0, _comet_tail_mat)
+	_tail_mesh_hi = comet_tail_m
+	var comet_tail_lo := _build_comet_tail_mesh(3, 4, 1)
+	comet_tail_lo.surface_set_material(0, _comet_tail_mat)
+	_tail_mesh_lo = comet_tail_lo
 	var ct_mm := MultiMesh.new()
 	ct_mm.transform_format = MultiMesh.TRANSFORM_3D
 	ct_mm.use_colors = true
@@ -1924,28 +1947,26 @@ func _build_highest_comet_ufo() -> void:
 	_comet_ufo_root.add_child(ub)
 
 
-func _build_comet_tail_mesh() -> ArrayMesh:
+func _build_comet_tail_mesh(rings: int = 8, segs: int = 5, layers: int = 2) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const RINGS := 8
-	const SEGS := 5
-	for layer_idx: int in range(2):
+	for layer_idx: int in range(layers):
 		var layer_f := float(layer_idx)
 		var ring_verts: Array[Array] = []
-		for ri: int in range(RINGS + 1):
-			var y := float(ri) / float(RINGS)
+		for ri: int in range(rings + 1):
+			var y := float(ri) / float(rings)
 			var rad: float = lerpf(0.68, 0.06, pow(y, 0.62)) if layer_idx == 0 else lerpf(0.92, 0.34, pow(y, 0.76))
 			var row: Array[Vector3] = []
-			for si: int in range(SEGS + 1):
-				var a := float(si) / float(SEGS) * TAU
+			for si: int in range(segs + 1):
+				var a := float(si) / float(segs) * TAU
 				row.append(Vector3(cos(a) * rad, y, sin(a) * rad))
 			ring_verts.append(row)
-		for ri: int in range(RINGS):
-			var y0 := float(ri) / float(RINGS)
-			var y1 := float(ri + 1) / float(RINGS)
-			for si: int in range(SEGS):
-				var u0 := float(si) / float(SEGS)
-				var u1 := float(si + 1) / float(SEGS)
+		for ri: int in range(rings):
+			var y0 := float(ri) / float(rings)
+			var y1 := float(ri + 1) / float(rings)
+			for si: int in range(segs):
+				var u0 := float(si) / float(segs)
+				var u1 := float(si + 1) / float(segs)
 				var p00: Vector3 = ring_verts[ri][si]
 				var p10: Vector3 = ring_verts[ri][si + 1]
 				var p01: Vector3 = ring_verts[ri + 1][si]
@@ -2398,11 +2419,30 @@ func set_frozen(frozen: bool) -> void:
 			_ufo_saucer_body.constant_linear_velocity = Vector3.ZERO
 
 
+func _update_far_sky_lod(ref_p: Vector3) -> void:
+	var r2 := ref_p.x * ref_p.x + ref_p.z * ref_p.z
+	var want_lo := _far_sky_lod
+	if r2 > 500.0 * 500.0 and ref_p.y < 120.0:
+		want_lo = true
+	elif r2 < 440.0 * 440.0 or ref_p.y >= 135.0:
+		want_lo = false
+	if want_lo == _far_sky_lod:
+		return
+	_far_sky_lod = want_lo
+	if _comet_mm and _comet_mm.multimesh:
+		_comet_mm.multimesh.mesh = _comet_mesh_lo if want_lo else _comet_mesh_hi
+	if _comet_tail_mm and _comet_tail_mm.multimesh:
+		_comet_tail_mm.multimesh.mesh = _tail_mesh_lo if want_lo else _tail_mesh_hi
+	if _puff_mm and _puff_mm.multimesh:
+		_puff_mm.multimesh.mesh = _puff_mesh_lo if want_lo else _puff_mesh_hi
+
+
 func _physics_process(delta: float) -> void:
 	if not visible or _minigame_frozen:
 		return
 	_anim_t += delta
 	var ref_p := _player.global_position if is_instance_valid(_player) else Vector3(0.0, 6.0, 0.0)
+	_update_far_sky_lod(ref_p)
 	if ref_p.y < 18.0:
 		var r_xz2 := ref_p.x * ref_p.x + ref_p.z * ref_p.z
 		var iv := 0.10 if r_xz2 > 550.0 * 550.0 else 0.065

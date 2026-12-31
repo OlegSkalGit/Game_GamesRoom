@@ -135,8 +135,8 @@ static func get_prickly_pear_mesh() -> ArrayMesh:
 	if _mesh_cache.has("prickly_pear"):
 		return _mesh_cache["prickly_pear"] as ArrayMesh
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pad_base := SphereMesh.new(); pad_base.radius = 0.36; pad_base.height = 0.90; pad_base.radial_segments = 9; pad_base.rings = 5
-	var fruit_m := SphereMesh.new(); fruit_m.radius = 0.085; fruit_m.height = 0.17; fruit_m.radial_segments = 6; fruit_m.rings = 4
+	var pad_base := SphereMesh.new(); pad_base.radius = 0.36; pad_base.height = 0.90; pad_base.radial_segments = 7; pad_base.rings = 4
+	var fruit_m := SphereMesh.new(); fruit_m.radius = 0.085; fruit_m.height = 0.17; fruit_m.radial_segments = 5; fruit_m.rings = 3
 	var col_glaucous := Color(0.18, 0.31, 0.14)
 	var col_edge := Color(0.24, 0.38, 0.17)
 	var col_fruit := Color(0.68, 0.10, 0.16)
@@ -181,8 +181,8 @@ static func get_thorn_bush_mesh() -> ArrayMesh:
 	if _mesh_cache.has("thorn_bush"):
 		return _mesh_cache["thorn_bush"] as ArrayMesh
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var twig := CylinderMesh.new(); twig.top_radius = 0.018; twig.bottom_radius = 0.048; twig.height = 0.95; twig.radial_segments = 5; twig.rings = 1
-	var tuft := SphereMesh.new(); tuft.radius = 0.24; tuft.height = 0.26; tuft.radial_segments = 6; tuft.rings = 4
+	var twig := CylinderMesh.new(); twig.top_radius = 0.018; twig.bottom_radius = 0.048; twig.height = 0.95; twig.radial_segments = 4; twig.rings = 1
+	var tuft := SphereMesh.new(); tuft.radius = 0.24; tuft.height = 0.26; tuft.radial_segments = 5; tuft.rings = 3
 	var col_wood := Color(0.24, 0.16, 0.10)
 	var col_leaf := Color(0.26, 0.30, 0.12)
 	var col_dry := Color(0.38, 0.30, 0.14)
@@ -239,6 +239,22 @@ static func get_agave_mesh() -> ArrayMesh:
 	_append_mesh(st, stalk, Transform3D(Basis.IDENTITY, Vector3(0, 1.15, 0)), Color(0.56, 0.50, 0.30))
 	var mesh := st.commit()
 	_mesh_cache["agave"] = mesh
+	return mesh
+
+
+static func _get_driftwood_mesh() -> ArrayMesh:
+	if _mesh_cache.has("driftwood"):
+		return _mesh_cache["driftwood"] as ArrayMesh
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col_b := Color(0.92, 0.88, 0.82)
+	var c0 := CylinderMesh.new(); c0.top_radius = 0.16; c0.bottom_radius = 0.28; c0.height = 3.2; c0.radial_segments = 7; c0.rings = 2
+	_append_mesh(st, c0, Transform3D(Basis.from_euler(Vector3(0.06, 0.0, 0.04)), Vector3.ZERO), col_b)
+	var b1 := CylinderMesh.new(); b1.top_radius = 0.06; b1.bottom_radius = 0.14; b1.height = 1.45; b1.radial_segments = 5; b1.rings = 1
+	_append_mesh(st, b1, Transform3D(Basis.from_euler(Vector3(0.55, 0.4, 0.72)), Vector3(0.32, 0.55, 0.18)), col_b)
+	var b2 := CylinderMesh.new(); b2.top_radius = 0.05; b2.bottom_radius = 0.11; b2.height = 1.15; b2.radial_segments = 5; b2.rings = 1
+	_append_mesh(st, b2, Transform3D(Basis.from_euler(Vector3(-0.48, 0.2, -0.68)), Vector3(-0.28, -0.42, -0.14)), col_b)
+	var mesh := st.commit()
+	_mesh_cache["driftwood"] = mesh
 	return mesh
 
 
@@ -814,7 +830,7 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 			sk.scale = Vector3.ONE * rng.randf_range(0.75, 1.15)
 			parent.add_child(sk)
 	if hub_id in ["se", "sw"]:
-		var dw_m := _find_glb_mesh("res://assets/models/generated/dead_tree_trunk.glb")
+		var dw_m := _get_driftwood_mesh()
 		if dw_m:
 			var dw_tfs: Array[Transform3D] = []
 			for di in range(8):

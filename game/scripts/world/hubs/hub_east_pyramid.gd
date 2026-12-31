@@ -117,9 +117,13 @@ func _build_architecture() -> void:
 			_add_mesh_part(_active_root, _box_mesh(Vector3(3.2, 1.2, 3.2)), stone_dark, Vector3(cx, cy + 13.4, cz))
 	for cz: float in [-14.0, 14.0]:
 		_add_mesh_part(_active_root, _box_mesh(Vector3(96.0, 1.5, 3.0)), stone_dark, Vector3(625.0, 38.4, cz))
-	# Batch static pyramid, sphinx, and colonnade meshes (preserves rotating obelisks & sphinx door!)
+	# Batch static pyramid, sphinx, and colonnade meshes + solid occluders inside Pyramid & Sphinx!
 	DesertHubBase.batch_static_meshes(pyr)
+	DesertHubBase._add_box_occluder(pyr, Vector3(118.0, 12.0, 118.0), Vector3(0.0, 6.0, 0.0))
+	DesertHubBase._add_box_occluder(pyr, Vector3(82.0, 20.0, 82.0), Vector3(0.0, 22.0, 0.0))
+	DesertHubBase._add_box_occluder(pyr, Vector3(44.0, 16.0, 44.0), Vector3(0.0, 40.0, 0.0))
 	DesertHubBase.batch_static_meshes(sphinx, [_sphinx_door])
+	DesertHubBase._add_box_occluder(sphinx, Vector3(16.0, 10.0, 15.0), Vector3(0.0, 7.2, 0.0))
 	var skip_e: Array = [pyr, sphinx]
 	for pv in _obelisk_pivs:
 		skip_e.append(pv)

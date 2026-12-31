@@ -845,6 +845,18 @@ static func _collect_static_batch_candidates(node: Node, skip_set: Dictionary, o
 			_collect_static_batch_candidates(ch, skip_set, out)
 
 
+static func _add_box_occluder(parent: Node3D, sz: Vector3, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> OccluderInstance3D:
+	var oi := OccluderInstance3D.new()
+	var bo := BoxOccluder3D.new()
+	bo.size = sz
+	oi.occluder = bo
+	oi.position = pos
+	if rot_deg != Vector3.ZERO:
+		oi.rotation_degrees = rot_deg
+	parent.add_child(oi)
+	return oi
+
+
 static func _make_matte(folder: String, tint: Color, uv_scale: Vector3 = Vector3.ONE, rough: float = 0.92, triplanar: bool = false, nor_scale: float = 0.90) -> StandardMaterial3D:
 	# Detaches glossy source roughness/metal maps (travertine/painted_plaster) so desert stone & walls stay truly matte
 	var key := "m|%s|%s|%.3f,%.3f,%.3f|%.3f|%d|%.3f" % [

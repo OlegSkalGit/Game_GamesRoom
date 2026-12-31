@@ -277,10 +277,14 @@ func _build_structure() -> void:
 			body.add_child(wcs)
 
 		_add_part(body, cab_shell_mesh, Vector3.ZERO, cmat, Vector3.ZERO, true)
-		_add_part(body, fm, Vector3(0.0, -0.07, 0.0), cab_floor_mat, Vector3.ZERO, false)
-		_add_part(body, bench_m, Vector3(0.0, 0.17, -0.52), deck_wood, Vector3.ZERO, false)
-		_add_part(body, cab_posts_mesh, Vector3.ZERO, gold_mat, Vector3.ZERO, false)
-		_add_part(body, cab_struts_mesh, Vector3.ZERO, rod_mat, Vector3.ZERO, false)
+		var fl_mi := _add_part(body, fm, Vector3(0.0, -0.07, 0.0), cab_floor_mat, Vector3.ZERO, false)
+		fl_mi.visibility_range_end = 400.0
+		var bn_mi := _add_part(body, bench_m, Vector3(0.0, 0.17, -0.52), deck_wood, Vector3.ZERO, false)
+		bn_mi.visibility_range_end = 360.0
+		var po_mi := _add_part(body, cab_posts_mesh, Vector3.ZERO, gold_mat, Vector3.ZERO, false)
+		po_mi.visibility_range_end = 360.0
+		var st_mi := _add_part(body, cab_struts_mesh, Vector3.ZERO, rod_mat, Vector3.ZERO, false)
+		st_mi.visibility_range_end = 360.0
 		var lan_mi := _add_part(body, l_sph, Vector3(0.0, HANGER_LEN - 0.22, 0.0), _cabin_lantern_mat, Vector3.ZERO, false)
 		lan_mi.visibility_range_end = 150.0
 
