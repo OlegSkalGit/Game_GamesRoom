@@ -612,9 +612,9 @@ func _apply_visual_state(rate: float) -> void:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
 		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
 		var ug_amb_col := Color(0.42, 0.14, 0.06) if in_lava else Color(0.28, 0.32, 0.40)
-		var surf_amb_col := Color(0.10, 0.12, 0.17).lerp(Color(0.46, 0.50, 0.62), desert_night_k)
+		var surf_amb_col := Color(0.10, 0.12, 0.17).lerp(Color(0.58, 0.56, 0.62), desert_night_k)
 		env.ambient_light_color = surf_amb_col.lerp(ug_amb_col, ug_t)
-		var target_desert_night_e := maxf(base_amb_e, 1.38 if low_gi else 1.15)
+		var target_desert_night_e := maxf(base_amb_e, 1.62 if low_gi else 1.32)
 		var surf_amb_e := lerpf(base_amb_e, target_desert_night_e, desert_night_k)
 		env.ambient_light_energy = lerpf(surf_amb_e, target_ug_amb_e, ug_t)
 		if ml and desert_night_k > 0.001:

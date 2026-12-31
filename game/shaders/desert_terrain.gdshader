@@ -110,16 +110,15 @@ void fragment() {
 
 	vec3 n_ws_pert = vec3(0.0);
 	if (detail_fade > 0.04) {
-		vec2 sn = (texture(sand_nor, uv_fine).xy * 2.0 - 1.0) * 0.26;
+		vec2 sn = (texture(sand_nor, uv_fine).xy * 2.0 - 1.0) * 0.08;
 		float rip_fade = (1.0 - slope_w) * (1.0 - salt_glass_w * 0.95) * (1.0 - basalt_w * 0.85) * exp(-cam_d * 0.015);
 		if (rip_fade > 0.02) {
-			// Domain-warped natural asymmetric desert wind ripples (crisp relief close-up, smooth far away)
+			// Gentle wind ripples: albedo modulation stays readable without flipping normals dark at low sun/moon
 			float warp = sin(p.x * 0.08 + p.y * 0.05) * 1.9 + cos(p.y * 0.11 - p.x * 0.06) * 1.2;
-			float rp = dot(p, vec2(0.86, 0.46)) + warp;
+			float rp = dot(p, vec2(0.86, 0.46)) * 2.2 + warp;
 			float s_rp = sin(rp);
-			float rip_d = cos(rp) * (0.26 + 0.09 * s_rp) * rip_fade;
-			// Brighten windward crests, shade slip-face troughs
-			s_col *= (1.0 + s_rp * 0.065 * rip_fade);
+			float rip_d = cos(rp) * (0.018 + 0.006 * s_rp) * rip_fade;
+			s_col *= (1.0 + s_rp * 0.045 * rip_fade);
 			n_ws_pert += vec3(sn.x + rip_d, 0.0, sn.y + rip_d * 0.54) * detail_fade;
 		} else {
 			n_ws_pert += vec3(sn.x, 0.0, sn.y) * detail_fade;
@@ -148,8 +147,8 @@ void fragment() {
 		base_col = mix(base_col, r_col, slope_w);
 		rough = mix(rough, 0.92, slope_w);
 		if (detail_fade > 0.04) {
-			vec2 rn = (texture(rock_nor, c_uv).xy * 2.0 - 1.0) * 0.52 * slope_w * detail_fade;
-			float ledge_d = cos(v_wpos.y * 1.25) * 0.16 * slope_w * detail_fade;
+			vec2 rn = (texture(rock_nor, c_uv).xy * 2.0 - 1.0) * 0.30 * slope_w * detail_fade;
+			float ledge_d = cos(v_wpos.y * 1.25) * 0.07 * slope_w * detail_fade;
 			n_ws_pert += vec3(rn.x, ledge_d, rn.y);
 		}
 	}
@@ -221,6 +220,10 @@ void fragment() {
 	}
 
 	if (length(n_ws_pert) > 0.0001) {
+		float n_len = length(n_ws_pert);
+		if (n_len > 0.10) {
+			n_ws_pert *= (0.10 / n_len);
+		}
 		vec3 n_ws = normalize(wn + n_ws_pert);
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_ws, 0.0)).xyz);
 	}
