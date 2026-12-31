@@ -217,9 +217,13 @@ func _textile_mat(albedo_tex: Texture2D, tint: Color, uv_scale: Vector3, rough: 
 	var key := "tex_%s_%s_%s_%s_%s" % [folder, tint, uv_scale, rough, albedo_tex.get_rid() if albedo_tex else 0]
 	if _mat_cache.has(key):
 		return _mat_cache[key] as StandardMaterial3D
-	var m := PbrMat.make(folder, tint, uv_scale, rough, 0.0, false, 0.75)
+	var m := PbrMat.make(folder, tint, uv_scale, rough, 0.0, false, 0.22)
 	if albedo_tex:
 		m.albedo_texture = albedo_tex
+	m.roughness_texture = null
+	m.metallic_texture = null
+	m.roughness = 0.96
+	m.metallic = 0.0
 	_mat_cache[key] = m
 	return m
 
@@ -234,22 +238,22 @@ func _make_woven_rug_texture() -> ImageTexture:
 			var border := minf(minf(nx, 1.0 - nx), minf(ny, 1.0 - ny))
 			var weave := sin(float(x) * 1.6) * sin(float(y) * 1.6) * 0.025
 			var diamond := absf(fmod(nx * 24.0, 1.0) - 0.5) + absf(fmod(ny * 24.0, 1.0) - 0.5)
-			var col := Color(0.24 + weave, 0.045, 0.060)
+			var col := Color(0.48 + weave, 0.10, 0.12)
 			if diamond < 0.22:
-				col = Color(0.29 + weave, 0.065, 0.075)
+				col = Color(0.56 + weave, 0.14, 0.15)
 			elif diamond > 0.68:
-				col = col.darkened(0.12)
+				col = col.darkened(0.14)
 			if (border > 0.025 and border < 0.036) or (border > 0.055 and border < 0.068):
-				col = Color(0.46, 0.36, 0.19)
+				col = Color(0.72, 0.56, 0.26)
 			elif border > 0.036 and border < 0.055:
-				col = Color(0.14, 0.03, 0.04)
+				col = Color(0.22, 0.05, 0.06)
 			var dist := Vector2(nx - 0.5, ny - 0.5).length()
 			if dist > 0.225 and dist < 0.236:
-				col = Color(0.46, 0.36, 0.19)
+				col = Color(0.72, 0.56, 0.26)
 			elif dist > 0.205 and dist <= 0.225:
-				col = Color(0.11, 0.13, 0.10)
+				col = Color(0.12, 0.20, 0.14)
 			elif dist <= 0.205:
-				col = Color(0.07 + weave, 0.14, 0.10)
+				col = Color(0.14 + weave, 0.30, 0.20)
 			img.set_pixel(x, y, col)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
@@ -302,8 +306,13 @@ func _build_arched_partition(x_pos: float, plaster_wall: Material, walnut_mat: M
 
 func _build_structure() -> void:
 	var stone_mat := _pbr_mat("travertine", Color(0.92, 0.88, 0.82), Vector3(0.45, 0.45, 0.45), 0.90, 0.0, true, 0.90)
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.84, 0.74, 0.64), Vector3(0.45, 0.45, 0.45), 0.78, 0.04, true, 0.85)
-	var plaster_wall := _pbr_mat("painted_plaster_wall", Color(0.22, 0.34, 0.26), Vector3(0.42, 0.42, 0.42), 0.98, 0.0, true, 0.80)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.84, 0.74, 0.64), Vector3(0.45, 0.45, 0.45), 0.64, 0.02, true, 0.28)
+	parquet_mat.roughness_texture = null
+	parquet_mat.metallic_texture = null
+	parquet_mat.roughness = 0.62
+	var plaster_wall := _pbr_mat("painted_plaster_wall", Color(0.22, 0.34, 0.26), Vector3(0.42, 0.42, 0.42), 0.98, 0.0, true, 0.28)
+	plaster_wall.roughness_texture = null
+	plaster_wall.roughness = 0.94
 	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.68, 0.52, 0.40), Vector3(0.55, 0.55, 0.55), 0.82, 0.04, true, 0.85)
 	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.42, 0.30, 0.22), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
 	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
@@ -741,7 +750,7 @@ func _build_basement_vault() -> void:
 	# 1) East Card Club (X:+5.2..+19.0)  2) Central Exhibition Hall with Tripods (X:-6.8..+5.2)
 	# 3) NW Wine Cellar (X:-19.5..-6.8, Z:-8.5..0)  4) SW Secret Bank Vault (X:-19.5..-6.8, Z:0..+8.5)
 	var stone_floor := _pbr_mat("marble_01", Color(0.42, 0.40, 0.38), Vector3(0.45, 0.45, 0.45), 0.68, 0.05, true, 0.85)
-	var gallery_floor := _pbr_mat("marble_01", Color(0.84, 0.81, 0.76), Vector3(0.45, 0.45, 0.45), 0.58, 0.08, true, 0.85)
+	var gallery_floor := _pbr_mat("marble_01", Color(0.56, 0.52, 0.46), Vector3(0.45, 0.45, 0.45), 0.62, 0.04, true, 0.35)
 	var vault_floor := _pbr_mat("marble_01", Color(0.24, 0.28, 0.32), Vector3(0.50, 0.50, 0.50), 0.60, 0.20, true, 0.85)
 	var plaster_dark := _pbr_mat("painted_plaster_wall", Color(0.28, 0.16, 0.14), Vector3(0.42, 0.42, 0.42), 0.98, 0.0, true, 0.85)
 	var gallery_wall := _pbr_mat("painted_plaster_wall", Color(0.22, 0.28, 0.34), Vector3(0.42, 0.42, 0.42), 0.94, 0.0, true, 0.85)
@@ -1005,9 +1014,9 @@ func _build_basement_vault() -> void:
 		var bl := OmniLight3D.new()
 		bl.position = lp + Vector3(0, -0.42, 0)
 		bl.light_color = ls[1]
-		bl.light_energy = float(ls[2]) * 1.40
-		bl.omni_range = 16.0
-		bl.omni_attenuation = 1.12
+		bl.light_energy = float(ls[2]) * 0.68
+		bl.omni_range = 15.0
+		bl.omni_attenuation = 1.65
 		bl.shadow_bias = 0.045
 		bl.shadow_blur = 1.5
 		bl.shadow_enabled = false
@@ -1232,13 +1241,16 @@ func _build_retro_console_table(dark_walnut: Material, bronze_mat: Material, gol
 func _build_mansard() -> void:
 	# Grand East Staircase ascending from Y=+0.06 to Mansard Roof Loft at Y=+6.80, plus Attic Observatory & West Balcony
 	var stone_mat := _pbr_mat("travertine", Color(0.92, 0.88, 0.82), Vector3(0.50, 0.50, 0.50), 0.88, 0.0, true, 0.90)
-	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.80, 0.68, 0.56), Vector3(0.45, 0.45, 0.45), 0.80, 0.04, true, 0.85)
-	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.64, 0.49, 0.37), Vector3(0.55, 0.55, 0.55), 0.84, 0.04, true, 0.85)
-	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.40, 0.28, 0.20), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.85)
+	var parquet_mat := _pbr_mat("herringbone_parquet", Color(0.80, 0.68, 0.56), Vector3(0.45, 0.45, 0.45), 0.64, 0.02, true, 0.28)
+	parquet_mat.roughness_texture = null
+	parquet_mat.metallic_texture = null
+	parquet_mat.roughness = 0.62
+	var walnut_mat := _pbr_mat("american_walnut_veneer", Color(0.64, 0.49, 0.37), Vector3(0.55, 0.55, 0.55), 0.84, 0.04, true, 0.45)
+	var dark_walnut := _pbr_mat("american_walnut_veneer", Color(0.40, 0.28, 0.20), Vector3(0.55, 0.55, 0.55), 0.88, 0.04, true, 0.45)
 	var roof_slate := _pbr_mat("roof_slate", Color(0.82, 0.84, 0.88), Vector3(0.45, 0.45, 0.45), 0.95, 0.04, true, 1.0)
 	var bronze_mat := _pbr_mat("bronze_brushed", Color(0.92, 0.84, 0.72), Vector3(2.0, 2.0, 1.0), 1.0, 0.92, false, 0.75)
 	var leather_mat := _pbr_mat("leather_fine", Color(0.54, 0.26, 0.21), Vector3(2.0, 2.0, 1.0), 0.82)
-	var runner_mat := _textile_mat(null, Color(0.88, 0.82, 0.84), Vector3(2.5, 8.0, 1.0), 1.0, "velvet_crimson")
+	var runner_mat := _textile_mat(null, Color(0.46, 0.14, 0.16), Vector3(2.5, 8.0, 1.0), 1.0, "velvet_crimson")
 	var glass_mat := _glass_pbr("glass_pane", Color(0.80, 0.90, 0.96, 0.22), Vector3(2.0, 2.0, 1.0), 0.85, 0.12, 0.85)
 	var shade_mat := _mat(Color(1.0, 0.90, 0.72), 0.35, 0.0, Color(1.0, 0.80, 0.50), 0.95)
 
@@ -1378,7 +1390,8 @@ func _build_mansard() -> void:
 		ml.light_energy = 3.45
 		ml.omni_range = 18.0
 		ml.omni_attenuation = 1.12
-		ml.shadow_bias = 0.045
+		ml.shadow_bias = 0.085
+		ml.shadow_normal_bias = 1.6
 		ml.shadow_blur = 1.5
 		add_child(ml)
 
@@ -1831,7 +1844,7 @@ func _build_all_paintings() -> void:
 			"viewport": vp,
 			"plaque_lbl": lbl3d
 		})
-		_preview_drawer_nodes.append({"drawer": drawer, "vp": vp, "y": float(spec["pos"].y)})
+		_preview_drawer_nodes.append({"drawer": drawer, "vp": vp, "y": float(spec["pos"].y), "pos": spec["pos"]})
 
 
 func _build_roof_searchlights() -> void:
@@ -2317,7 +2330,10 @@ func _process(delta: float) -> void:
 	if not is_equal_approx(_vault_door_open_t, target_open):
 		_vault_door_open_t = move_toward(_vault_door_open_t, target_open, delta * 0.85)
 		_apply_vault_door_positions()
-	if _roulette_wheel:
+	var cam_chk := get_viewport().get_camera_3d()
+	var near_casino := (cam_chk == null) or (cam_chk.global_position.distance_squared_to(global_position) < 8100.0)
+	var want_roulette_tick := near_casino or _roulette_spinning
+	if _roulette_wheel and want_roulette_tick:
 		if _roulette_spinning:
 			_roulette_spin_t += delta
 			var u := clampf(_roulette_spin_t / _roulette_spin_dur, 0.0, 1.0)
@@ -2443,9 +2459,14 @@ func _process(delta: float) -> void:
 		if inside_hall and _frame_counter % 3 == 0:
 			var count := _preview_drawer_nodes.size()
 			var start_i := (_frame_counter / 3) % count
+			var cam_fwd := -cam.global_transform.basis.z
 			for step_i: int in range(mini(4, count)):
 				var item: Dictionary = _preview_drawer_nodes[(start_i + step_i) % count]
 				if absf(local_cam.y - float(item.get("y", 2.0))) < 5.2:
+					var p_rel: Vector3 = item.get("pos", local_cam)
+					var to_p := p_rel - local_cam
+					if to_p.length_squared() > 2.25 and cam_fwd.dot(to_p.normalized()) < -0.25:
+						continue
 					var d: PaintingCanvasDrawer = item["drawer"]
 					var vp: SubViewport = item["vp"]
 					d.anim_t = _preview_time

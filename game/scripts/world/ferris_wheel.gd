@@ -85,13 +85,13 @@ func _commit_merged(parent: Node3D, st: SurfaceTool, mat: Material, node_name: S
 
 
 func _build_structure() -> void:
-	var pad_mat := _pbr_mat("concrete_clean", Color(0.68, 0.66, 0.62), Vector3(0.45, 0.45, 0.45), 0.96, 0.04, true)
+	var pad_mat := _pbr_mat("concrete_clean", Color(0.68, 0.66, 0.62), Vector3(3.0, 3.0, 1.0), 0.96, 0.04, false)
 	var steel_mat := _pbr_mat("steel_clean", Color(0.92, 0.88, 0.80), Vector3(2.0, 2.0, 1.0), 0.82, 0.86)
 	steel_mat.clearcoat_enabled = true; steel_mat.clearcoat = 0.25; steel_mat.clearcoat_roughness = 0.22
 	var red_steel := _pbr_mat("steel_brushed", Color(0.84, 0.18, 0.20), Vector3(2.0, 2.0, 1.0), 0.78, 0.56)
 	red_steel.clearcoat_enabled = true; red_steel.clearcoat = 0.45; red_steel.clearcoat_roughness = 0.18
 	var gold_mat := _pbr_mat("gold_polished", Color(1.0, 0.92, 0.74), Vector3(2.0, 2.0, 1.0), 0.78, 0.92)
-	var deck_wood := _pbr_mat("wood_planks_dirt", Color(0.82, 0.68, 0.52), Vector3(0.75, 0.75, 0.75), 0.94, 0.04, true)
+	var deck_wood := _pbr_mat("wood_planks_dirt", Color(0.82, 0.68, 0.52), Vector3(2.0, 1.5, 1.0), 0.94, 0.04, false)
 
 	# 1. Ground concrete pad & Steel A-Frame Support Towers (wide enough in +-Z so cabin & stairs clear!)
 	var base_body := StaticBody3D.new()

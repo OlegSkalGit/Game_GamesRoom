@@ -27,6 +27,7 @@ var ferris_wheel
 var sky_clouds
 var desert_manager: DesertHubManager
 var _valley_detail_culled: bool = false
+var _desert_ug_culled: bool = false
 var _reflection_probe: ReflectionProbe
 
 var _noise_hills: FastNoiseLite
@@ -49,6 +50,7 @@ var _weather_orb: MeshInstance3D
 var _desert_horizon: Node3D
 var _ocean_horizon: MeshInstance3D
 var _ocean_mat: ShaderMaterial
+var _ocean_opaque_mat: ShaderMaterial
 var _road_bulb_mat: StandardMaterial3D
 var _road_lanterns: Array[OmniLight3D] = []
 var _trail_clear_pts: PackedVector2Array = PackedVector2Array()
@@ -172,6 +174,8 @@ func _exit_tree() -> void:
 	_foliage_mats.clear()
 	_t3d_noise_tex = null
 	_ocean_mat = null
+	_ocean_opaque_mat = null
+	DesertHubBase.clear_mat_cache()
 	PbrMat.clear_cache()
 
 
@@ -241,7 +245,7 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 		var tun: Node3D = casino_room.get_lab_stair_tunnel()
 		if is_instance_valid(tun) and tun.visible != want_lab:
 			tun.visible = want_lab
-		casino_room.set_upper_floor_shadows_enabled(p_pos.y >= 4.5)
+		casino_room.set_upper_floor_shadows_enabled(absf(p_pos.x) < 28.0 and absf(p_pos.z) < 18.0 and p_pos.y >= 4.5 and p_pos.y < 24.0)
 
 	# 2. When deep inside dungeon past the stair tunnel bend (or inside Lava), hide CasinoRoom so ONLY active zone renders
 	#    LabStairTunnel remains visible independently so looking toward exit NEVER shows a black square!
@@ -292,6 +296,24 @@ func update_zone_visibility(p_pos: Vector3) -> void:
 			if is_instance_valid(wildlife):
 				wildlife.visible = fl_vis
 				wildlife.set_process(fl_vis)
+		var want_dug := is_instance_valid(desert_manager) and desert_manager.is_player_underground_desert(p_pos)
+		if want_dug != _desert_ug_culled:
+			_desert_ug_culled = want_dug
+			var ext_ok := not want_dug
+			if is_instance_valid(_ocean_horizon):
+				_ocean_horizon.visible = ext_ok
+			if is_instance_valid(sky_clouds):
+				sky_clouds.visible = ext_ok
+				sky_clouds.set_process(ext_ok)
+				sky_clouds.set_physics_process(ext_ok)
+			if is_instance_valid(desert_manager):
+				desert_manager.set_underground_desert_mode(want_dug)
+			if sky3d:
+				var sh_tier_d := int(ConfigManager.graphics.get("shadows", 1))
+				if sky3d.sun:
+					sky3d.sun.shadow_enabled = ext_ok and (sh_tier_d > 0) and (weather == null or weather.get_sun_y() > -0.02)
+				if sky3d.moon:
+					sky3d.moon.shadow_enabled = ext_ok and (sh_tier_d >= 3) and (weather != null and weather.get_sun_y() <= -0.02)
 	var cam := get_viewport().get_camera_3d() if get_viewport() else null
 	if cam:
 		var dist_scale := clampf(float(ConfigManager.graphics.get("view_distance", 0.65)), 0.35, 1.50)
@@ -316,10 +338,11 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 		if is_instance_valid(sh_n):
 			sh_n.visible = ext_vis and sh_on
 			sh_n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	if _sg_singleton == null:
-		_sg_singleton = get_node_or_null("/root/SimpleGrass")
-	if is_instance_valid(_sg_singleton) and bool(_sg_singleton.get("interactive")):
-		_sg_singleton.call("set_interactive", false)
+	if not ext_vis:
+		if _sg_singleton == null:
+			_sg_singleton = get_node_or_null("/root/SimpleGrass")
+		if is_instance_valid(_sg_singleton) and bool(_sg_singleton.get("interactive")):
+			_sg_singleton.call("set_interactive", false)
 	if is_instance_valid(_reed_mm):
 		_reed_mm.visible = ext_vis
 	if is_instance_valid(_weather_orb):
@@ -329,8 +352,9 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 	if is_instance_valid(desert_manager):
 		desert_manager.visible = ext_vis
 		desert_manager.set_process(ext_vis)
+		desert_manager.set_desert_suspended(not ext_vis)
 	if is_instance_valid(_ocean_horizon):
-		_ocean_horizon.visible = ext_vis
+		_ocean_horizon.visible = ext_vis and not _desert_ug_culled
 	if is_instance_valid(_reflection_probe):
 		_reflection_probe.visible = ext_vis
 	if is_instance_valid(race_track):
@@ -340,10 +364,12 @@ func _set_exterior_heavy_nodes(ext_vis: bool) -> void:
 	if is_instance_valid(ferris_wheel):
 		ferris_wheel.visible = ext_vis
 		ferris_wheel.set_process(ext_vis)
+		ferris_wheel.set_physics_process(ext_vis)
 	if is_instance_valid(sky_clouds):
-		sky_clouds.visible = ext_vis
-		sky_clouds.set_process(ext_vis)
-		sky_clouds.set_physics_process(ext_vis)
+		var sc_vis := ext_vis and not _desert_ug_culled
+		sky_clouds.visible = sc_vis
+		sky_clouds.set_process(sc_vis)
+		sky_clouds.set_physics_process(sc_vis)
 	if is_instance_valid(wildlife):
 		wildlife.visible = ext_vis
 		wildlife.set_process(ext_vis)
@@ -638,8 +664,8 @@ func _build_sky3d() -> void:
 	sky3d.fog_enabled = true
 	sky3d.sun_energy = 1.85
 	sky3d.skydome_energy = 1.25
-	sky3d.sky_contribution = 0.85
-	sky3d.ambient_energy = 0.48
+	sky3d.sky_contribution = 0.88
+	sky3d.ambient_energy = 0.62
 
 	if sky3d.sky:
 		sky3d.sky.atm_darkness = 0.08
@@ -1068,10 +1094,14 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 	const OCEAN_OUTER_R := 48000.0
 	const OCEAN_Y := 0.25
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_op := SurfaceTool.new()
+	st_op.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_sh := SurfaceTool.new()
+	st_sh.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var verts: Array[Vector2] = []
+	var offs: PackedFloat32Array = PackedFloat32Array()
+	var foams: PackedFloat32Array = PackedFloat32Array()
 	for ri in range(RAD_RINGS):
 		var u := float(ri) / float(RAD_RINGS - 1)
 		var r := lerpf(OCEAN_INNER_R, OCEAN_OUTER_R, pow(u, 2.55))
@@ -1081,12 +1111,15 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			var wp := ctr + dir * r
 			verts.append(wp)
 			var coast_r := _desert_coast_radius(dir)
-			var offshore_t := clampf((r - coast_r) / 480.0, 0.0, 1.0)
-			var foam_t := clampf(1.0 - absf(r - coast_r) / 55.0, 0.0, 1.0)
-			st.set_uv(Vector2(wp.x * 0.01, wp.y * 0.01))
-			st.set_normal(Vector3.UP)
-			st.set_color(Color(offshore_t, foam_t, 0.0, 1.0))
-			st.add_vertex(Vector3(wp.x, OCEAN_Y, wp.y))
+			offs.append(clampf((r - coast_r) / 480.0, 0.0, 1.0))
+			foams.append(clampf(1.0 - absf(r - coast_r) / 55.0, 0.0, 1.0))
+
+	var emit_ocean_tri := func(target_st: SurfaceTool, idx: int) -> void:
+		var wp := verts[idx]
+		target_st.set_uv(Vector2(wp.x * 0.01, wp.y * 0.01))
+		target_st.set_normal(Vector3.UP)
+		target_st.set_color(Color(offs[idx], foams[idx], 0.0, 1.0))
+		target_st.add_vertex(Vector3(wp.x, OCEAN_Y, wp.y))
 
 	var oasis_cut_r := DesertMath.OASIS_LAG_R + 58.0
 	for ri in range(RAD_RINGS - 1):
@@ -1101,29 +1134,43 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			var mid := (verts[i00] + verts[i01] + verts[i10] + verts[i11]) * 0.25
 			if mid.distance_to(DesertMath.OASIS_CENTER) < oasis_cut_r:
 				continue
-			st.add_index(i00)
-			st.add_index(i01)
-			st.add_index(i10)
-			st.add_index(i01)
-			st.add_index(i11)
-			st.add_index(i10)
+			var min_off := minf(minf(offs[i00], offs[i01]), minf(offs[i10], offs[i11]))
+			var dst_st := st_op if min_off >= 0.21 else st_sh
+			emit_ocean_tri.call(dst_st, i00)
+			emit_ocean_tri.call(dst_st, i01)
+			emit_ocean_tri.call(dst_st, i10)
+			emit_ocean_tri.call(dst_st, i01)
+			emit_ocean_tri.call(dst_st, i11)
+			emit_ocean_tri.call(dst_st, i10)
 
-	var ocean_shader := load("res://shaders/desert_water_shore.gdshader") as Shader
-	_ocean_mat = ShaderMaterial.new()
-	_ocean_mat.shader = ocean_shader
 	var w_rip := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
+	_ocean_mat = ShaderMaterial.new()
+	_ocean_mat.shader = load("res://shaders/desert_water_shore.gdshader") as Shader
+	_ocean_opaque_mat = ShaderMaterial.new()
+	_ocean_opaque_mat.shader = load("res://shaders/desert_water_opaque.gdshader") as Shader
 	if w_rip != null:
 		_ocean_mat.set_shader_parameter("normal_tex", w_rip)
 		_ocean_mat.set_shader_parameter("use_normal_tex", true)
-	var mesh := st.commit()
-	if mesh and mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, _ocean_mat)
+		_ocean_opaque_mat.set_shader_parameter("normal_tex", w_rip)
+		_ocean_opaque_mat.set_shader_parameter("use_normal_tex", true)
 
 	_ocean_horizon = MeshInstance3D.new()
 	_ocean_horizon.name = "OceanHorizon"
-	_ocean_horizon.mesh = mesh
+	var op_mesh := st_op.commit()
+	if op_mesh and op_mesh.get_surface_count() > 0:
+		op_mesh.surface_set_material(0, _ocean_opaque_mat)
+		_ocean_horizon.mesh = op_mesh
 	_ocean_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ocean_horizon)
+
+	var sh_mesh := st_sh.commit()
+	if sh_mesh and sh_mesh.get_surface_count() > 0:
+		sh_mesh.surface_set_material(0, _ocean_mat)
+		var sh_mi := MeshInstance3D.new()
+		sh_mi.name = "OceanHorizonShore"
+		sh_mi.mesh = sh_mesh
+		sh_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ocean_horizon.add_child(sh_mi)
 
 
 func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: Image, res: int) -> void:
@@ -2271,12 +2318,12 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		var sgt_mesh: Mesh = _extract_merged_mesh("res://assets/models/generated/grass_tuft.glb")
 		if sgt_mesh == null:
 			sgt_mesh = load("res://addons/simplegrasstextured/default_mesh.tres") as Mesh
+		var using_3d_tuft := (sgt_mesh != load("res://addons/simplegrasstextured/default_mesh.tres"))
 		var grass_mat := ShaderMaterial.new()
-		grass_mat.shader = load("res://shaders/interactive_plant.gdshader") as Shader
+		grass_mat.shader = load("res://shaders/interactive_plant_opaque.gdshader" if using_3d_tuft else "res://shaders/interactive_plant.gdshader") as Shader
 		grass_mat.set_shader_parameter("use_albedo_tex", true)
 		var tuft_diff := load("res://assets/textures/pbr_custom/grass_tuft/diff.png") as Texture2D
 		var tuft_nor := load("res://assets/textures/pbr_custom/grass_tuft/nor.png") as Texture2D
-		var using_3d_tuft := (sgt_mesh != load("res://addons/simplegrasstextured/default_mesh.tres"))
 		if tuft_diff:
 			grass_mat.set_shader_parameter("albedo_tex", tuft_diff)
 			grass_mat.set_shader_parameter("albedo_tint", Color(0.84, 0.92, 0.78))
@@ -2286,7 +2333,8 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 		if tuft_nor:
 			grass_mat.set_shader_parameter("use_normal_tex", true)
 			grass_mat.set_shader_parameter("normal_tex", tuft_nor)
-		grass_mat.set_shader_parameter("alpha_cutoff", 0.0 if using_3d_tuft else 0.44)
+		if not using_3d_tuft:
+			grass_mat.set_shader_parameter("alpha_cutoff", 0.44)
 		grass_mat.set_shader_parameter("mesh_height", 1.0)
 		grass_mat.set_shader_parameter("roughness_val", 0.74)
 		grass_mat.set_shader_parameter("bend_radius", 1.9)
@@ -2810,12 +2858,11 @@ func _make_grass_variety_mesh(tint_col: Color, blade_h: float, style: int) -> Ar
 				st.add_vertex(c + Vector3(cos(la - 0.5) * 0.06, 0.0, sin(la - 0.5) * 0.06))
 	st.generate_normals()
 	var m := st.commit()
-	var plant_shader := load("res://shaders/interactive_plant.gdshader") as Shader
+	var plant_shader := load("res://shaders/interactive_plant_opaque.gdshader") as Shader
 	if plant_shader and m.get_surface_count() > 0:
 		var sm := ShaderMaterial.new()
 		sm.shader = plant_shader
 		sm.set_shader_parameter("albedo_tint", tint_col)
-		sm.set_shader_parameter("alpha_cutoff", 0.0)
 		sm.set_shader_parameter("mesh_height", maxf(blade_h, 0.25))
 		sm.set_shader_parameter("bend_radius", 2.0)
 		sm.set_shader_parameter("bend_strength", 0.72)
@@ -2827,7 +2874,7 @@ func _make_grass_variety_mesh(tint_col: Color, blade_h: float, style: int) -> Ar
 
 
 func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
-	var plant_shader := load("res://shaders/interactive_plant.gdshader") as Shader
+	var plant_shader := load("res://shaders/interactive_plant_opaque.gdshader") as Shader
 	var stem_st := SurfaceTool.new()
 	stem_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bloom_st := SurfaceTool.new()
@@ -2900,7 +2947,6 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		var stem_m := ShaderMaterial.new()
 		stem_m.shader = plant_shader
 		stem_m.set_shader_parameter("albedo_tint", Color(0.18, 0.40, 0.14))
-		stem_m.set_shader_parameter("alpha_cutoff", 0.0)
 		stem_m.set_shader_parameter("mesh_height", max_h)
 		stem_m.set_shader_parameter("bend_radius", 2.0)
 		stem_m.set_shader_parameter("bend_strength", 0.72)
@@ -2912,7 +2958,6 @@ func _make_wildflower_mesh(bloom_col: Color, style: int) -> ArrayMesh:
 		var bloom_m := ShaderMaterial.new()
 		bloom_m.shader = plant_shader
 		bloom_m.set_shader_parameter("albedo_tint", bloom_col)
-		bloom_m.set_shader_parameter("alpha_cutoff", 0.0)
 		bloom_m.set_shader_parameter("mesh_height", max_h)
 		bloom_m.set_shader_parameter("bend_radius", 2.0)
 		bloom_m.set_shader_parameter("bend_strength", 0.74)
@@ -3069,8 +3114,8 @@ func _apply_graphics_settings() -> void:
 			sky3d.sun.directional_shadow_blend_splits = false
 			sky3d.sun.directional_shadow_max_distance = 205.0 * dist_scale
 			sky3d.sun.directional_shadow_fade_start = 0.85
-			sky3d.sun.shadow_bias = 0.032
-			sky3d.sun.shadow_normal_bias = 1.15
+			sky3d.sun.shadow_bias = 0.055
+			sky3d.sun.shadow_normal_bias = 1.65
 		if sky3d.moon:
 			sky3d.moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sky3d.moon.shadow_enabled = allow_ext_sh and (shadow_tier >= 3) and (weather != null and weather.get_sun_y() <= -0.02)

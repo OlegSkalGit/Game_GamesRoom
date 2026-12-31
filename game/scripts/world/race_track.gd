@@ -35,6 +35,7 @@ var player_track_s: float = 0.0
 var player_lat: float = 0.0
 var player_speed: float = 0.0
 var _race_elapsed: float = 0.0
+var _idle_ai_accum: float = 0.0
 static var _f1_tex_cache: Dictionary = {}
 
 
@@ -859,14 +860,16 @@ func _build_loop_neon_rings(lamp_positions: Array[Vector3]) -> void:
 	neon.emission = Color(0.18, 0.88, 1.0)
 	neon.emission_energy_multiplier = 2.6
 	var arch := TorusMesh.new(); arch.inner_radius = 6.0; arch.outer_radius = 6.38; arch.rings = 28; arch.ring_segments = 10
+	var arch_tfs: Array[Transform3D] = []
 	for i: int in range(frames.size()):
 		var f: Dictionary = frames[i]
 		if bool(f["is_loop"]) and i % 6 == 0:
-			var mi := MeshInstance3D.new(); mi.mesh = arch; mi.material_override = neon
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			var fw: Vector3 = f["fwd"]; var rt: Vector3 = f["right"]; var up: Vector3 = f["up"]
-			mi.transform = Transform3D(Basis(rt, fw, up), (f["pos"] as Vector3) + up * 2.8)
-			add_child(mi)
+			arch_tfs.append(Transform3D(Basis(rt, fw, up), (f["pos"] as Vector3) + up * 2.8))
+	if not arch_tfs.is_empty():
+		var arch_mm := _add_mm(arch, neon, arch_tfs)
+		arch_mm.name = "RaceTrackLoopNeonArches"
+		arch_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for lp: Vector3 in lamp_positions:
 		var l := OmniLight3D.new()
 		l.position = lp
@@ -883,8 +886,8 @@ func _build_pit_stop_station() -> void:
 	pit.position = Vector3(-16.0, 6.2, 72.0)
 	add_child(pit)
 
-	var concrete := PbrMat.make("concrete_clean", Color(0.84, 0.85, 0.88), Vector3(3.0, 3.0, 1.0), 0.90, 0.0, true, 0.75)
-	var steel := PbrMat.make("steel_brushed", Color(0.55, 0.58, 0.62), Vector3(2.0, 2.0, 1.0), 0.34, 0.88, true, 0.60)
+	var concrete := PbrMat.make("concrete_clean", Color(0.84, 0.85, 0.88), Vector3(3.0, 2.0, 1.0), 0.90, 0.0, false, 0.75)
+	var steel := PbrMat.make("steel_brushed", Color(0.55, 0.58, 0.62), Vector3(2.0, 2.0, 1.0), 0.34, 0.88, false, 0.60)
 	var red_mat := StandardMaterial3D.new(); red_mat.albedo_color = Color(0.84, 0.16, 0.14); red_mat.roughness = 0.24; red_mat.metallic = 0.45; red_mat.clearcoat_enabled = true
 
 	# Pit Canopy Shelter on North Side (shifted clear of Gantry Pillar at Z=-6.4)
@@ -1000,6 +1003,7 @@ func _build_pit_stop_station() -> void:
 			bmi.mesh = bulb_mesh
 			bmi.material_override = _tl_mats[k]
 			bmi.position = Vector3(-0.62, float(row["y"]), lz)
+			bmi.visibility_range_end = 220.0
 			pit.add_child(bmi)
 			(_tl_bulbs[k] as Array).append(bmi)
 
@@ -1373,7 +1377,7 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 				body_pivot.add_child(mi)
 				mi.transform = tf_loc
 			chassis_inst.free()
-			steer_wheel = build_f1_wheel_and_hands(body_col)
+			steer_wheel = build_f1_wheel_and_hands(body_col, with_headlights)
 			steer_wheel.name = "SteerWheelPivot"
 			steer_wheel.position = Vector3(0.0, 0.52, -0.50)
 			steer_wheel.rotation_degrees = Vector3(22.0, 0.0, 0.0)
@@ -1459,6 +1463,14 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 		wheel_pivots.append(wpiv)
 		wheel_spins.append(spin_piv)
 
+	if not with_headlights:
+		var stk_v: Array[Node] = [root]
+		while not stk_v.is_empty():
+			var vn: Node = stk_v.pop_back()
+			if vn is MeshInstance3D:
+				(vn as MeshInstance3D).visibility_range_end = 260.0
+			for vc in vn.get_children():
+				stk_v.append(vc)
 	root.set_meta("body_pivot", body_pivot)
 	root.set_meta("wheel_pivots", wheel_pivots)
 	root.set_meta("wheels", wheel_spins)
@@ -1466,7 +1478,7 @@ static func build_sports_car_mesh(body_col: Color, with_headlights: bool = false
 	return root
 
 
-static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96)) -> Node3D:
+static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96), with_hands: bool = true) -> Node3D:
 	var rig_script := preload("res://scripts/player/player_body_rig.gd")
 	var piv := Node3D.new()
 	var tex := _get_f1_textures()
@@ -1484,6 +1496,8 @@ static func build_f1_wheel_and_hands(accent_col: Color = Color(0.14, 0.48, 0.96)
 	disp_mat.emission_enabled = true; disp_mat.emission = Color(0.18, 0.94, 0.56); disp_mat.emission_energy_multiplier = 2.1
 	var disp_m := BoxMesh.new(); disp_m.size = Vector3(0.11, 0.055, 0.036)
 	_add_f1_part(piv, disp_m, disp_mat, Vector3(0.0, 0.015, 0.002))
+	if not with_hands:
+		return piv
 	var glove_mat := PbrMat.make("leather_fine", accent_col.darkened(0.18), Vector3(2.0, 2.0, 1.0), 0.56, 0.0)
 	var cuff_mat := StandardMaterial3D.new()
 	cuff_mat.albedo_color = Color(0.12, 0.14, 0.18); cuff_mat.roughness = 0.65
@@ -1704,6 +1718,19 @@ func _physics_process(delta: float) -> void:
 		for r in rivals:
 			_sync_rival_transform(r, 0.0)
 		return
+	if _race_mode == "idle" and not player_driving:
+		var cam := get_viewport().get_camera_3d() if get_viewport() else null
+		if cam:
+			var cp := cam.global_position
+			var in_casino := cp.y >= 4.4 and cp.y <= 21.0 and absf(cp.x) < 23.0 and absf(cp.z) < 13.0
+			if in_casino or Vector2(cp.x, cp.z).length_squared() > 90000.0:
+				_idle_ai_accum += delta
+				if _idle_ai_accum < 0.25:
+					return
+				delta = _idle_ai_accum
+				_idle_ai_accum = 0.0
+			else:
+				_idle_ai_accum = 0.0
 
 	if _race_mode == "racing":
 		_race_elapsed += delta

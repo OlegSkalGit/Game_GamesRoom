@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 
 // Ocean shader tuned to eliminate horizon Moire checkerboard patterns:
 // - Non-orthogonal wave vectors fading smoothly with camera distance
@@ -41,24 +41,25 @@ void fragment() {
 	float shore_band = shore_foam * (0.35 + 0.65 * surf_roll) * (0.50 + 0.50 * close_k);
 	float wave_crest = smoothstep(0.68, 1.25, w1 + w2) * 0.16 * wave_fade;
 
-	vec3 col_shallow = vec3(0.08, 0.62, 0.78);
-	vec3 col_mid = vec3(0.05, 0.36, 0.76);
-	vec3 col_deep = vec3(0.03, 0.24, 0.60);
+	vec3 col_shallow = vec3(0.05, 0.44, 0.56);
+	vec3 col_mid = vec3(0.02, 0.22, 0.52);
+	vec3 col_deep = vec3(0.01, 0.12, 0.36);
 	vec3 base_col = mix(col_shallow, col_mid, smoothstep(0.0, 0.50, offshore));
 	base_col = mix(base_col, col_deep, smoothstep(0.40, 1.0, offshore));
 
 	if (offshore < 0.26 && close_k > 0.08) {
 		float caust = pow(max(0.0, sin(dot(p, vec2(0.55, 0.25)) + t * 1.1) * cos(dot(p, vec2(-0.31, 0.62)) - t * 0.9)), 2.0);
-		base_col += vec3(0.12, 0.32, 0.30) * caust * (1.0 - offshore / 0.26) * close_k * 0.45;
+		base_col += vec3(0.08, 0.22, 0.22) * caust * (1.0 - offshore / 0.26) * close_k * 0.40;
 	}
-	base_col += vec3(0.24, 0.30, 0.34) * (wave_crest + shore_band * 0.85);
+	base_col += vec3(0.18, 0.24, 0.28) * (wave_crest + shore_band * 0.65);
 
-	float light_k = mix(0.42, 1.0, clamp(day_k, 0.0, 1.0));
-	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.2);
-	vec3 sea_col = mix(base_col * light_k, max(horizon_tint, vec3(0.12, 0.22, 0.38)), fresnel * 0.58);
+	float light_k = mix(0.38, 0.82, clamp(day_k, 0.0, 1.0));
+	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.6);
+	vec3 sky_ref = max(horizon_tint * 0.62, vec3(0.08, 0.18, 0.34));
+	vec3 sea_col = mix(base_col * light_k, sky_ref, fresnel * 0.36);
 	ALBEDO = sea_col;
-	EMISSION = sea_col * mix(0.22, 0.06, clamp(day_k, 0.0, 1.0));
-	ROUGHNESS = mix(0.20, 0.08, offshore) + shore_band * 0.22;
-	SPECULAR = 0.78 * light_k;
+	EMISSION = sea_col * mix(0.08, 0.0, clamp(day_k, 0.0, 1.0));
+	ROUGHNESS = mix(0.28, 0.16, offshore) + shore_band * 0.24;
+	SPECULAR = 0.35 * light_k;
 	ALPHA = mix(0.56, 1.0, smoothstep(0.03, 0.20, offshore));
 }

@@ -83,8 +83,9 @@ func _build_architecture() -> void:
 	# Emerald Oasis Lagoon surface (subdivided concentric disc so waves ripple smoothly with zero fan seam!)
 	var lag_sh := load("res://shaders/water_lake.gdshader") as Shader
 	var lag_mat := ShaderMaterial.new(); lag_mat.shader = lag_sh
-	lag_mat.set_shader_parameter("shallow_color", Color(0.10, 0.66, 0.60, 0.44))
-	lag_mat.set_shader_parameter("deep_color", Color(0.04, 0.34, 0.46, 0.80))
+	lag_mat.set_shader_parameter("shallow_color", Color(0.04, 0.56, 0.50, 0.72))
+	lag_mat.set_shader_parameter("deep_color", Color(0.01, 0.24, 0.34, 0.92))
+	lag_mat.set_shader_parameter("sky_tint", Color(0.28, 0.62, 0.80, 1.0))
 	lag_mat.set_shader_parameter("wave_height", 0.08)
 	var w_nor := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
 	if w_nor:
@@ -247,6 +248,18 @@ func _build_architecture() -> void:
 		_add_mesh_part(_active_root, _cyl_mesh(0.09, 0.12, 5.2, 6), cream, Vector3(fx, fy + 2.6, fz))
 		var fm := _add_mesh_part(_active_root, _box_mesh(Vector3(2.2, 1.1, 0.12)), red_p if fi % 2 == 0 else gold, Vector3(fx + 1.1, fy + 4.8, fz))
 		_slalom_flags.append({"pos": Vector3(fx, fy, fz), "node": fm, "done": false})
+	# Batch static pier, lighthouse, and island/brazier meshes (preserves all animated nodes & shaders!)
+	var skip_pier: Array = [_wheel_node, _bobber]
+	for orb in _disco_orbs:
+		skip_pier.append(orb)
+	DesertHubBase.batch_static_meshes(pier, skip_pier)
+	DesertHubBase.batch_static_meshes(lh, [_lh_beam])
+	var skip_root: Array = [pier, lh, _vip_yacht]
+	for bf in _brazier_flames:
+		skip_root.append(bf)
+	for fl_d: Dictionary in _slalom_flags:
+		skip_root.append(fl_d["node"])
+	DesertHubBase.batch_static_meshes(_active_root, skip_root)
 
 
 func _find_anim_player(n: Node) -> AnimationPlayer:

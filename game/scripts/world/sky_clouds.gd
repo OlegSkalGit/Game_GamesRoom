@@ -96,6 +96,7 @@ var _puff_tfs: Array[Transform3D] = []
 var _balloon_indices: Array[int] = []
 var _comet_indices: Array[int] = []
 var _comet_sync_parity: int = 0
+var _far_sync_accum: float = 0.0
 const COMET_COL_POOL_COUNT := 48
 var _comet_col_pool: Array[Dictionary] = []
 var _comet_col_by_ci: Dictionary = {}
@@ -190,7 +191,7 @@ func set_darkness(is_dark: bool, dark_k: float) -> void:
 	if _flame_mat:
 		_flame_mat.emission_energy_multiplier = lerpf(2.2, 4.4, _darkness if _is_dark else 0.0)
 	if _cloud_mat:
-		_cloud_mat.emission_energy_multiplier = lerpf(0.08, 0.22, _darkness if _is_dark else 0.0)
+		_cloud_mat.emission_energy_multiplier = lerpf(0.0, 0.16, _darkness if _is_dark else 0.0)
 	if _super_cap_mat:
 		_super_cap_mat.emission_energy_multiplier = lerpf(0.45, 1.35, _darkness if _is_dark else 0.0)
 	if _comet_mat:
@@ -1006,17 +1007,24 @@ func _build_basket_and_cables_mesh() -> ArrayMesh:
 			center + Vector3(hx, hy, hz), center + Vector3(-hx, hy, hz),
 		]
 		var faces := [
-			[0, 3, 2, 1], [5, 6, 7, 4], [4, 7, 3, 0],
-			[1, 2, 6, 5], [3, 7, 6, 2], [4, 0, 1, 5],
+			{"idx": [0, 3, 2, 1], "u": sz.x, "v": sz.y},
+			{"idx": [5, 6, 7, 4], "u": sz.x, "v": sz.y},
+			{"idx": [4, 7, 3, 0], "u": sz.z, "v": sz.y},
+			{"idx": [1, 2, 6, 5], "u": sz.z, "v": sz.y},
+			{"idx": [3, 7, 6, 2], "u": sz.x, "v": sz.z},
+			{"idx": [4, 0, 1, 5], "u": sz.x, "v": sz.z},
 		]
-		for f: Array in faces:
-			var a: Vector3 = p[f[0]]; var b: Vector3 = p[f[1]]; var c: Vector3 = p[f[2]]; var d: Vector3 = p[f[3]]
+		for f: Dictionary in faces:
+			var fi: Array = f["idx"]
+			var fu := float(f["u"])
+			var fv := float(f["v"])
+			var a: Vector3 = p[fi[0]]; var b: Vector3 = p[fi[1]]; var c: Vector3 = p[fi[2]]; var d: Vector3 = p[fi[3]]
 			st.set_uv(Vector2(0, 0)); st.add_vertex(a)
-			st.set_uv(Vector2(1, 0)); st.add_vertex(b)
-			st.set_uv(Vector2(0, 1)); st.add_vertex(d)
-			st.set_uv(Vector2(1, 0)); st.add_vertex(b)
-			st.set_uv(Vector2(1, 1)); st.add_vertex(c)
-			st.set_uv(Vector2(0, 1)); st.add_vertex(d)
+			st.set_uv(Vector2(fu, 0)); st.add_vertex(b)
+			st.set_uv(Vector2(0, fv)); st.add_vertex(d)
+			st.set_uv(Vector2(fu, 0)); st.add_vertex(b)
+			st.set_uv(Vector2(fu, fv)); st.add_vertex(c)
+			st.set_uv(Vector2(0, fv)); st.add_vertex(d)
 
 	# Spacious walkable floor deck
 	add_box.call(Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.10, 1.0))
@@ -1191,7 +1199,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	add_child(_envelope_mm)
 
 	# 3. MultiMesh: Baskets + Burner Flames
-	var basket_mat := PbrMat.make("wicker_basket", Color(0.95, 0.90, 0.82), Vector3(3.0, 2.0, 1.0), 0.88, 0.04, true)
+	var basket_mat := PbrMat.make("wicker_basket", Color(0.95, 0.90, 0.82), Vector3(3.0, 2.0, 1.0), 0.88, 0.04, false)
 	var basket_mesh := _build_basket_and_cables_mesh()
 	basket_mesh.surface_set_material(0, basket_mat)
 
@@ -1225,6 +1233,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_flame_mm = MultiMeshInstance3D.new()
 	_flame_mm.name = "BalloonFlamesMultiMesh"
 	_flame_mm.multimesh = fl_mm
+	_flame_mm.visibility_range_end = 260.0
 	_flame_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_flame_mm)
 
@@ -1249,6 +1258,7 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 	_super_cap_mm = MultiMeshInstance3D.new()
 	_super_cap_mm.name = "SuperBounceCapsMultiMesh"
 	_super_cap_mm.multimesh = sc_mm
+	_super_cap_mm.visibility_range_end = 300.0
 	_super_cap_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_super_cap_mm)
 
@@ -1281,12 +1291,12 @@ func _build_visuals_and_colliders(ferris_pos: Vector3, _ferris_rot_y: float) -> 
 		c["puff_count"] = _puff_tfs.size() - int(c["puff_start"])
 
 	_cloud_mat = StandardMaterial3D.new()
-	_cloud_mat.albedo_color = Color(0.97, 0.985, 1.0)
-	_cloud_mat.roughness = 0.90
+	_cloud_mat.albedo_color = Color(0.84, 0.88, 0.94)
+	_cloud_mat.roughness = 0.94
 	_cloud_mat.metallic = 0.0
 	_cloud_mat.emission_enabled = true
 	_cloud_mat.emission = Color(0.76, 0.88, 1.0)
-	_cloud_mat.emission_energy_multiplier = 0.08
+	_cloud_mat.emission_energy_multiplier = 0.0
 	var puff_m := SphereMesh.new()
 	puff_m.radius = 1.0; puff_m.height = 1.65; puff_m.radial_segments = 12; puff_m.rings = 6
 	puff_m.material = _cloud_mat
@@ -1473,8 +1483,8 @@ func _build_beacon_deck_props(balloon_idx: int, c: Dictionary) -> void:
 	for k_p: int in range(4):
 		var pa := float(k_p) * TAU * 0.25 + 0.785
 		var p_xz := Vector3(cos(pa) * rim_r, 0.48, sin(pa) * rim_r)
-		var pm_i := MeshInstance3D.new(); pm_i.mesh = p_post_m; pm_i.position = p_xz; top_root.add_child(pm_i)
-		var po_i := MeshInstance3D.new(); po_i.mesh = p_orb_m; po_i.position = p_xz + Vector3(0.0, 0.62, 0.0); top_root.add_child(po_i)
+		var pm_i := MeshInstance3D.new(); pm_i.mesh = p_post_m; pm_i.position = p_xz; pm_i.visibility_range_end = 220.0; top_root.add_child(pm_i)
+		var po_i := MeshInstance3D.new(); po_i.mesh = p_orb_m; po_i.position = p_xz + Vector3(0.0, 0.62, 0.0); po_i.visibility_range_end = 220.0; top_root.add_child(po_i)
 
 	var top_flag_mat: StandardMaterial3D = null
 	if is_bcn:
@@ -1542,7 +1552,7 @@ func _build_beacon_deck_props(balloon_idx: int, c: Dictionary) -> void:
 	var lans: Array[MeshInstance3D] = []
 	for sx: float in [-1.85, 1.85]:
 		for sz: float in [-1.85, 1.85]:
-			var lm := MeshInstance3D.new(); lm.mesh = lan_m; lm.position = Vector3(sx, 1.85, sz)
+			var lm := MeshInstance3D.new(); lm.mesh = lan_m; lm.position = Vector3(sx, 1.85, sz); lm.visibility_range_end = 220.0
 			root.add_child(lm); lans.append(lm)
 
 	# Checkpoint Flagpole [E]
@@ -1619,6 +1629,7 @@ func _build_hoops_and_bells() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = tm; mi.material_override = hm
 		mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		mi.visibility_range_end = 300.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h_root.add_child(mi)
 		_hoop_nodes.append(h_root)
@@ -1636,13 +1647,13 @@ func _build_hoops_and_bells() -> void:
 
 		var skirt := MeshInstance3D.new()
 		var sm := CylinderMesh.new(); sm.top_radius = 0.22; sm.bottom_radius = 0.56; sm.height = 0.72; sm.radial_segments = 14
-		sm.material = bell_mat; skirt.mesh = sm; b_root.add_child(skirt)
+		sm.material = bell_mat; skirt.mesh = sm; skirt.visibility_range_end = 220.0; b_root.add_child(skirt)
 		var crown := MeshInstance3D.new()
 		var cm := SphereMesh.new(); cm.radius = 0.26; cm.height = 0.34; cm.material = bell_mat
-		crown.mesh = cm; crown.position = Vector3(0.0, 0.36, 0.0); b_root.add_child(crown)
+		crown.mesh = cm; crown.position = Vector3(0.0, 0.36, 0.0); crown.visibility_range_end = 220.0; b_root.add_child(crown)
 		var clapper := MeshInstance3D.new()
 		var clm := SphereMesh.new(); clm.radius = 0.14; clm.height = 0.28; clm.material = bell_mat
-		clapper.mesh = clm; clapper.position = Vector3(0.0, -0.38, 0.0); b_root.add_child(clapper)
+		clapper.mesh = clm; clapper.position = Vector3(0.0, -0.38, 0.0); clapper.visibility_range_end = 220.0; b_root.add_child(clapper)
 
 		var col_b := StaticBody3D.new()
 		col_b.collision_layer = 2; col_b.collision_mask = 0
@@ -2015,8 +2026,11 @@ func _apply_comet_instance_transform(i: int) -> void:
 			var dp := pos - _player.global_position
 			near_tail = absf(dp.y) <= 145.0 and dp.length_squared() <= 240.0 * 240.0
 		if not near_tail:
-			_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), pos))
+			if not bool(c.get("tail_hidden", false)):
+				_comet_tail_mm.multimesh.set_instance_transform(mm_idx, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), pos))
+				c["tail_hidden"] = true
 			return
+		c["tail_hidden"] = false
 		var vel: Vector3 = c.get("vel", Vector3.RIGHT)
 		if vel.length_squared() < 0.01:
 			vel = c.get("drift_axis", Vector3.RIGHT)
@@ -2388,6 +2402,18 @@ func _physics_process(delta: float) -> void:
 	if not visible or _minigame_frozen:
 		return
 	_anim_t += delta
+	var ref_p := _player.global_position if is_instance_valid(_player) else Vector3(0.0, 6.0, 0.0)
+	if ref_p.y < 18.0:
+		var r_xz2 := ref_p.x * ref_p.x + ref_p.z * ref_p.z
+		var iv := 0.10 if r_xz2 > 550.0 * 550.0 else 0.065
+		_far_sync_accum += delta
+		if _far_sync_accum < iv:
+			return
+		var step_d := _far_sync_accum
+		_far_sync_accum = 0.0
+		_sync_dynamic_balloons(step_d)
+		return
+	_far_sync_accum = 0.0
 	_sync_dynamic_balloons(delta)
 
 
@@ -2420,6 +2446,8 @@ func _process(delta: float) -> void:
 					var rel := tf.origin - cp
 					_puff_mm.multimesh.set_instance_transform(j, Transform3D(tf.basis.scaled(Vector3(stretch, 1.0 / stretch, stretch)), cp + Vector3(rel.x * stretch, rel.y, rel.z * stretch)))
 
+	if is_instance_valid(_player) and _player.global_position.y < 22.0:
+		return
 	# Animate spinning hoops, gently swaying bells, waving beacon flags, and player hoop pass-through
 	for hi: int in range(_hoop_nodes.size()):
 		if hi < _hoop_nodes.size() and is_instance_valid(_hoop_nodes[hi]):

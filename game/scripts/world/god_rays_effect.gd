@@ -143,15 +143,13 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 		_rd.compute_list_bind_uniform_set(cl, gather_set, 0)
 		_rd.compute_list_set_push_constant(cl, pc_gather, pc_gather.size())
 		_rd.compute_list_dispatch(cl, xg_half, yg_half, 1)
-		_rd.compute_list_end()
+		_rd.compute_list_add_barrier(cl)
 
 		var pc_blend := PackedFloat32Array([
 			float(sz.x), float(sz.y), sun_uv.x, sun_uv.y,
 			ray_color.r, ray_color.g, ray_color.b, ray_strength,
 			density, decay, weight, 2.0
 		]).to_byte_array()
-		cl = _rd.compute_list_begin()
-		_rd.compute_list_bind_compute_pipeline(cl, _pipeline)
 		_rd.compute_list_bind_uniform_set(cl, blend_set, 0)
 		_rd.compute_list_set_push_constant(cl, pc_blend, pc_blend.size())
 		_rd.compute_list_dispatch(cl, x_groups, y_groups, 1)

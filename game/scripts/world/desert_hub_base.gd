@@ -84,6 +84,11 @@ func set_proxy_visible(vis: bool) -> void:
 		_proxy_root.visible = vis
 
 
+func set_probe_visible(vis: bool) -> void:
+	if is_instance_valid(_probe):
+		_probe.visible = vis
+
+
 func start_build() -> void:
 	if _built or _building:
 		return
@@ -330,7 +335,7 @@ func _build_sector_terrain_and_col() -> void:
 	col_faces.append_array(seam_pad)
 	var col_shape := ConcavePolygonShape3D.new()
 	col_shape.set_faces(col_faces)
-	col_shape.backface_collision = true
+	col_shape.backface_collision = false
 	var sb := StaticBody3D.new()
 	sb.name = "SectorTerrainCol"
 	sb.collision_layer = 4
@@ -770,24 +775,104 @@ func _commit_proxy(st: SurfaceTool) -> void:
 	_proxy_root.add_child(mi)
 
 
+static var _matte_gold_cache: Dictionary = {}
+
+
+static func clear_mat_cache() -> void:
+	_matte_gold_cache.clear()
+
+
+static func batch_static_meshes(root_node: Node3D, skip_nodes: Array = []) -> void:
+	if not is_instance_valid(root_node):
+		return
+	var skip_set: Dictionary = {}
+	for sn in skip_nodes:
+		skip_set[sn] = true
+	var candidates: Array[MeshInstance3D] = []
+	_collect_static_batch_candidates(root_node, skip_set, candidates)
+	if candidates.size() < 2:
+		return
+	var buckets: Dictionary = {}
+	var to_free: Array[MeshInstance3D] = []
+	var root_inv := root_node.global_transform.affine_inverse()
+	for mi in candidates:
+		var mat := mi.material_override
+		var ltf := root_inv * mi.global_transform
+		var sh_tag := 1 if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON else 0
+		var key := "%d_%d" % [sh_tag, mat.get_instance_id()]
+		if not buckets.has(key):
+			buckets[key] = {"mat": mat, "shadow": sh_tag == 1, "items": []}
+		(buckets[key]["items"] as Array).append({"mesh": mi.mesh, "tf": ltf, "mi": mi})
+	for key in buckets.keys():
+		var b: Dictionary = buckets[key]
+		var items: Array = b["items"]
+		if items.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for it: Dictionary in items:
+			var sm: Mesh = it["mesh"]
+			var tf: Transform3D = it["tf"]
+			for s: int in range(sm.get_surface_count()):
+				st.append_from(sm, s, tf)
+		var merged := st.commit()
+		if merged and merged.get_surface_count() > 0:
+			var bmi := MeshInstance3D.new()
+			bmi.name = "Batched_" + str(key)
+			bmi.mesh = merged
+			bmi.material_override = b["mat"]
+			bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bool(b["shadow"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root_node.add_child(bmi)
+			for it: Dictionary in items:
+				to_free.append(it["mi"] as MeshInstance3D)
+	for mi in to_free:
+		if is_instance_valid(mi):
+			var p := mi.get_parent()
+			if p:
+				p.remove_child(mi)
+			mi.free()
+
+
+static func _collect_static_batch_candidates(node: Node, skip_set: Dictionary, out: Array[MeshInstance3D]) -> void:
+	for ch in node.get_children():
+		if skip_set.has(ch):
+			continue
+		if ch is MeshInstance3D:
+			var mi := ch as MeshInstance3D
+			if mi.visible and mi.mesh != null and mi.material_override != null and not (mi.material_override is ShaderMaterial) and not (mi.mesh is QuadMesh) and not mi.has_meta("no_batch"):
+				out.append(mi)
+		elif ch.get_class() == "Node3D":
+			_collect_static_batch_candidates(ch, skip_set, out)
+
+
 static func _make_matte(folder: String, tint: Color, uv_scale: Vector3 = Vector3.ONE, rough: float = 0.92, triplanar: bool = false, nor_scale: float = 0.90) -> StandardMaterial3D:
 	# Detaches glossy source roughness/metal maps (travertine/painted_plaster) so desert stone & walls stay truly matte
+	var key := "m|%s|%s|%.3f,%.3f,%.3f|%.3f|%d|%.3f" % [
+		folder, tint.to_html(true), uv_scale.x, uv_scale.y, uv_scale.z, rough, 1 if triplanar else 0, nor_scale
+	]
+	if _matte_gold_cache.has(key):
+		return _matte_gold_cache[key] as StandardMaterial3D
 	var m := PbrMat.make(folder, tint, uv_scale, rough, 0.0, triplanar, nor_scale)
 	m.roughness_texture = null
 	m.metallic_texture = null
 	m.roughness = rough
 	m.metallic = 0.0
 	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	_matte_gold_cache[key] = m
 	return m
 
 
 static func _make_gold(tint: Color = Color(1.0, 0.64, 0.10), rough: float = 0.34, metal: float = 0.42) -> StandardMaterial3D:
 	# Warm desert gold immune to blue-sky x yellow = green shift under Sky3D!
+	var key := "g|%s|%.3f|%.3f" % [tint.to_html(true), rough, metal]
+	if _matte_gold_cache.has(key):
+		return _matte_gold_cache[key] as StandardMaterial3D
 	var m := PbrMat.make("gold_polished", tint, Vector3.ONE, rough, metal)
 	m.roughness_texture = null
 	m.metallic_texture = null
 	m.roughness = rough
 	m.metallic = metal
+	_matte_gold_cache[key] = m
 	return m
 
 

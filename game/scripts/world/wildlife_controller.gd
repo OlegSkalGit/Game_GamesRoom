@@ -617,8 +617,12 @@ func _spawn_flying_birds() -> void:
 
 
 func _process(delta: float) -> void:
-	if _player and _player.global_position.y < -6.0:
-		return
+	if _player:
+		var py_chk := _player.global_position
+		if py_chk.y < -6.0 or py_chk.y > 110.0:
+			return
+		if py_chk.y >= 4.4 and py_chk.y <= 21.0 and absf(py_chk.x) < 23.0 and absf(py_chk.z) < 13.0:
+			return
 	_frame_tick = (_frame_tick + 1) % 60
 	var t := Time.get_ticks_msec() * 0.001
 	var p_pos := _player.global_position if _player else Vector3.ZERO

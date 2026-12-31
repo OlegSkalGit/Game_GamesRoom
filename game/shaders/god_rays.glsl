@@ -27,10 +27,10 @@ void main() {
 
 	vec2 texel = 1.0 / params.raster_size;
 	vec2 uv = (vec2(gid) + 0.5) * texel;
+	float aspect = params.raster_size.x * texel.y;
+	float sun_dist = length((uv - params.sun_uv) * vec2(aspect, 1.0));
 
 	if (params.cfg.w < 1.5) {
-		float aspect = params.raster_size.x * texel.y;
-		float sun_dist = length((uv - params.sun_uv) * vec2(aspect, 1.0));
 		float dist_mask = smoothstep(1.18, 0.02, sun_dist);
 		if (dist_mask <= 0.0001) {
 			imageStore(dst_image, gid, vec4(0.0));
@@ -70,6 +70,10 @@ void main() {
 		tinted = tinted / (1.0 + tinted * 0.42);
 		imageStore(dst_image, gid, vec4(tinted, 1.0));
 	} else {
+		// Pass 1 guarantees 0 outside sun_dist 1.18 (+ small blur margin for tent filter)
+		if (sun_dist > 1.24) {
+			return;
+		}
 		// 4-tap bilinear diagonal tent filter scaled to scratch resolution (smooths quarter-res cleanly in 4 taps vs 5)
 		vec2 ht = texel * max(params.cfg.x, 1.25);
 		vec3 ray = textureLod(src_tex, uv + vec2(ht.x, ht.y), 0.0).rgb;

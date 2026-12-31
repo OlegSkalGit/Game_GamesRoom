@@ -30,6 +30,9 @@ var _bubble_mm: MultiMeshInstance3D
 var _hazard_mm: MultiMeshInstance3D
 var _embers_particles: GPUParticles3D
 var _lava_mat: ShaderMaterial
+var _lava_sea_mat: ShaderMaterial
+var _bubble_mat: ShaderMaterial
+var _hazard_mat: ShaderMaterial
 var _rock_mat: StandardMaterial3D
 var _dungeon_mat: StandardMaterial3D
 var _light_pool: Array[OmniLight3D] = []
@@ -224,9 +227,9 @@ func _make_basalt_rock_material() -> StandardMaterial3D:
 		mat.albedo_texture = load(BASALT + "/diff.png") as Texture2D
 		mat.normal_enabled = true
 		mat.normal_texture = load(BASALT + "/nor.png") as Texture2D
-		mat.normal_scale = 0.95
-		mat.roughness_texture = load(BASALT + "/rough.png") as Texture2D
-		mat.roughness = 0.92
+		mat.normal_scale = 0.72
+		mat.roughness_texture = null
+		mat.roughness = 0.96
 	else:
 		var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 		var noise := FastNoiseLite.new()
@@ -247,9 +250,9 @@ func _make_basalt_rock_material() -> StandardMaterial3D:
 		img.generate_mipmaps()
 		mat.albedo_texture = ImageTexture.create_from_image(img)
 		mat.roughness = 0.88
-	mat.albedo_color = Color.WHITE
+	mat.albedo_color = Color(0.48, 0.42, 0.40)
 	mat.vertex_color_use_as_albedo = true
-	mat.metallic = 0.04
+	mat.metallic = 0.0
 	return mat
 
 
@@ -354,12 +357,17 @@ void fragment() {
 	_lava_mat = ShaderMaterial.new()
 	_lava_mat.shader = sh
 
+	var sh_sea := Shader.new()
+	sh_sea.code = sh.code.replace("cull_disabled", "cull_back")
+	_lava_sea_mat = ShaderMaterial.new()
+	_lava_sea_mat.shader = sh_sea
+
 	var sea := MeshInstance3D.new()
 	sea.name = "LavaSeaFloor"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(460.0, 460.0)
 	sea.mesh = pm
-	sea.material_override = _lava_mat
+	sea.material_override = _lava_sea_mat
 	sea.position = Vector3(0.0, LAVA_SEA_Y, 0.0)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sea)
@@ -392,8 +400,9 @@ void fragment() {
 			var b: Vector3 = c_pts[iz][ix + 1]
 			var c: Vector3 = c_pts[iz + 1][ix]
 			var d: Vector3 = c_pts[iz + 1][ix + 1]
-			_emit_shaded_tri(ceil_st, a, b, c, _rock_shade_at(a), _rock_shade_at(b), _rock_shade_at(c))
-			_emit_shaded_tri(ceil_st, b, d, c, _rock_shade_at(b), _rock_shade_at(d), _rock_shade_at(c))
+			# Flip winding so vaulted cavern ceiling faces DOWN (-Y) into the cavern!
+			_emit_shaded_tri(ceil_st, a, c, b, _rock_shade_at(a), _rock_shade_at(c), _rock_shade_at(b))
+			_emit_shaded_tri(ceil_st, b, c, d, _rock_shade_at(b), _rock_shade_at(c), _rock_shade_at(d))
 	ceil_st.generate_normals()
 	var ceil_mi := MeshInstance3D.new()
 	ceil_mi.name = "LavaCavernCeiling"
@@ -482,12 +491,12 @@ func _add_lava_cascade(st_casc: SurfaceTool, pos_top: Vector3, y_bot: float, wid
 			var b := Vector3(pos_top.x, y0, pos_top.z) + right * hw + Vector3(bulge0, 0.0, 0.0)
 			var c := Vector3(pos_top.x, y1, pos_top.z) + right * hw + Vector3(bulge1, 0.0, 0.0)
 			var d := Vector3(pos_top.x, y1, pos_top.z) - right * hw + Vector3(bulge1, 0.0, 0.0)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v0 * 2.2)); st_casc.add_vertex(a)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v0 * 2.2)); st_casc.add_vertex(b)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1 * 2.2)); st_casc.add_vertex(d)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v0 * 2.2)); st_casc.add_vertex(b)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.45, v1 * 2.2)); st_casc.add_vertex(c)
-			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1 * 2.2)); st_casc.add_vertex(d)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v0)); st_casc.add_vertex(a)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(1.0, v0)); st_casc.add_vertex(b)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1)); st_casc.add_vertex(d)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(1.0, v0)); st_casc.add_vertex(b)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(1.0, v1)); st_casc.add_vertex(c)
+			st_casc.set_color(Color.WHITE); st_casc.set_uv(Vector2(0.0, v1)); st_casc.add_vertex(d)
 
 
 func _build_dungeon_fortress_and_portals() -> void:
@@ -558,7 +567,7 @@ func _build_dungeon_fortress_and_portals() -> void:
 			_emit_box(st_stone, null, cp + Vector3(0.0, roof_h - 0.35, 0.0), Vector3(pier_w + 0.35, 0.70, pier_w + 0.35), b_rot, false, 0.35, true, 0.25)
 			if style == "crypt" or style == "citadel" or (ci % 2 == 0):
 				var in_dir := -((b_rot * (corners[ci] as Vector3)).normalized())
-				brazier_spots.append(cp + in_dir * 0.95)
+				brazier_spots.append(cp + in_dir * 1.45)
 			else:
 				var in_w := -((b_rot * (corners[ci] as Vector3)).normalized())
 				wall_torches.append(cp + in_w * (pier_w * 0.58) + Vector3(0.0, 2.35, 0.0))
@@ -929,10 +938,27 @@ func _build_dungeon_fortress_and_portals() -> void:
 
 	var casc_mesh := st_casc.commit()
 	if casc_mesh and casc_mesh.get_surface_count() > 0:
+		var casc_sh := Shader.new()
+		casc_sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+void fragment() {
+	vec2 uv = vec2(UV.x * 2.6, UV.y * 3.8 - TIME * 0.55);
+	float s1 = sin(uv.x * 3.2 + sin(uv.y * 2.1) * 0.8);
+	float s2 = cos(uv.y * 4.4 - TIME * 0.7 + uv.x * 1.9);
+	float edge = 1.0 - smoothstep(0.32, 0.50, abs(UV.x - 0.5));
+	float flow = smoothstep(-0.3, 0.85, 0.55 * s1 + 0.45 * s2) * (0.45 + 0.55 * edge);
+	vec3 crust = vec3(0.16, 0.03, 0.015);
+	vec3 molten = mix(vec3(0.92, 0.24, 0.03), vec3(1.0, 0.68, 0.16), pow(flow, 1.8));
+	ALBEDO = mix(crust, molten, 0.35 + 0.65 * flow);
+}
+"""
+		var casc_mat := ShaderMaterial.new()
+		casc_mat.shader = casc_sh
 		var casc_mi := MeshInstance3D.new()
 		casc_mi.name = "LavaCascadesMesh"
 		casc_mi.mesh = casc_mesh
-		casc_mi.material_override = _lava_mat
+		casc_mi.material_override = casc_mat
 		casc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(casc_mi)
 
@@ -940,15 +966,15 @@ func _build_dungeon_fortress_and_portals() -> void:
 	if not brazier_spots.is_empty():
 		var br_base_m := CylinderMesh.new()
 		br_base_m.top_radius = 0.38; br_base_m.bottom_radius = 0.26; br_base_m.height = 0.72; br_base_m.radial_segments = 7
-		br_base_m.material = _dungeon_mat
+		br_base_m.material = _rock_mat
 		var br_mm := MultiMesh.new()
 		br_mm.transform_format = MultiMesh.TRANSFORM_3D
 		br_mm.mesh = br_base_m
 		br_mm.instance_count = brazier_spots.size()
 
 		var ember_mat := StandardMaterial3D.new()
-		ember_mat.albedo_color = Color(1.0, 0.50, 0.14)
-		ember_mat.emission_enabled = true; ember_mat.emission = Color(1.0, 0.40, 0.08); ember_mat.emission_energy_multiplier = 2.8
+		ember_mat.albedo_color = Color(1.0, 0.40, 0.08)
+		ember_mat.emission_enabled = true; ember_mat.emission = Color(1.0, 0.34, 0.05); ember_mat.emission_energy_multiplier = 2.0
 		var em_m := SphereMesh.new(); em_m.radius = 0.26; em_m.height = 0.24; em_m.radial_segments = 8; em_m.rings = 4
 		em_m.material = ember_mat
 		var em_mm := MultiMesh.new()
@@ -1017,18 +1043,18 @@ func _build_jagged_spire_mesh(bottom_r: float, top_r: float, sides: int, seed_v:
 	for ri: int in range(RINGS):
 		var v0 := float(ri) / float(RINGS)
 		var v1 := float(ri + 1) / float(RINGS)
-		var c0 := Color(0.66, 0.22, 0.09).lerp(Color(0.35, 0.30, 0.31), clampf(v0 * 1.4, 0.0, 1.0)) if not is_stalactite else Color(0.28, 0.23, 0.24).lerp(Color(0.42, 0.30, 0.27), v0)
-		var c1 := Color(0.66, 0.22, 0.09).lerp(Color(0.35, 0.30, 0.31), clampf(v1 * 1.4, 0.0, 1.0)) if not is_stalactite else Color(0.28, 0.23, 0.24).lerp(Color(0.42, 0.30, 0.27), v1)
+		var c0 := Color(0.46, 0.18, 0.07).lerp(Color(0.20, 0.17, 0.18), clampf(v0 * 1.4, 0.0, 1.0)) if not is_stalactite else Color(0.18, 0.15, 0.16).lerp(Color(0.28, 0.20, 0.18), v0)
+		var c1 := Color(0.46, 0.18, 0.07).lerp(Color(0.20, 0.17, 0.18), clampf(v1 * 1.4, 0.0, 1.0)) if not is_stalactite else Color(0.18, 0.15, 0.16).lerp(Color(0.28, 0.20, 0.18), v1)
 		for si: int in range(sides):
 			var s1 := (si + 1) % sides
 			var p00: Vector3 = rings[ri][si]; var p10: Vector3 = rings[ri][s1]
 			var p01: Vector3 = rings[ri + 1][si]; var p11: Vector3 = rings[ri + 1][s1]
 			if not is_stalactite:
-				_emit_shaded_tri(st, p01, p00, p10, c1, c0, c0)
-				_emit_shaded_tri(st, p01, p10, p11, c1, c0, c1)
+				_emit_shaded_tri(st, p01, p00, p10, c1, c0, c0, 0.95)
+				_emit_shaded_tri(st, p01, p10, p11, c1, c0, c1, 0.95)
 			else:
-				_emit_shaded_tri(st, p00, p01, p10, c0, c1, c0)
-				_emit_shaded_tri(st, p10, p01, p11, c0, c1, c1)
+				_emit_shaded_tri(st, p00, p01, p10, c0, c1, c0, 0.95)
+				_emit_shaded_tri(st, p10, p01, p11, c0, c1, c1, 0.95)
 	st.generate_normals()
 	return st.commit()
 
@@ -1172,18 +1198,107 @@ func _build_rising_bubbles() -> void:
 		})
 
 	var sm := _build_magma_boulder_mesh()
-	sm.surface_set_material(0, _make_magma_rock_material(1.85))
+	_bubble_mat = _make_magma_bubble_material(1.85)
+	sm.surface_set_material(0, _bubble_mat)
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
 	mm.mesh = sm
 	mm.instance_count = _bubbles.size()
+	for bi: int in range(_bubbles.size()):
+		var b: Dictionary = _bubbles[bi]
+		var span := float(b["y_max"]) - LAVA_SEA_Y
+		mm.set_instance_transform(bi, Transform3D(Basis.IDENTITY, Vector3(float(b["x"]), LAVA_SEA_Y, float(b["z"]))))
+		mm.set_instance_custom_data(bi, Color(float(b["phase"]), float(b["spd"]), span, float(b["rad"])))
 	_bubble_mm = MultiMeshInstance3D.new()
 	_bubble_mm.name = "LavaBubblesMultiMesh"
 	_bubble_mm.multimesh = mm
 	_bubble_mm.visibility_range_end = 195.0
 	_bubble_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bubble_mm)
+
+
+func _make_magma_bubble_material(glow_mult: float = 1.85) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform float glow_strength = 1.85;
+uniform float u_anim_t = 0.0;
+varying vec4 v_col;
+void vertex() {
+	float phase = INSTANCE_CUSTOM.x;
+	float spd = INSTANCE_CUSTOM.y;
+	float span = max(INSTANCE_CUSTOM.z, 0.01);
+	float rad = INSTANCE_CUSTOM.w;
+	float cur_y = mod(u_anim_t * spd + phase, span);
+	float ang = u_anim_t * 1.4 + float(INSTANCE_ID) * 0.7;
+	float ca = cos(ang);
+	float sa = sin(ang);
+	vec3 sv = VERTEX * vec3(rad * 0.85, rad * 1.38, rad * 0.85);
+	VERTEX = vec3(ca * sv.x + sa * sv.z, sv.y + cur_y, -sa * sv.x + ca * sv.z);
+	vec3 sn = NORMAL;
+	NORMAL = vec3(ca * sn.x + sa * sn.z, sn.y, -sa * sn.x + ca * sn.z);
+	v_col = COLOR;
+}
+void fragment() {
+	float glow = smoothstep(0.45, 0.96, v_col.r);
+	ALBEDO = mix(v_col.rgb, vec3(0.24, 0.20, 0.21), 1.0 - glow);
+	ROUGHNESS = mix(0.88, 0.25, glow);
+	EMISSION = vec3(1.0, 0.34, 0.05) * glow * glow_strength;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("glow_strength", glow_mult)
+	return mat
+
+
+func _make_magma_hazard_material(glow_mult: float = 1.70) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform float glow_strength = 1.70;
+uniform float u_anim_t = 0.0;
+varying vec4 v_col;
+void vertex() {
+	float amp_s = INSTANCE_CUSTOM.x;
+	float spd = INSTANCE_CUSTOM.y;
+	float phase = INSTANCE_CUSTOM.z;
+	float kind = INSTANCE_CUSTOM.w;
+	float ph = u_anim_t * spd + phase;
+	float ay = u_anim_t * 2.4 + float(INSTANCE_ID);
+	float ax = u_anim_t * 1.6;
+	float cy = cos(ay); float sy = sin(ay);
+	float cx = cos(ax); float sx = sin(ax);
+	// Match Basis(UP, ay) * Basis(RIGHT, ax)
+	vec3 rv = vec3(VERTEX.x, cx * VERTEX.y - sx * VERTEX.z, sx * VERTEX.y + cx * VERTEX.z);
+	VERTEX = vec3(cy * rv.x + sy * rv.z, rv.y, -sy * rv.x + cy * rv.z);
+	vec3 rn = vec3(NORMAL.x, cx * NORMAL.y - sx * NORMAL.z, sx * NORMAL.y + cx * NORMAL.z);
+	NORMAL = vec3(cy * rn.x + sy * rn.z, rn.y, -sy * rn.x + cy * rn.z);
+	if (kind > 1.5) {
+		float dy = max(0.0, sin(ph)) * amp_s;
+		vec3 up_l = (inverse(MODEL_MATRIX) * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+		VERTEX += up_l * dy;
+	} else {
+		float dx = sin(ph) * amp_s;
+		float y_w = abs(cos(ph)) * ((kind < 0.5) ? -0.85 : 0.55);
+		vec3 up_l = (inverse(MODEL_MATRIX) * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+		VERTEX += vec3(dx, 0.0, 0.0) + up_l * y_w;
+	}
+	v_col = COLOR;
+}
+void fragment() {
+	float glow = smoothstep(0.45, 0.96, v_col.r);
+	ALBEDO = mix(v_col.rgb, vec3(0.24, 0.20, 0.21), 1.0 - glow);
+	ROUGHNESS = mix(0.88, 0.25, glow);
+	EMISSION = vec3(1.0, 0.34, 0.05) * glow * glow_strength;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("glow_strength", glow_mult)
+	return mat
 
 
 func _make_magma_rock_material(glow_mult: float = 1.65) -> ShaderMaterial:
@@ -1237,12 +1352,29 @@ func _build_flying_hazards() -> void:
 	if _hazards.is_empty():
 		return
 	var hm := _build_magma_boulder_mesh()
-	hm.surface_set_material(0, _make_magma_rock_material(1.70))
+	_hazard_mat = _make_magma_hazard_material(1.70)
+	hm.surface_set_material(0, _hazard_mat)
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
 	mm.mesh = hm
 	mm.instance_count = _hazards.size()
+	for hi: int in range(_hazards.size()):
+		var h: Dictionary = _hazards[hi]
+		var anc: Vector3 = h["anchor"]
+		var ax_n := (h["axis"] as Vector3).normalized()
+		var hr := maxf(float(h["rad"]), 0.001)
+		var kind_s := str(h["kind"])
+		var kind_f := 2.0 if kind_s == "geyser" else (0.0 if kind_s == "pendulum" else 1.0)
+		var base_b := Basis.IDENTITY
+		if kind_f < 1.5:
+			var up_ref := Vector3.UP if absf(ax_n.y) < 0.95 else Vector3.RIGHT
+			var z_b := ax_n.cross(up_ref).normalized()
+			var y_b := z_b.cross(ax_n).normalized()
+			base_b = Basis(ax_n, y_b, z_b)
+		mm.set_instance_transform(hi, Transform3D(base_b.scaled(Vector3.ONE * hr), anc))
+		mm.set_instance_custom_data(hi, Color(float(h["amp"]) / hr, float(h["spd"]), float(h["phase"]), kind_f))
 	_hazard_mm = MultiMeshInstance3D.new()
 	_hazard_mm.name = "LavaHazardsMultiMesh"
 	_hazard_mm.multimesh = mm
@@ -1272,9 +1404,10 @@ func _build_embers_particles() -> void:
 	pm.gravity = Vector3(0.0, 0.4, 0.0)
 	_embers_particles.process_material = pm
 
-	var em := BoxMesh.new(); em.size = Vector3(0.13, 0.19, 0.13)
+	var em := QuadMesh.new(); em.size = Vector2(0.14, 0.20)
 	var e_mat := StandardMaterial3D.new()
 	e_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	e_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	e_mat.albedo_color = Color(1.0, 0.56, 0.16)
 	em.material = e_mat
 	_embers_particles.draw_pass_1 = em
@@ -1318,39 +1451,44 @@ func _physics_process(delta: float) -> void:
 	_exit_cooldown = maxf(0.0, _exit_cooldown - delta)
 
 	var p_pos := _player.global_position if is_instance_valid(_player) else _active_entry_pos
+	if _bubble_mat:
+		_bubble_mat.set_shader_parameter("u_anim_t", _anim_t)
+	if _hazard_mat:
+		_hazard_mat.set_shader_parameter("u_anim_t", _anim_t)
 
 	for bi: int in range(_bubbles.size()):
 		var b: Dictionary = _bubbles[bi]
-		var span := float(b["y_max"]) - LAVA_SEA_Y
-		var cur_y := LAVA_SEA_Y + fposmod(_anim_t * float(b["spd"]) + float(b["phase"]), span)
-		b["y"] = cur_y
-		var bp := Vector3(float(b["x"]), cur_y, float(b["z"]))
-		var rad := float(b["rad"])
-		if _bubble_mm and _bubble_mm.multimesh:
-			var rot_b := Basis(Vector3.UP, _anim_t * 1.4 + float(bi) * 0.7).scaled(Vector3(rad * 0.85, rad * 1.38, rad * 0.85))
-			_bubble_mm.multimesh.set_instance_transform(bi, Transform3D(rot_b, bp))
-		if _hit_cooldown <= 0.0 and is_instance_valid(_player) and bp.distance_to(p_pos + Vector3(0.0, 0.7, 0.0)) < rad + 0.34:
-			_respawn_at_lava_start("bubble")
-			return
+		if _hit_cooldown <= 0.0 and is_instance_valid(_player):
+			var dx := float(b["x"]) - p_pos.x
+			var dz := float(b["z"]) - p_pos.z
+			var hit_r := float(b["rad"]) + 0.34
+			if dx * dx + dz * dz < hit_r * hit_r:
+				var span := float(b["y_max"]) - LAVA_SEA_Y
+				var cur_y := LAVA_SEA_Y + fposmod(_anim_t * float(b["spd"]) + float(b["phase"]), span)
+				b["y"] = cur_y
+				var bp := Vector3(float(b["x"]), cur_y, float(b["z"]))
+				if bp.distance_to(p_pos + Vector3(0.0, 0.7, 0.0)) < hit_r:
+					_respawn_at_lava_start("bubble")
+					return
 
 	for hi: int in range(_hazards.size()):
 		var h: Dictionary = _hazards[hi]
-		var ph := _anim_t * float(h["spd"]) + float(h["phase"])
-		var anc: Vector3 = h["anchor"]
-		var ax: Vector3 = h["axis"]
-		var new_p: Vector3
-		if str(h["kind"]) == "geyser":
-			new_p = anc + Vector3(0.0, maxf(0.0, sin(ph)) * float(h["amp"]), 0.0)
-		else:
-			new_p = anc + ax * (sin(ph) * float(h["amp"])) + Vector3(0.0, absf(cos(ph)) * (-0.85 if h["kind"] == "pendulum" else 0.55), 0.0)
-		h["pos"] = new_p
-		if _hazard_mm and _hazard_mm.multimesh:
-			var hr := float(h["rad"])
-			var rot := Basis(Vector3.UP, _anim_t * 2.4 + float(hi)) * Basis(Vector3.RIGHT, _anim_t * 1.6)
-			_hazard_mm.multimesh.set_instance_transform(hi, Transform3D(rot.scaled(Vector3(hr, hr, hr)), new_p))
-		if _hit_cooldown <= 0.0 and is_instance_valid(_player) and new_p.distance_to(p_pos + Vector3(0.0, 0.85, 0.0)) < float(h["rad"]) + 0.38:
-			_respawn_at_lava_start("hazard")
-			return
+		if _hit_cooldown <= 0.0 and is_instance_valid(_player):
+			var anc: Vector3 = h["anchor"]
+			var max_r := float(h["amp"]) + float(h["rad"]) + 2.2
+			if anc.distance_squared_to(p_pos) > max_r * max_r:
+				continue
+			var ph := _anim_t * float(h["spd"]) + float(h["phase"])
+			var ax: Vector3 = h["axis"]
+			var new_p: Vector3
+			if str(h["kind"]) == "geyser":
+				new_p = anc + Vector3(0.0, maxf(0.0, sin(ph)) * float(h["amp"]), 0.0)
+			else:
+				new_p = anc + ax * (sin(ph) * float(h["amp"])) + Vector3(0.0, absf(cos(ph)) * (-0.85 if h["kind"] == "pendulum" else 0.55), 0.0)
+			h["pos"] = new_p
+			if new_p.distance_to(p_pos + Vector3(0.0, 0.85, 0.0)) < float(h["rad"]) + 0.38:
+				_respawn_at_lava_start("hazard")
+				return
 
 	if _hit_cooldown <= 0.0 and is_instance_valid(_player) and p_pos.y <= LAVA_DEATH_Y:
 		_respawn_at_lava_start("magma")

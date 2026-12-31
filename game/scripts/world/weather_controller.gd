@@ -282,13 +282,15 @@ func _process(delta: float) -> void:
 	if sky3d == null:
 		return
 
+	var is_paused := get_tree() != null and get_tree().paused
+	if is_paused and _ug_fade <= 0.001 and int(get_meta("_last_paused_mode", -1)) == _mode:
+		return
+	set_meta("_last_paused_mode", _mode if is_paused else -1)
 	_sync_darkness_lights()
 	var hud_min := int(floor(sky3d.current_time * 60.0)) % 1440
 	if hud_min != _last_hud_min:
 		_last_hud_min = hud_min
 		weather_state_changed.emit(get_weather_label())
-
-	var is_paused := get_tree() != null and get_tree().paused
 	if not is_paused and _mode == 0:
 		_cycle_timer += delta
 		var hold_dur := 240.0
@@ -392,10 +394,18 @@ void sky() {
 		float atmo = smoothstep(0.092, 0.062, ed) * (1.0 - disc);
 		vec3 loc = dir - earth_dir * dot(dir, earth_dir);
 		float shade = smoothstep(-0.025, 0.045, dot(normalize(loc + vec3(0.0001)), normalize(vec3(0.7, 0.5, 0.2))) * ed + 0.015);
-		float clouds = 0.5 + 0.5 * sin(dir.x * 110.0 + sin(dir.y * 90.0) * 2.0) * cos(dir.z * 85.0);
-		vec3 ocean = mix(vec3(0.07, 0.28, 0.72), vec3(0.88, 0.94, 1.0), smoothstep(0.55, 0.88, clouds));
-		col = mix(col, ocean * (0.14 + 0.95 * shade), disc);
-		col += vec3(0.28, 0.64, 1.0) * atmo * 0.85;
+		vec3 e_up = normalize(vec3(0.0, 1.0, 0.0) - earth_dir * earth_dir.y);
+		vec3 e_rt = normalize(cross(e_up, earth_dir));
+		vec2 euv = vec2(dot(loc, e_rt), dot(loc, e_up)) / 0.068;
+		float cont = sin(euv.x * 3.8 + sin(euv.y * 2.9) * 1.3) * cos(euv.y * 3.1 - euv.x * 1.7)
+			+ 0.45 * sin(euv.x * 7.5 - euv.y * 6.2) * cos(euv.y * 8.1 + euv.x * 4.4);
+		float cld = 0.5 + 0.28 * sin(euv.x * 5.2 + euv.y * 3.4 + sin(euv.y * 6.5) * 1.2)
+			+ 0.18 * cos(euv.y * 9.8 - euv.x * 7.3)
+			+ 0.10 * sin(euv.x * 15.0 + euv.y * 12.0);
+		vec3 ocean = mix(vec3(0.03, 0.17, 0.48), vec3(0.13, 0.31, 0.17), smoothstep(0.18, 0.58, cont));
+		ocean = mix(ocean, vec3(0.84, 0.90, 0.97), smoothstep(0.62, 0.92, cld) * 0.58);
+		col = mix(col, ocean * (0.14 + 0.92 * shade), disc);
+		col += vec3(0.24, 0.56, 0.96) * atmo * 0.68;
 	}
 
 	// Distant warm golden ringed gas giant in East sky
@@ -608,7 +618,7 @@ func _apply_visual_state(rate: float) -> void:
 		if desert_storm_target > 0.01:
 			var dust_col := Color(0.18, 0.12, 0.07).lerp(Color(0.58, 0.36, 0.16), day_w)
 			surf_fog = surf_fog.lerp(dust_col, minf(1.0, desert_storm_target * 0.94))
-		if wb != null:
+		if wb != null and not deep_underground:
 			var dm_n = wb.get("desert_manager")
 			if dm_n != null and dm_n.has_method("set_desert_weather"):
 				dm_n.call("set_desert_weather", _wind_strength + (0.45 if _target_weather == WeatherType.RAIN else 0.0), desert_storm_target, in_desert_r and (not in_desert_sheltered) and (not deep_underground))
@@ -643,7 +653,8 @@ func _apply_visual_state(rate: float) -> void:
 		if is_instance_valid(rp):
 			rp.intensity = 1.0 - ug_t
 		var ocean_mat := wb.get("_ocean_mat") as ShaderMaterial
-		if is_instance_valid(ocean_mat) or water_material:
+		var ocean_op_mat := wb.get("_ocean_opaque_mat") as ShaderMaterial
+		if is_instance_valid(ocean_mat) or is_instance_valid(ocean_op_mat) or water_material:
 			var sun_y_now := get_sun_y()
 			var day_w_now := clampf((sun_y_now + 0.02) / 0.26, 0.0, 1.0)
 			var twi_w_now := clampf(1.0 - absf(sun_y_now - 0.05) / 0.14, 0.0, 1.0)
@@ -651,11 +662,22 @@ func _apply_visual_state(rate: float) -> void:
 			var h_col := Color(0.14, 0.24, 0.40).lerp(Color(0.44, 0.76, 0.98), day_w_now)
 			h_col = h_col.lerp(Color(0.78, 0.48, 0.36), twi_w_now * 0.62)
 			h_col = h_col.lerp(Color(0.38, 0.46, 0.56), ov_now * 0.55)
-			if is_instance_valid(ocean_mat):
-				ocean_mat.set_shader_parameter("day_k", lerpf(0.42, 1.0, day_w_now) * lerpf(1.0, 0.78, ov_now))
-				ocean_mat.set_shader_parameter("horizon_tint", Vector3(h_col.r, h_col.g, h_col.b))
-			if water_material:
-				water_material.set_shader_parameter("sky_tint", h_col)
+			var day_k_now := lerpf(0.42, 1.0, day_w_now) * lerpf(1.0, 0.78, ov_now)
+			var prev_day_k := float(get_meta("_last_ocean_day_k", -1.0))
+			var prev_h_col: Color = get_meta("_last_ocean_h_col", Color(-1.0, -1.0, -1.0))
+			var ocean_dirty := rate >= 0.999 or absf(day_k_now - prev_day_k) > 0.004 or (absf(h_col.r - prev_h_col.r) + absf(h_col.g - prev_h_col.g) + absf(h_col.b - prev_h_col.b)) > 0.006
+			if ocean_dirty:
+				set_meta("_last_ocean_day_k", day_k_now)
+				set_meta("_last_ocean_h_col", h_col)
+				var h_vec := Vector3(h_col.r, h_col.g, h_col.b)
+				if is_instance_valid(ocean_mat):
+					ocean_mat.set_shader_parameter("day_k", day_k_now)
+					ocean_mat.set_shader_parameter("horizon_tint", h_vec)
+				if is_instance_valid(ocean_op_mat):
+					ocean_op_mat.set_shader_parameter("day_k", day_k_now)
+					ocean_op_mat.set_shader_parameter("horizon_tint", h_vec)
+				if water_material:
+					water_material.set_shader_parameter("sky_tint", h_col)
 		if player_node != null and wb.has_method("set_underground_cull"):
 			var want_cull := _ext_culled
 			var in_val_c := DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z)

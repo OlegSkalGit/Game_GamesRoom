@@ -28,16 +28,6 @@ float wave_displacement(vec2 p, float t, float w_amp) {
 	return h * w_amp;
 }
 
-float micro_ripples(vec2 p, float t) {
-	vec2 w = p + vec2(sin(p.y * 0.75 + t * 1.1), cos(p.x * 0.68 - t * 0.95)) * 0.42;
-	float r = 0.0;
-	r += sin(dot(w, vec2(2.35, 1.41)) + t * 2.3) * 0.36;
-	r += cos(dot(w, vec2(-1.82, 2.67)) - t * 2.8) * 0.28;
-	r += sin(dot(w, vec2(3.14, -2.51)) + t * 3.5) * 0.20;
-	r += cos(dot(w, vec2(-3.95, -1.94)) - t * 4.1) * 0.16;
-	return r;
-}
-
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float t = TIME * 0.28;
@@ -81,28 +71,32 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_detail, 0.0)).xyz);
 
 	float depth_raw = texture(depth_tex, SCREEN_UV).x;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth_raw * 2.0 - 1.0);
+#else
 	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, depth_raw);
+#endif
 	vec4 view_p = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
-	view_p.xyz /= max(view_p.w, 0.0001);
-	float water_depth = max(-view_p.z + VERTEX.z, 0.0);
+	view_p.xyz /= max(abs(view_p.w), 0.0001);
+	float water_depth = clamp(-view_p.z + VERTEX.z, 0.0, 20.0);
 
-	float depth_factor = clamp(1.0 - exp(-water_depth * 0.28), 0.0, 1.0);
+	float depth_factor = clamp(1.0 - exp(-water_depth * 0.36), 0.0, 1.0);
 	float fresnel = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 4.0);
-	float caustic = pow(max(0.0, sin(p.x * 2.1 + t * 0.55) * cos(p.y * 1.9 - t * 0.45)), 2.0) * smoothstep(3.8, 0.25, water_depth) * 0.16;
-	vec3 base = mix(shallow_color.rgb, deep_color.rgb, depth_factor);
-	base = mix(base, sky_tint.rgb, fresnel * 0.48) + vec3(0.24, 0.44, 0.40) * caustic;
+	float caustic = pow(max(0.0, sin(p.x * 2.1 + t * 0.55) * cos(p.y * 1.9 - t * 0.45)), 2.0) * smoothstep(3.8, 0.25, water_depth) * 0.14;
+	vec3 base = mix(shallow_color.rgb * 0.62, deep_color.rgb * 0.68, depth_factor);
+	base = mix(base, sky_tint.rgb * 0.48, fresnel * 0.16) + vec3(0.10, 0.24, 0.22) * caustic;
 
-	// Smooth rolling shoreline foam (no noise grid seams!)
+	// Smooth rolling shoreline foam (clamped so Compatibility depth precision never floods the whole lake white!)
 	float ripple_phase = sin(p.x * 1.4 - p.y * 1.2 + t_frag * 0.85) * 0.5 + 0.5;
-	float foam_band = smoothstep(0.55, 0.03, water_depth) * (0.35 + 0.65 * sin(water_depth * 14.0 - t_frag * 0.95 + ripple_phase * 2.2));
-	float crest_foam = smoothstep(w_amp * 0.58, w_amp * 0.92, r0) * 0.24 * (0.4 + wind_strength);
+	float foam_band = smoothstep(0.42, 0.04, water_depth) * smoothstep(0.001, 0.06, water_depth) * (0.30 + 0.60 * sin(water_depth * 14.0 - t_frag * 0.95 + ripple_phase * 2.2));
+	float crest_foam = smoothstep(w_amp * 0.62, w_amp * 0.96, r0) * 0.14 * (0.4 + wind_strength);
 	float foam_tex_v = use_tex_maps ? texture(foam_tex, p * 0.14 + vec2(t_frag * 0.005, -t_frag * 0.004)).r : 0.7;
-	float total_foam = clamp((foam_band * 0.44 + crest_foam) * (0.65 + foam_tex_v * 0.65), 0.0, 0.62);
-	base = mix(base, vec3(0.88, 0.93, 0.96), total_foam);
+	float total_foam = clamp((foam_band * 0.30 + crest_foam) * (0.65 + foam_tex_v * 0.50), 0.0, 0.34);
+	base = mix(base, vec3(0.82, 0.88, 0.92), total_foam);
 
 	ALBEDO = base;
-	METALLIC = 0.10;
-	ROUGHNESS = roughness_val + total_foam * 0.25;
-	SPECULAR = 0.85;
-	ALPHA = clamp(mix(shallow_color.a, deep_color.a, depth_factor) + fresnel * 0.22 + total_foam * 0.45, 0.14, 0.72);
+	METALLIC = 0.0;
+	ROUGHNESS = max(roughness_val, 0.18) + total_foam * 0.30;
+	SPECULAR = 0.20;
+	ALPHA = clamp(mix(shallow_color.a, deep_color.a, depth_factor) + fresnel * 0.12 + total_foam * 0.22, 0.55, 0.92);
 }

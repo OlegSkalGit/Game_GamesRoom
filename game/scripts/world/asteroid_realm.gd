@@ -254,7 +254,7 @@ func _build_materials() -> void:
 	var loaded_nrm := load("res://assets/textures/terrain_2k/cliff_nrm_rgh.png") as Texture2D
 	_rock_tex = loaded_rock if loaded_rock != null else _make_alpine_granite_texture()
 
-	# Local+World Triplanar PBR Cosmic Granite & Snow-Frost Shader with Normal + Roughness!
+	# Local-UV PBR Cosmic Granite & Snow-Frost Shader with Normal + Roughness (box-UV baked per face -> 3 fetches vs 9!)
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
@@ -263,40 +263,32 @@ uniform sampler2D rock_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_nrm_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform bool use_nrm_tex = false;
 varying vec3 v_lpos;
-varying vec3 v_lnrm;
 varying vec3 v_wpos;
 varying vec3 v_wnrm;
 varying vec4 v_col;
+varying vec3 v_axis_k;
 
 void vertex() {
 	v_lpos = VERTEX;
-	v_lnrm = normalize(NORMAL);
+	vec3 an = abs(NORMAL);
+	v_axis_k = (an.x >= an.y && an.x >= an.z) ? vec3(1.0, 0.0, 0.0) : ((an.y >= an.z) ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0));
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_col = COLOR;
 }
 
 void fragment() {
-	vec3 w = pow(abs(v_lnrm), vec3(4.0));
-	w /= max(w.x + w.y + w.z, 0.0001);
-	vec3 pd = v_lpos * 0.16;
-	vec3 pm = v_lpos * 0.04;
-	vec3 tx = texture(rock_tex, pd.zy).rgb * 0.68 + texture(rock_tex, pm.zy).rgb * 0.32;
-	vec3 ty = texture(rock_tex, pd.xz).rgb * 0.68 + texture(rock_tex, pm.xz).rgb * 0.32;
-	vec3 tz = texture(rock_tex, pd.xy).rgb * 0.68 + texture(rock_tex, pm.xy).rgb * 0.32;
-	vec3 rock = tx * w.x + ty * w.y + tz * w.z;
+	vec2 pd = UV;
+	vec2 pm = UV * 0.25;
+	vec3 rock = texture(rock_tex, pd).rgb * 0.68 + texture(rock_tex, pm).rgb * 0.32;
 	float r_rough = 0.86;
 	if (use_nrm_tex) {
-		vec4 nx = texture(rock_nrm_tex, pd.zy);
-		vec4 ny = texture(rock_nrm_tex, pd.xz);
-		vec4 nz = texture(rock_nrm_tex, pd.xy);
-		vec2 dnx = nx.xy * 2.0 - 1.0;
-		vec2 dny = ny.xy * 2.0 - 1.0;
-		vec2 dnz = nz.xy * 2.0 - 1.0;
-		vec3 n_pert = vec3(0.0, dnx.y, dnx.x) * w.x + vec3(dny.x, 0.0, dny.y) * w.y + vec3(dnz.x, dnz.y, 0.0) * w.z;
+		vec4 ns = texture(rock_nrm_tex, pd);
+		vec2 dn = ns.xy * 2.0 - 1.0;
+		vec3 n_pert = vec3(0.0, dn.y, dn.x) * v_axis_k.x + vec3(dn.x, 0.0, dn.y) * v_axis_k.y + vec3(dn.x, dn.y, 0.0) * v_axis_k.z;
 		vec3 n_ws = normalize(v_wnrm + n_pert * 0.65);
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_ws, 0.0)).xyz);
-		r_rough = clamp(nx.a * w.x + ny.a * w.y + nz.a * w.z, 0.42, 0.94);
+		r_rough = clamp(ns.a, 0.42, 0.94);
 	}
 	float strata = 0.88 + 0.12 * sin(v_lpos.y * 0.65 + rock.r * 5.0);
 	float alt = clamp((v_wpos.y - 3200.0) / 1000.0, 0.0, 1.0);
@@ -315,7 +307,7 @@ void fragment() {
 		_rock_mat.set_shader_parameter("rock_nrm_tex", loaded_nrm)
 		_rock_mat.set_shader_parameter("use_nrm_tex", true)
 
-	_frame_stone_mat = PbrMat.make("rock_cliff", Color(0.76, 0.80, 0.88), Vector3(0.18, 0.18, 0.18), 0.86, 0.0, true, 0.90)
+	_frame_stone_mat = PbrMat.make("rock_cliff", Color(0.76, 0.80, 0.88), Vector3(2.2, 2.2, 1.0), 0.86, 0.0, false, 0.90)
 	_frame_bronze_mat = PbrMat.make("bronze_brushed", Color(0.95, 0.84, 0.50), Vector3.ONE, 0.25, 0.88)
 
 	var crys_nor := load("res://assets/textures/pbr_custom/crystal_gem/nor.png") as Texture2D
@@ -510,15 +502,19 @@ func _generate_unique_rock(hx: float, hy: float, hz: float, rng: RandomNumberGen
 		var shade_k := 1.02 if fn.y > 0.65 else (0.76 if fn.y > -0.15 else 0.48)
 		var f_col := tint * shade_k
 		f_col.a = 1.0
+		var anx := absf(fn.x); var any_ := absf(fn.y); var anz := absf(fn.z)
 		for i: int in range(pts.size()):
 			var p0: Vector3 = pts[i]
 			var p1: Vector3 = pts[(i + 1) % pts.size()]
 			var v1 := p1; var v2 := p0
 			if (v2 - cent).cross(v1 - cent).dot(fn) < 0.0:
 				var tmp := v1; v1 = v2; v2 = tmp
-			st.set_color(f_col); st.set_normal(fn); st.add_vertex(cent)
-			st.set_color(f_col); st.set_normal(fn); st.add_vertex(v1)
-			st.set_color(f_col); st.set_normal(fn); st.add_vertex(v2)
+			var uvc := Vector2(cent.z, cent.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(cent.x, cent.z) * 0.16 if any_ >= anz else Vector2(cent.x, cent.y) * 0.16)
+			var uv1 := Vector2(v1.z, v1.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(v1.x, v1.z) * 0.16 if any_ >= anz else Vector2(v1.x, v1.y) * 0.16)
+			var uv2 := Vector2(v2.z, v2.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(v2.x, v2.z) * 0.16 if any_ >= anz else Vector2(v2.x, v2.y) * 0.16)
+			st.set_color(f_col); st.set_normal(fn); st.set_uv(uvc); st.add_vertex(cent)
+			st.set_color(f_col); st.set_normal(fn); st.set_uv(uv1); st.add_vertex(v1)
+			st.set_color(f_col); st.set_normal(fn); st.set_uv(uv2); st.add_vertex(v2)
 
 	var mesh := st.commit()
 	if mesh and mesh.get_surface_count() > 0:
@@ -1427,6 +1423,7 @@ func _build_ambient_debris_thousands() -> void:
 			"rot_spd": rot_spd,
 		}
 		_debris_items.append(item)
+		_debris_mms[arch_i].multimesh.set_instance_color(inst_i, Color.WHITE)
 		_apply_debris_transform(item, 0.0)
 
 
@@ -1444,7 +1441,6 @@ func _apply_debris_transform(item: Dictionary, t: float) -> void:
 	var euler := r0 + rs * t
 	var b := Basis.from_euler(euler).scaled(item["scale"] as Vector3)
 	mm.set_instance_transform(inst_i, Transform3D(b, base_p + offset))
-	mm.set_instance_color(inst_i, Color.WHITE)
 
 
 # ─── FLYING SAUCERS & 1 KM SUMMIT CROWN ──────────────────────────────────────
@@ -1639,20 +1635,30 @@ func _build_oval_frame_meshes() -> void:
 		rings_v.append(ring)
 	var c_front := Vector3(0.0, 0.0, -0.14)
 	var c_back := Vector3(0.0, 0.0, -4.05)
+	var add_uv_tri := func(a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
+		var n := (c - a).cross(b - a)
+		var anx := absf(n.x); var any_ := absf(n.y); var anz := absf(n.z)
+		var uva := Vector2(a.z, a.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(a.x, a.z) * 0.16 if any_ >= anz else Vector2(a.x, a.y) * 0.16)
+		var uvb := Vector2(b.z, b.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(b.x, b.z) * 0.16 if any_ >= anz else Vector2(b.x, b.y) * 0.16)
+		var uvc := Vector2(c.z, c.y) * 0.16 if (anx >= any_ and anx >= anz) else (Vector2(c.x, c.z) * 0.16 if any_ >= anz else Vector2(c.x, c.y) * 0.16)
+		st_c.set_color(col)
+		st_c.set_uv(uva); st_c.add_vertex(a)
+		st_c.set_uv(uvb); st_c.add_vertex(b)
+		st_c.set_uv(uvc); st_c.add_vertex(c)
 	for si: int in range(n_sides):
 		var s1 := (si + 1) % n_sides
 		var p0: Vector3 = rings_v[0][si]; var p1: Vector3 = rings_v[0][s1]
-		st_c.set_color(Color(0.50, 0.54, 0.62)); st_c.add_vertex(c_front); st_c.add_vertex(p1); st_c.add_vertex(p0)
+		add_uv_tri.call(c_front, p1, p0, Color(0.50, 0.54, 0.62))
 		var b0: Vector3 = rings_v[n_rings - 1][si]; var b1: Vector3 = rings_v[n_rings - 1][s1]
-		st_c.set_color(Color(0.32, 0.36, 0.44)); st_c.add_vertex(c_back); st_c.add_vertex(b0); st_c.add_vertex(b1)
+		add_uv_tri.call(c_back, b0, b1, Color(0.32, 0.36, 0.44))
 	for ri: int in range(n_rings - 1):
 		var col_f := Color(0.48, 0.52, 0.60).lerp(Color(0.34, 0.38, 0.46), float(ri) / float(n_rings - 1))
 		for si: int in range(n_sides):
 			var s1 := (si + 1) % n_sides
 			var a: Vector3 = rings_v[ri][si]; var b: Vector3 = rings_v[ri][s1]
 			var c: Vector3 = rings_v[ri + 1][s1]; var d: Vector3 = rings_v[ri + 1][si]
-			st_c.set_color(col_f); st_c.add_vertex(a); st_c.add_vertex(b); st_c.add_vertex(d)
-			st_c.set_color(col_f); st_c.add_vertex(b); st_c.add_vertex(c); st_c.add_vertex(d)
+			add_uv_tri.call(a, b, d, col_f)
+			add_uv_tri.call(b, c, d, col_f)
 	st_c.generate_normals()
 	_cliff_niche_mesh = st_c.commit()
 	if _cliff_niche_mesh and _cliff_niche_mesh.get_surface_count() > 0:
@@ -1817,33 +1823,40 @@ func _physics_process(delta: float) -> void:
 	var step_dt := 0.0 if _frozen else delta
 	_anim_t += step_dt
 
+	var ref_local_y := (_player.global_position.y - ASTEROID_ORIGIN.y) if is_instance_valid(_player) else 0.0
 	if not _ufo_hover_locked:
-		if is_instance_valid(_ufo_root):
+		if is_instance_valid(_ufo_root) and absf(_ufo_root.position.y - ref_local_y) <= 250.0:
 			_ufo_root.rotation.y = _anim_t * 0.65
 			_ufo_root.position.y = _ufo_base_y + sin(_anim_t * 2.1) * 0.22
-		if is_instance_valid(_summit_ufo_root):
+		if is_instance_valid(_summit_ufo_root) and absf(_summit_ufo_root.position.y - ref_local_y) <= 250.0:
 			_summit_ufo_root.rotation.y = _anim_t * 0.72
 			_summit_ufo_root.position.y = _summit_ufo_base_y + sin(_anim_t * 2.1 + 1.1) * 0.22
 	if is_instance_valid(_summit_beacon_orb):
 		_summit_beacon_orb.position.y = 2.2 + sin(_anim_t * 2.6) * 0.26
 
-	# Animate all unique playable asteroid chunks along their individual 3D trajectories & sync platform velocity!
+	# Animate playable asteroid chunks every tick nearby (|dy|<=120m) and staggered in 4 slices when far!
 	if not _frozen and step_dt > 0.0001:
-		for c: Dictionary in _chunks:
+		_debris_sync_slice = (_debris_sync_slice + 1) % 4
+		for ci: int in range(_chunks.size()):
+			var c: Dictionary = _chunks[ci]
 			if float(c["spd"]) <= 0.0001:
+				continue
+			var base_p := c["base_pos"] as Vector3
+			if absf(base_p.y - ref_local_y) > 120.0 and (ci % 4 != _debris_sync_slice):
 				continue
 			var body := c["body"] as StaticBody3D
 			var old_pos := c["pos"] as Vector3
-			var new_pos := (c["base_pos"] as Vector3) + _eval_chunk_offset(c, _anim_t)
-			var vel := (new_pos - old_pos) / step_dt
+			var last_t := float(c.get("last_t", _anim_t - step_dt))
+			var dt_c := maxf(_anim_t - last_t, 0.0001)
+			c["last_t"] = _anim_t
+			var new_pos := base_p + _eval_chunk_offset(c, _anim_t)
+			var vel := (new_pos - old_pos) / dt_c
 			c["pos"] = new_pos
 			c["vel"] = vel
 			body.position = new_pos
 			body.constant_linear_velocity = vel
 
 		# Animate all 2,560+ ambient drifting shards smoothly (all nearby every frame, far staggered in 4 slices!)
-		var ref_local_y := (_player.global_position.y - ASTEROID_ORIGIN.y) if is_instance_valid(_player) else 0.0
-		_debris_sync_slice = (_debris_sync_slice + 1) % 4
 		for di: int in range(_debris_items.size()):
 			var it := _debris_items[di]
 			var dy_p := absf((it["base"] as Vector3).y - ref_local_y)

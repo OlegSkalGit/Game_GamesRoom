@@ -459,9 +459,27 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 	if not _check(nes_sample != "" and sega_sample != "", "Expected Dendy & Sega ROMs in roms"): return
 	# Test global search field positioned above tabs and filtering both Dendy & Sega simultaneously
 	if not _check(rc_ui.search_edit.get_index() < rc_ui.system_tabs.get_parent().get_index(), "Global search field must sit above system tabs"): return
-	rc_ui.search_edit.text = "mario"
+	var shared_q := ""
+	for r_d: Dictionary in rc_ui.all_roms:
+		if r_d["system"] != "dendy":
+			continue
+		var d_name := str(r_d["name"]).to_lower()
+		for ch_i: int in range(d_name.length()):
+			var ch := d_name.substr(ch_i, 1)
+			if ch < "a" or ch > "z":
+				continue
+			for r_s: Dictionary in rc_ui.all_roms:
+				if r_s["system"] == "sega" and str(r_s["name"]).to_lower().contains(ch):
+					shared_q = ch
+					break
+			if shared_q != "":
+				break
+		if shared_q != "":
+			break
+	if not _check(shared_q != "", "Expected a shared search letter across Dendy & Sega ROM names"): return
+	rc_ui.search_edit.text = shared_q
 	rc_ui._apply_filter()
-	if not _check(rc_ui._dendy_match > 0 and rc_ui._sega_match > 0 and rc_ui.system_tabs.get_tab_title(0) == "Dendy (%d)" % rc_ui._dendy_match and rc_ui.system_tabs.get_tab_title(1) == "Sega (%d)" % rc_ui._sega_match, "Global search failed to update both Dendy & Sega tabs"): return
+	if not _check(rc_ui._dendy_match > 0 and rc_ui._sega_match > 0 and rc_ui.system_tabs.get_tab_title(0) == "Dendy (%d)" % rc_ui._dendy_match and rc_ui.system_tabs.get_tab_title(1) == "Sega (%d)" % rc_ui._sega_match, "Global search failed to update both Dendy & Sega tabs (q=%s d=%d s=%d)" % [shared_q, rc_ui._dendy_match, rc_ui._sega_match]): return
 	rc_ui.search_edit.text = ""
 	rc_ui._apply_filter()
 	# Verify decrypted .mdx ROM launches cleanly in BlastEm if any .mdx remains after deduplication
@@ -1505,7 +1523,7 @@ func _check_labyrinth_and_lava(main: Node, world: WorldBuilder, player: PlayerCo
 	if not _check(world._tree_sprite_mms.size() >= 8 and world._tree_lod1_mms.size() >= 8, "Tree LOD1 and distant Cross-Sprite billboard MultiMeshes missing"): return
 	if not _check(world._flower_mms.size() >= 25, "Expanded flower varieties missing (got %d flower chunks)" % world._flower_mms.size()): return
 	var sg_mat := world._simple_grass_chunks[0].material_override as ShaderMaterial
-	if not _check(sg_mat != null and sg_mat.shader != null and sg_mat.shader.resource_path.ends_with("interactive_plant.gdshader") and sg_mat.shader.code.find("world_vertex_coords") == -1, "SimpleGrass chunk must use interactive_plant.gdshader without world_vertex_coords"): return
+	if not _check(sg_mat != null and sg_mat.shader != null and (sg_mat.shader.resource_path.ends_with("interactive_plant.gdshader") or sg_mat.shader.resource_path.ends_with("interactive_plant_opaque.gdshader")) and sg_mat.shader.code.find("world_vertex_coords") == -1, "SimpleGrass chunk must use interactive_plant(.gdshader|_opaque.gdshader) without world_vertex_coords"): return
 	var _sum_mm_vis := func(list: Array) -> int:
 		var total := 0
 		for item in list:

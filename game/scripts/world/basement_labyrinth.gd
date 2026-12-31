@@ -76,6 +76,8 @@ var _flicker_sfx_cd: float = 0.0
 var _chase_intensity: float = 0.0
 var _drip_drops: Array[Dictionary] = []
 var _drip_mm: MultiMeshInstance3D
+var _drip_mat: ShaderMaterial
+var _lamp_last_cols: Array[Color] = []
 var _phantom_eyes: Node3D
 var _phantom_t: float = 0.0
 var _built: bool = false
@@ -1819,13 +1821,13 @@ func _spawn_monsters() -> void:
 	chosen.append_array(near_cells.slice(0, 27))
 	chosen.append_array(far_cells.slice(0, 90 - chosen.size()))
 
-	var stalker_skin := PbrMat.make("monster_stalker", Color(0.85, 0.82, 0.95), Vector3.ONE, 0.82, 0.0, true)
-	var crawler_skin := PbrMat.make("monster_crawler", Color(0.95, 0.86, 0.86), Vector3.ONE, 0.78, 0.0, true)
-	var wraith_skin := PbrMat.make("monster_stalker", Color(0.65, 0.72, 0.88), Vector3.ONE, 0.88, 0.0, true)
+	var stalker_skin := PbrMat.make("monster_stalker", Color(0.85, 0.82, 0.95), Vector3(1.5, 2.5, 1.0), 0.82, 0.0, false)
+	var crawler_skin := PbrMat.make("monster_crawler", Color(0.95, 0.86, 0.86), Vector3(1.5, 2.5, 1.0), 0.78, 0.0, false)
+	var wraith_skin := PbrMat.make("monster_stalker", Color(0.65, 0.72, 0.88), Vector3(1.5, 2.5, 1.0), 0.88, 0.0, false)
 	var eye_mat := StandardMaterial3D.new()
 	eye_mat.albedo_color = Color(1.0, 0.10, 0.12)
 	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.08, 0.10); eye_mat.emission_energy_multiplier = 8.0
-	var mask_mat := PbrMat.make("weathered_bone", Color(0.92, 0.90, 0.86), Vector3.ONE, 0.65, 0.0, true)
+	var mask_mat := PbrMat.make("weathered_bone", Color(0.92, 0.90, 0.86), Vector3.ONE, 0.65, 0.0, false)
 	var mask_glb := _load_glb_mesh("res://assets/models/generated/labyrinth/horror_mask.glb")
 	var m_mats := {"stalker_skin": stalker_skin, "crawler_skin": crawler_skin, "wraith_skin": wraith_skin, "eye": eye_mat, "mask": mask_mat, "mask_mesh": mask_glb}
 
@@ -1973,13 +1975,27 @@ func _build_ambient_drips_and_phantom() -> void:
 	_drip_drops.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 67891
-	var drip_mat := StandardMaterial3D.new()
-	drip_mat.albedo_color = Color(0.55, 0.82, 0.96, 0.78)
-	drip_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	drip_mat.emission_enabled = true
-	drip_mat.emission = Color(0.28, 0.62, 0.85)
-	drip_mat.emission_energy_multiplier = 1.6
-	var dm := SphereMesh.new(); dm.radius = 0.045; dm.height = 0.14; dm.radial_segments = 6; dm.rings = 3; dm.material = drip_mat
+	var drip_sh := Shader.new()
+	drip_sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back;
+uniform float u_time = 0.0;
+void vertex() {
+	float drop_h = INSTANCE_CUSTOM.x;
+	float spd = INSTANCE_CUSTOM.y;
+	float ph = INSTANCE_CUSTOM.z;
+	float fall_u = fract(u_time * spd + ph);
+	VERTEX.y -= drop_h * (fall_u * fall_u);
+}
+void fragment() {
+	ALBEDO = vec3(0.55, 0.82, 0.96);
+	EMISSION = vec3(0.28, 0.62, 0.85) * 1.6;
+	ALPHA = 0.78;
+}
+"""
+	_drip_mat = ShaderMaterial.new()
+	_drip_mat.shader = drip_sh
+	var dm := SphereMesh.new(); dm.radius = 0.045; dm.height = 0.14; dm.radial_segments = 6; dm.rings = 3; dm.material = _drip_mat
 
 	var cands: Array[Vector2i] = []
 	for tz: int in range(3, GRID_N - 3):
@@ -1990,6 +2006,7 @@ func _build_ambient_drips_and_phantom() -> void:
 	var take_n := mini(88, cands.size())
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
 	mm.mesh = dm
 	mm.instance_count = take_n
 	for i: int in range(take_n):
@@ -1997,8 +2014,12 @@ func _build_ambient_drips_and_phantom() -> void:
 		var wp := tile_to_world(t.x, t.y)
 		var ox := rng.randf_range(-1.9, 1.9)
 		var oz := rng.randf_range(-1.9, 1.9)
-		_drip_drops.append({"x": wp.x + ox, "z": wp.z + oz, "fy": wp.y, "spd": rng.randf_range(0.65, 1.25), "ph": rng.randf()})
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(wp.x + ox, wp.y + 1.5, wp.z + oz)))
+		var spd := rng.randf_range(0.65, 1.25)
+		var ph := rng.randf()
+		var cy := wp.y + WALL_H - 0.15
+		_drip_drops.append({"x": wp.x + ox, "z": wp.z + oz, "fy": wp.y, "spd": spd, "ph": ph})
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(wp.x + ox, cy, wp.z + oz)))
+		mm.set_instance_custom_data(i, Color(WALL_H - 0.20, spd, ph, 0.0))
 	_drip_mm = MultiMeshInstance3D.new()
 	_drip_mm.name = "LabWaterDripsMM"
 	_drip_mm.multimesh = mm
@@ -2557,14 +2578,16 @@ func _process(delta: float) -> void:
 			cr.rotate_y(delta * 1.65)
 			cr.position.y = float(ga["base_y"]) + sin(t_now * 2.7 + float(ga["phase"])) * 0.10
 
-	# Collect active monster positions once so lamps shift red near monsters and green near exit/clues!
+	# Flickering sparse cage lamps (keep ONLY 4 closest hardware lights active; nearby-only monster check!)
 	var mon_positions: Array[Vector3] = []
 	for m_l: Dictionary in _monsters:
 		var mn: Node3D = m_l["node"]
-		if is_instance_valid(mn):
+		if is_instance_valid(mn) and mn.global_position.distance_squared_to(p_pos) < 2809.0:
 			mon_positions.append(mn.global_position)
-
-	# Flickering sparse cage lamps (keep ONLY 4 closest hardware lights active, blackout or chase flicker!)
+	if _lamp_last_cols.size() != _lamps.size():
+		_lamp_last_cols.resize(_lamps.size())
+		for lc_i: int in range(_lamps.size()):
+			_lamp_last_cols[lc_i] = Color(-1.0, -1.0, -1.0, -1.0)
 	var b_d2: Array[float] = [1e9, 1e9, 1e9, 1e9]
 	var b_i: Array[int] = [-1, -1, -1, -1]
 	var b_m: Array[float] = [1.0, 1.0, 1.0, 1.0]
@@ -2601,7 +2624,11 @@ func _process(delta: float) -> void:
 				mult = maxf(mult, 0.62)
 			var e_mult := mult * (1.0 + danger_w * 0.35 + green_w * 0.18) * low_boost
 			if _bulb_mm:
-				_bulb_mm.set_instance_color(int(lmp["idx"]), dyn_col * (2.6 * e_mult))
+				var bulb_col := dyn_col * (2.6 * e_mult)
+				var prev_col := _lamp_last_cols[li]
+				if absf(bulb_col.r - prev_col.r) + absf(bulb_col.g - prev_col.g) + absf(bulb_col.b - prev_col.b) > 0.015:
+					_lamp_last_cols[li] = bulb_col
+					_bulb_mm.set_instance_color(int(lmp["idx"]), bulb_col)
 			for k in range(4):
 				if d2 < b_d2[k]:
 					for m_shift in range(3, k, -1):
@@ -2699,18 +2726,8 @@ func _process(delta: float) -> void:
 			_phantom_eyes.visible = false
 			_phantom_t = 0.0
 
-	if _drip_mm and _drip_mm.multimesh:
-		for di: int in range(_drip_drops.size()):
-			var d_info: Dictionary = _drip_drops[di]
-			var bx := float(d_info["x"])
-			var bz := float(d_info["z"])
-			if absf(bx - p_pos.x) > 34.0 or absf(bz - p_pos.z) > 34.0:
-				continue
-			var fy := float(d_info["fy"])
-			var cy := fy + WALL_H - 0.15
-			var fall_u := fposmod(t_now * float(d_info["spd"]) + float(d_info["ph"]), 1.0)
-			var dy := lerpf(cy, fy + 0.05, fall_u * fall_u)
-			_drip_mm.multimesh.set_instance_transform(di, Transform3D(Basis.IDENTITY, Vector3(bx, dy, bz)))
+	if _drip_mat:
+		_drip_mat.set_shader_parameter("u_time", t_now)
 
 	# Stalker, Crawler & Wraith AI + Camera-Relative Directional Proximity Sound
 	var p_cam: Camera3D = _player.get_camera() if _player.has_method("get_camera") else null

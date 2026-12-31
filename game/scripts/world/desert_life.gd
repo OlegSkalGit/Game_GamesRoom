@@ -406,6 +406,7 @@ static func build_camel_node(coat_variant: int = 0, with_saddle: bool = true) ->
 
 	root.set_meta("legs", legs)
 	root.set_meta("neck", neck_piv)
+	_apply_vis_range(root, 260.0, false)
 	return root
 
 
@@ -443,6 +444,7 @@ static func build_lizard_node(is_male: bool = true) -> Node3D:
 		_add_part(root, lg, mat, lp, Vector3(0, 0, 42 if lp.x < 0 else -42))
 	root.set_meta("tail", t_piv)
 	root.scale = Vector3.ONE * 1.45 # Readable in 3rd-person world view while still lizard-proportioned
+	_apply_vis_range(root, 110.0, true)
 	return root
 
 
@@ -632,7 +634,21 @@ static func build_vulture_node(variant: int = 0) -> Node3D:
 	root.set_meta("head", head_piv)
 	root.set_meta("legs", legs)
 	root.set_meta("is_griffon", is_griffon)
+	_apply_vis_range(root, 220.0, false)
 	return root
+
+
+static func _apply_vis_range(node: Node, max_dist: float, disable_shadow: bool) -> void:
+	var stk: Array[Node] = [node]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			mi.visibility_range_end = max_dist
+			if disable_shadow:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for ch in nd.get_children():
+			stk.append(ch)
 
 
 static func _add_part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
@@ -964,7 +980,7 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 				actors.append({"kind": "fox", "node": fx_n, "home": Vector3(fx, fy, fz), "target": Vector3(fx + 10.0, fy, fz), "r": 26.0, "ang": f_ang, "spd": 0.14 + float(fi) * 0.03, "ph": float(fi) * 2.4})
 
 	# Reticulated Giraffes (sculpted, rigged, animated Blender GLB with pacing walk & idle browsing!)
-	if hub_id in ["se", "e", "ne", "sw"]:
+	if hub_id in ["se", "e", "ne", "sw"] and ResourceLoader.exists("res://assets/models/animals/Giraffe.glb"):
 		var gir_ps := load("res://assets/models/animals/Giraffe.glb") as PackedScene
 		if gir_ps:
 			var g_ctr := fp

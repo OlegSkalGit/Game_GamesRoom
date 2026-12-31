@@ -13,8 +13,6 @@ uniform sampler2D sand_alb : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand_nor : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_alb : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_nor : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform sampler2D basalt_alb : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D basalt_nor : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float ocean_y = 0.25;
 uniform float sandstorm_k = 0.0;
 
@@ -38,30 +36,29 @@ vec2 _hash22(vec2 p) {
 float _voronoi_edge(vec2 x) {
 	vec2 n = floor(x);
 	vec2 f = fract(x);
-	vec2 mg, mr;
+	vec2 rs[9];
+	vec2 mr = vec2(0.0);
 	float md = 8.0;
+	int k = 0;
 	for (int j = -1; j <= 1; j++) {
 		for (int i = -1; i <= 1; i++) {
 			vec2 g = vec2(float(i), float(j));
 			vec2 o = _hash22(n + g);
 			vec2 r = g + o - f;
+			rs[k] = r;
+			k++;
 			float d = dot(r, r);
 			if (d < md) {
 				md = d;
 				mr = r;
-				mg = g;
 			}
 		}
 	}
 	md = 8.0;
-	for (int j = -1; j <= 1; j++) {
-		for (int i = -1; i <= 1; i++) {
-			vec2 g = mg + vec2(float(i), float(j));
-			vec2 o = _hash22(n + g);
-			vec2 r = g + o - f;
-			if (dot(mr - r, mr - r) > 0.0001) {
-				md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
-			}
+	for (int m = 0; m < 9; m++) {
+		vec2 r = rs[m];
+		if (dot(mr - r, mr - r) > 0.0001) {
+			md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
 		}
 	}
 	return md;

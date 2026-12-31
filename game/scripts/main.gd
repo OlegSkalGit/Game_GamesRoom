@@ -877,11 +877,13 @@ func _process(delta: float) -> void:
 		var deep_underground := in_val_main and p.y < -6.0
 		var in_labyrinth := deep_underground and p.y >= -36.0
 		if deep_underground:
+			var just_entered_ug := not _was_deep_underground
 			_was_deep_underground = true
-			if in_labyrinth and not _labyrinth_entered_once:
-				_labyrinth_entered_once = true
+			if in_labyrinth and (just_entered_ug or not _labyrinth_entered_once):
 				if _player and not _player.is_lantern_on():
 					_player.set_lantern_enabled(true)
+			if in_labyrinth and not _labyrinth_entered_once:
+				_labyrinth_entered_once = true
 				_show_toast(ConfigManager.t("toast_lab_enter"))
 			if _status_lbl:
 				if p.y < -36.0:
@@ -890,6 +892,8 @@ func _process(delta: float) -> void:
 					_status_lbl.text = ConfigManager.t("lab_hud") % _world.labyrinth.get_clues_found()
 		elif _was_deep_underground:
 			_was_deep_underground = false
+			if _player and _player.is_lantern_on() and _world.weather and not _world.weather.is_dark_time():
+				_player.set_lantern_enabled(false)
 			_update_status_hud("")
 		var indoors := 1.0 if (_is_casino_indoors(p) or deep_underground) else 0.0
 		var d_w := Vector2(p.x + 68.0, p.z + 28.0).length() - 36.0

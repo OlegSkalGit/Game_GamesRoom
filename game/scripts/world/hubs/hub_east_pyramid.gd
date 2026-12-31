@@ -117,6 +117,13 @@ func _build_architecture() -> void:
 			_add_mesh_part(_active_root, _box_mesh(Vector3(3.2, 1.2, 3.2)), stone_dark, Vector3(cx, cy + 13.4, cz))
 	for cz: float in [-14.0, 14.0]:
 		_add_mesh_part(_active_root, _box_mesh(Vector3(96.0, 1.5, 3.0)), stone_dark, Vector3(625.0, 38.4, cz))
+	# Batch static pyramid, sphinx, and colonnade meshes (preserves rotating obelisks & sphinx door!)
+	DesertHubBase.batch_static_meshes(pyr)
+	DesertHubBase.batch_static_meshes(sphinx, [_sphinx_door])
+	var skip_e: Array = [pyr, sphinx]
+	for pv in _obelisk_pivs:
+		skip_e.append(pv)
+	DesertHubBase.batch_static_meshes(_active_root, skip_e)
 
 
 func _build_props_mm() -> void:

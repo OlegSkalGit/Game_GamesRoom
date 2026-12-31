@@ -26,10 +26,15 @@ var _grotto_exit_pos := Vector3(132.0, 38.6, -812.0)
 
 func _build_proxy() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_proxy_box(st, Vector3(-135, 36, -730), Vector3(110, 28, 95), Color(0.84, 0.42, 0.25))
-	_add_proxy_box(st, Vector3(135, 38, -730), Vector3(120, 32, 100), Color(0.82, 0.40, 0.24))
-	_add_proxy_box(st, Vector3(0, 44, -730), Vector3(170, 5, 10), Color(0.58, 0.36, 0.20))
-	_add_proxy_cyl(st, Vector3(-48, 28, -540), 4.0, 4.5, 18.0, Color(0.62, 0.40, 0.22), 6)
+	var y_w := DesertMath.sample_desert_height(-135.0, -730.0)
+	var y_e := DesertMath.sample_desert_height(135.0, -730.0)
+	# Tapered stepped terracotta mesas matching canyon cliffs (no flat pink boxes!)
+	_add_proxy_cyl(st, Vector3(-135.0, y_w + 4.0, -730.0), 42.0, 64.0, 18.0, Color(0.56, 0.25, 0.13), 8)
+	_add_proxy_cyl(st, Vector3(-135.0, y_w + 17.0, -730.0), 30.0, 42.0, 11.0, Color(0.48, 0.21, 0.11), 8)
+	_add_proxy_cyl(st, Vector3(135.0, y_e + 5.0, -730.0), 46.0, 70.0, 20.0, Color(0.54, 0.24, 0.12), 8)
+	_add_proxy_cyl(st, Vector3(135.0, y_e + 19.0, -730.0), 34.0, 46.0, 12.0, Color(0.46, 0.20, 0.10), 8)
+	_add_proxy_box(st, Vector3(0.0, maxf(y_w, y_e) + 19.5, -730.0), Vector3(190.0, 3.2, 6.5), Color(0.40, 0.22, 0.12))
+	_add_proxy_cyl(st, Vector3(-48.0, DesertMath.sample_desert_height(-48.0, -540.0) + 9.0, -540.0), 3.6, 4.4, 18.0, Color(0.42, 0.26, 0.15), 6)
 	_commit_proxy(st)
 
 

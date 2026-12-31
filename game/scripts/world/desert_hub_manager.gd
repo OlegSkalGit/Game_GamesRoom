@@ -40,6 +40,8 @@ var _active_order: Array[String] = []
 var _building_queue: Array[String] = []
 var _last_hub_id: String = ""
 var _frozen: bool = false
+var _suspended: bool = false
+var _ug_desert: bool = false
 var _buggy: DesertBuggy
 var _horse: DesertHorse
 var _atoll_root: Node3D
@@ -115,7 +117,31 @@ func set_frozen(frozen: bool) -> void:
 	for id: String in _hubs.keys():
 		var h := _hubs[id] as DesertHubBase
 		if h.is_hub_active():
-			h.set_process(not frozen)
+			h.set_process((not frozen) and (not _suspended))
+
+
+func set_desert_suspended(suspended: bool) -> void:
+	if _suspended == suspended:
+		return
+	_suspended = suspended
+	var pm := Node.PROCESS_MODE_DISABLED if suspended else Node.PROCESS_MODE_INHERIT
+	for id: String in _hubs.keys():
+		var h := _hubs[id] as DesertHubBase
+		h.process_mode = pm
+		if h.is_hub_active():
+			h.set_process((not suspended) and (not _frozen))
+
+
+func set_underground_desert_mode(ug: bool) -> void:
+	if _ug_desert == ug:
+		return
+	_ug_desert = ug
+	if is_instance_valid(_atoll_root):
+		_atoll_root.visible = not ug
+	if is_instance_valid(_wind_dust_fx) and ug:
+		_wind_dust_fx.emitting = false
+	if is_instance_valid(_storm_veil_fx) and ug:
+		_storm_veil_fx.emitting = false
 
 
 func get_wind_factor() -> float:
@@ -182,11 +208,15 @@ func _build_desert_weather_fx() -> void:
 	dpm.scale_min = 0.6
 	dpm.scale_max = 1.6
 	_wind_dust_fx.process_material = dpm
-	var streak := SphereMesh.new(); streak.radius = 0.22; streak.height = 0.18; streak.radial_segments = 5; streak.rings = 3
+	var soft_tex := _make_soft_puff_texture()
+	var streak := QuadMesh.new()
+	streak.size = Vector2(0.42, 0.32)
 	var sm := StandardMaterial3D.new()
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.albedo_color = Color(0.84, 0.66, 0.38, 0.16)
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.albedo_texture = soft_tex
+	sm.albedo_color = Color(0.84, 0.66, 0.38, 0.18)
 	streak.material = sm
 	_wind_dust_fx.draw_pass_1 = streak
 	add_child(_wind_dust_fx)
@@ -209,11 +239,14 @@ func _build_desert_weather_fx() -> void:
 	vpm.scale_min = 1.8
 	vpm.scale_max = 3.8
 	_storm_veil_fx.process_material = vpm
-	var puff := SphereMesh.new(); puff.radius = 0.85; puff.height = 1.1; puff.radial_segments = 6; puff.rings = 4
+	var puff := QuadMesh.new()
+	puff.size = Vector2(1.70, 1.30)
 	var pm2 := StandardMaterial3D.new()
 	pm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pm2.albedo_color = Color(0.46, 0.28, 0.12, 0.055)
+	pm2.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	pm2.albedo_texture = soft_tex
+	pm2.albedo_color = Color(0.46, 0.28, 0.12, 0.075)
 	puff.material = pm2
 	_storm_veil_fx.draw_pass_1 = puff
 	add_child(_storm_veil_fx)
@@ -246,6 +279,21 @@ func _build_desert_weather_fx() -> void:
 	add_child(_wind_sfx)
 
 
+func _make_soft_puff_texture() -> ImageTexture:
+	var sz := 32
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var half := float(sz - 1) * 0.5
+	for y in range(sz):
+		for x in range(sz):
+			var dx := (float(x) - half) / half
+			var dy := (float(y) - half) / half
+			var r := sqrt(dx * dx + dy * dy)
+			var a := clampf(1.0 - smoothstep(0.15, 1.0, r), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 func _build_terrain_material() -> void:
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = TERRAIN_SHADER
@@ -253,8 +301,6 @@ func _build_terrain_material() -> void:
 	_terrain_mat.set_shader_parameter("sand_nor", load("res://assets/textures/pbr/coast_sand_01/nor.jpg"))
 	_terrain_mat.set_shader_parameter("rock_alb", load("res://assets/textures/pbr/rock_cliff/diff.jpg"))
 	_terrain_mat.set_shader_parameter("rock_nor", load("res://assets/textures/pbr/rock_cliff/nor.jpg"))
-	_terrain_mat.set_shader_parameter("basalt_alb", load("res://assets/textures/pbr_custom/lava_basalt/diff.png"))
-	_terrain_mat.set_shader_parameter("basalt_nor", load("res://assets/textures/pbr_custom/lava_basalt/nor.png"))
 	_terrain_mat.set_shader_parameter("ocean_y", DesertMath.OCEAN_Y)
 
 
@@ -469,6 +515,7 @@ func _build_pass_arches_and_roads() -> void:
 		# Fallen column drum beside pier
 		var dr := MeshInstance3D.new(); dr.mesh = DesertHubBase._cyl_mesh(0.95, 0.98, 2.2, 10)
 		dr.material_override = stone_mat; dr.position = Vector3(11.2, 0.72, 1.4); dr.rotation_degrees = Vector3(78, 24, 14); ar.add_child(dr)
+	DesertHubBase.batch_static_meshes(way_root)
 
 
 func _build_geoglyphs() -> void:
@@ -555,6 +602,7 @@ func _build_golden_atoll() -> void:
 		var b_mi := MeshInstance3D.new(); var bcm := CylinderMesh.new(); bcm.bottom_radius = 1.4; bcm.top_radius = 6.5; bcm.height = 180.0; bcm.radial_segments = 10; bcm.cap_top = false; bcm.cap_bottom = false
 		b_mi.mesh = bcm; b_mi.material_override = b_sm; b_mi.position = Vector3(cos(float(i) * TAU / 8.0) * 16.0, 100.0, sin(float(i) * TAU / 8.0) * 16.0)
 		b_mi.visible = false; _atoll_root.add_child(b_mi); _atoll_beams.append(b_mi)
+	DesertHubBase.batch_static_meshes(_atoll_root, _atoll_beams)
 
 
 func _sync_atoll_unlock() -> void:
@@ -749,6 +797,7 @@ func update_streaming(fp: Vector3, force_sync_current: bool = false) -> void:
 
 	want_load.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
 	var keep_n := mini(MAX_ACTIVE_HUBS, want_load.size())
+	var closest_active_id := str(want_load[0]["id"]) if keep_n > 0 else ""
 	for i in range(keep_n):
 		var hid := str(want_load[i]["id"])
 		var h := _hubs[hid] as DesertHubBase
@@ -761,6 +810,9 @@ func update_streaming(fp: Vector3, force_sync_current: bool = false) -> void:
 			_building_queue.append(hid)
 		if not (hid in _active_order):
 			_active_order.append(hid)
+	for hid: String in _hubs.keys():
+		var h := _hubs[hid] as DesertHubBase
+		h.set_probe_visible(hid == closest_active_id and h.is_hub_active() and not _ug_desert)
 
 
 func _set_horizon_sector_vis(hid: String, vis: bool) -> void:
