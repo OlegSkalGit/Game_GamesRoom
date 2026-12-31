@@ -889,12 +889,12 @@ static func _make_gold(tint: Color = Color(1.0, 0.64, 0.10), rough: float = 0.34
 
 
 func _build_hollow_room(parent: Node3D, sz: Vector3, wall_t: float, door_w: float, door_h: float, door_face: String, wall_mat: Material, floor_mat: Material, ceil_mat: Material, with_ceil: bool = true) -> void:
-	# Enterable room with floor top at local y=0, -1.6m grounded skirt, real colliding doorway cutout on door_face.
+	# Enterable room with floor top raised +0.10m above terrain pad (prevents z-fighting), -1.6m grounded skirt.
 	var hx := sz.x * 0.5
 	var hy := sz.y
 	var hz := sz.z * 0.5
-	_add_mesh_part(parent, _box_mesh(Vector3(sz.x, 1.6, sz.z)), floor_mat, Vector3(0.0, -0.8, 0.0))
-	_add_static_box_col(parent, Vector3(0.0, -0.8, 0.0), Vector3(sz.x, 1.6, sz.z))
+	_add_mesh_part(parent, _box_mesh(Vector3(sz.x, 1.7, sz.z)), floor_mat, Vector3(0.0, -0.75, 0.0))
+	_add_static_box_col(parent, Vector3(0.0, -0.75, 0.0), Vector3(sz.x, 1.7, sz.z))
 	if with_ceil:
 		_add_mesh_part(parent, _box_mesh(Vector3(sz.x + wall_t * 2.0, wall_t, sz.z + wall_t * 2.0)), ceil_mat, Vector3(0.0, hy + wall_t * 0.5, 0.0), Vector3.ZERO, true)
 		_add_static_box_col(parent, Vector3(0.0, hy + wall_t * 0.5, 0.0), Vector3(sz.x + wall_t * 2.0, wall_t, sz.z + wall_t * 2.0))

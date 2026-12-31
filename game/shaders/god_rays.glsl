@@ -37,12 +37,12 @@ void main() {
 			return;
 		}
 
-		int sample_count = (params.cfg.w < 0.5) ? 8 : 16;
+		int sample_count = (params.cfg.w < 0.5) ? 12 : 16;
 		float scale_k = 16.0 / float(sample_count);
 		float step_weight = params.cfg.z * scale_k;
 		float decay_step = pow(max(params.cfg.y, 0.0001), scale_k);
 		vec2 delta = (uv - params.sun_uv) * (params.cfg.x / float(sample_count));
-		vec2 cur_uv = uv - delta * ign(vec2(gid));
+		vec2 cur_uv = uv - delta * 0.5;
 		float illum = 1.0;
 		vec3 accum = vec3(0.0);
 
@@ -74,7 +74,7 @@ void main() {
 		if (sun_dist > 1.24) {
 			return;
 		}
-		// 4-tap bilinear diagonal tent filter scaled to scratch resolution (smooths quarter-res cleanly in 4 taps vs 5)
+		// 4-tap bilinear diagonal tent filter scaled to scratch resolution (blur_step passed in cfg.x)
 		vec2 ht = texel * max(params.cfg.x, 1.25);
 		vec3 ray = textureLod(src_tex, uv + vec2(ht.x, ht.y), 0.0).rgb;
 		ray += textureLod(src_tex, uv + vec2(-ht.x, ht.y), 0.0).rgb;

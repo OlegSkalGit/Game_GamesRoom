@@ -145,10 +145,11 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 		_rd.compute_list_dispatch(cl, xg_half, yg_half, 1)
 		_rd.compute_list_end()
 
+		var blur_step := float(div) * 0.75
 		var pc_blend := PackedFloat32Array([
 			float(sz.x), float(sz.y), sun_uv.x, sun_uv.y,
 			ray_color.r, ray_color.g, ray_color.b, ray_strength,
-			density, decay, weight, 2.0
+			blur_step, decay, weight, 2.0
 		]).to_byte_array()
 		cl = _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(cl, _pipeline)

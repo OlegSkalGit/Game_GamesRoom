@@ -224,7 +224,7 @@ func _build_structure() -> void:
 
 	# Shared cabin geometry & collision shapes built once for all 12 gondolas
 	var wall_defs := [
-		[Vector3(1.72, 1.02, 0.12), Vector3(0.0, 0.51, -0.80)],
+		[Vector3(1.48, 1.02, 0.12), Vector3(0.0, 0.51, -0.80)],
 		[Vector3(0.12, 1.02, 1.72), Vector3(-0.80, 0.51, 0.0)],
 		[Vector3(0.12, 1.02, 1.72), Vector3(0.80, 0.51, 0.0)]
 	]
@@ -241,9 +241,9 @@ func _build_structure() -> void:
 	var cab_shell_mesh := st_shell.commit()
 
 	var st_posts := SurfaceTool.new(); st_posts.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var p_mesh := BoxMesh.new(); p_mesh.size = Vector3(0.14, 1.02, 0.14)
+	var p_mesh := BoxMesh.new(); p_mesh.size = Vector3(0.16, 1.05, 0.16)
 	for px: float in [-0.79, 0.79]:
-		st_posts.append_from(p_mesh, 0, Transform3D(Basis.IDENTITY, Vector3(px, 0.51, 0.79)))
+		st_posts.append_from(p_mesh, 0, Transform3D(Basis.IDENTITY, Vector3(px, 0.525, 0.79)))
 	var cab_posts_mesh := st_posts.commit()
 
 	var st_struts := SurfaceTool.new(); st_struts.begin(Mesh.PRIMITIVE_TRIANGLES)
