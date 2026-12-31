@@ -739,7 +739,7 @@ func _apply_visual_state(rate: float) -> void:
 
 	if sky3d.environment and not ConfigManager.is_compatibility_renderer():
 		var indoors_culled := _ext_culled or (wb != null and bool(wb.get("_basement_ext_culled")))
-		var want_gi := (not indoors_culled) and (int(ConfigManager.graphics.get("gi_quality", 0)) > 0)
+		var want_gi := (not indoors_culled) and (not in_desert_r) and (int(ConfigManager.graphics.get("gi_quality", 0)) > 0)
 		if sky3d.environment.sdfgi_enabled != want_gi:
 			sky3d.environment.sdfgi_enabled = want_gi
 		var want_vf := (not indoors_culled) and (int(ConfigManager.graphics.get("volumetric_fog", 0)) > 0)
