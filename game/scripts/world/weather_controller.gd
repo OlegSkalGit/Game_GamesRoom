@@ -42,6 +42,7 @@ var _last_hud_min: int = -1
 var _ug_fade: float = 0.0
 var _ext_culled: bool = false
 var _ug_was_active: bool = false
+var _desert_night_active: bool = false
 var _base_sun_e: float = 1.85
 var _base_moon_e: float = 0.25
 var _vis_step: int = 0
@@ -533,9 +534,18 @@ func _apply_visual_state(rate: float) -> void:
 				if sky3d.sky.has_method("_update_moon_light_energy"):
 					sky3d.sky.call("_update_moon_light_energy")
 		_sync_darkness_lights()
+	var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
+	var sun_y := get_sun_y()
+	var desert_night_k := clampf((0.12 - sun_y) / 0.18, 0.0, 1.0) if (ug_t <= 0.001 and in_desert_r) else 0.0
 	if ug_t <= 0.001:
+		var restore_env := false
 		if _ug_was_active:
 			_ug_was_active = false
+			restore_env = true
+		if _desert_night_active and desert_night_k <= 0.001:
+			_desert_night_active = false
+			restore_env = true
+		if restore_env:
 			if sky3d and sky3d.sky:
 				if sky3d.sky.has_method("_update_sun_light_energy"):
 					sky3d.sky.call("_update_sun_light_energy")
@@ -549,28 +559,35 @@ func _apply_visual_state(rate: float) -> void:
 				env.ambient_light_sky_contribution = ret_contrib
 				env.ambient_light_energy = float(get_meta("_base_ambient_e", 0.48))
 			_sync_darkness_lights()
-		if env != null and not _ug_was_active:
-			set_meta("_base_ambient_e", env.ambient_light_energy)
-		if sl:
-			_base_sun_e = sl.light_energy
-		if ml:
-			_base_moon_e = ml.light_energy
-	else:
-		if not _ug_was_active:
-			_ug_was_active = true
-			if env != null:
+		if desert_night_k <= 0.001:
+			if env != null and not _ug_was_active and not _desert_night_active:
 				set_meta("_base_ambient_e", env.ambient_light_energy)
 			if sl:
 				_base_sun_e = sl.light_energy
 			if ml:
 				_base_moon_e = ml.light_energy
+		elif not _desert_night_active:
+			_desert_night_active = true
+			if env != null:
+				set_meta("_base_ambient_e", env.ambient_light_energy)
+			if ml:
+				_base_moon_e = ml.light_energy
+	else:
+		if not _ug_was_active:
+			_ug_was_active = true
+			if env != null and not _desert_night_active:
+				set_meta("_base_ambient_e", env.ambient_light_energy)
+			if sl:
+				_base_sun_e = sl.light_energy
+			if ml and not _desert_night_active:
+				_base_moon_e = ml.light_energy
+		_desert_night_active = false
 		if sl:
 			sl.light_energy = _base_sun_e * (1.0 - ug_t)
 		if ml:
 			ml.light_energy = _base_moon_e * (1.0 - ug_t)
 
 	var desert_storm_target := 0.0
-	var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
 	if env != null and sky3d != null:
 		if not env.fog_enabled:
 			env.fog_enabled = true
@@ -582,6 +599,11 @@ func _apply_visual_state(rate: float) -> void:
 			if tw is Tween:
 				(tw as Tween).kill()
 			env.ambient_light_sky_contribution = base_sky_contrib * (1.0 - ug_t)
+		elif desert_night_k > 0.001:
+			var tw_d: Variant = sky3d.get("_contrib_tween")
+			if tw_d is Tween:
+				(tw_d as Tween).kill()
+			env.ambient_light_sky_contribution = lerpf(base_sky_contrib, 0.24, desert_night_k)
 		var low_gi := ConfigManager.is_compatibility_renderer() or (int(ConfigManager.graphics.get("gi_quality", 0)) == 0 and int(ConfigManager.graphics.get("ssil_quality", 0)) == 0)
 		var in_val_w := player_node != null and DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z)
 		var in_lava := in_val_w and (player_node.global_position.y < -36.0)
@@ -590,15 +612,20 @@ func _apply_visual_state(rate: float) -> void:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if ug_t >= 0.85 else Environment.AMBIENT_SOURCE_SKY
 		env.background_energy_multiplier = lerpf(1.0, 0.06, ug_t)
 		var ug_amb_col := Color(0.42, 0.14, 0.06) if in_lava else Color(0.28, 0.32, 0.40)
-		env.ambient_light_color = Color(0.10, 0.12, 0.17).lerp(ug_amb_col, ug_t)
-		env.ambient_light_energy = lerpf(base_amb_e, target_ug_amb_e, ug_t)
+		var surf_amb_col := Color(0.10, 0.12, 0.17).lerp(Color(0.46, 0.50, 0.62), desert_night_k)
+		env.ambient_light_color = surf_amb_col.lerp(ug_amb_col, ug_t)
+		var target_desert_night_e := maxf(base_amb_e, 1.38 if low_gi else 1.15)
+		var surf_amb_e := lerpf(base_amb_e, target_desert_night_e, desert_night_k)
+		env.ambient_light_energy = lerpf(surf_amb_e, target_ug_amb_e, ug_t)
+		if ml and desert_night_k > 0.001:
+			ml.light_energy = lerpf(_base_moon_e, maxf(_base_moon_e, 0.62), desert_night_k)
 
 		# Smooth distance/horizon depth fog outdoors (hides terrain rim & far LOD cleanly at high altitude),
 		# transitioning seamlessly into dense exponential dungeon / volcanic ember fog underground.
-		var sun_y := get_sun_y()
 		var day_w := clampf((sun_y + 0.02) / 0.26, 0.0, 1.0)
 		var twi_w := clampf(1.0 - absf(sun_y - 0.05) / 0.14, 0.0, 1.0)
-		var surf_fog := Color(0.065, 0.095, 0.165).lerp(Color(0.58, 0.77, 0.95), day_w)
+		var night_fog_col := Color(0.065, 0.095, 0.165).lerp(Color(0.14, 0.19, 0.30), desert_night_k)
+		var surf_fog := night_fog_col.lerp(Color(0.58, 0.77, 0.95), day_w)
 		surf_fog = surf_fog.lerp(Color(0.76, 0.55, 0.46), twi_w * 0.65)
 		var overcast_t := clampf(_rain_amount * 0.75 + (0.45 if _target_weather == WeatherType.CLOUDY or _target_weather == WeatherType.FOGGY else 0.0), 0.0, 0.85)
 		var overcast_col := Color(0.06, 0.075, 0.12).lerp(Color(0.48, 0.54, 0.61), day_w)

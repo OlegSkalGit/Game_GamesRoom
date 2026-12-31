@@ -147,17 +147,6 @@ func _build_architecture() -> void:
 
 func _build_props_mm() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 30303
-	var r_tfs: Array[Transform3D] = []
-	var r_cols := StaticBody3D.new(); r_cols.name = "RedMesaRockCols"; r_cols.collision_layer = 1; r_cols.collision_mask = 0; _active_root.add_child(r_cols)
-	for i in range(42):
-		var a := rng.randf_range(-PI * 0.72, -PI * 0.28)
-		var rr := rng.randf_range(360.0, 1080.0)
-		var rx := cos(a) * rr; var rz := sin(a) * rr
-		var sc := rng.randf_range(2.2, 6.0)
-		var ry := DesertMath.sample_desert_height(rx, rz) - sc * 0.72
-		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc * 0.92, sc)), Vector3(rx, ry, rz)))
-		var cs := CollisionShape3D.new(); var sh := SphereShape3D.new(); sh.radius = sc * 0.95; cs.shape = sh
-		cs.position = Vector3(rx, ry + sc * 0.55, rz); r_cols.add_child(cs)
 	var r_mesh: Mesh = _box_mesh(Vector3(2.5, 2.5, 2.5))
 	var rm := load("res://assets/models/generated/RockB.glb") as PackedScene
 	if rm:
@@ -171,6 +160,26 @@ func _build_props_mm() -> void:
 			for ch in n.get_children():
 				stack.append(ch)
 		tmp.queue_free()
+	var r_shape: ConvexPolygonShape3D = r_mesh.create_convex_shape(true, true) if r_mesh else null
+	if r_shape:
+		var pts := r_shape.points
+		for pi in range(pts.size()):
+			pts[pi].y *= 0.92
+		r_shape.points = pts
+	var r_tfs: Array[Transform3D] = []
+	var r_cols := StaticBody3D.new(); r_cols.name = "RedMesaRockCols"; r_cols.collision_layer = 1; r_cols.collision_mask = 0; _active_root.add_child(r_cols)
+	for i in range(42):
+		var a := rng.randf_range(-PI * 0.72, -PI * 0.28)
+		var rr := rng.randf_range(360.0, 1080.0)
+		var rx := cos(a) * rr; var rz := sin(a) * rr
+		var sc := rng.randf_range(2.2, 6.0)
+		var ry := DesertMath.sample_desert_height(rx, rz) - sc * 0.72
+		var yaw := rng.randf() * TAU
+		r_tfs.append(Transform3D(Basis.from_euler(Vector3(0, yaw, 0)).scaled(Vector3(sc, sc * 0.92, sc)), Vector3(rx, ry, rz)))
+		if r_shape:
+			var cs := CollisionShape3D.new(); cs.shape = r_shape
+			cs.transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)).scaled(Vector3.ONE * sc), Vector3(rx, ry, rz))
+			r_cols.add_child(cs)
 	_populate_mm(_active_root, "RedMesaRocks", r_mesh, _make_matte("travertine", Color(0.78, 0.36, 0.20), Vector3(0.45, 0.45, 0.45), 0.95, true), r_tfs, 400.0, false)
 
 

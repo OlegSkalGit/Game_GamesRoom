@@ -809,12 +809,14 @@ static func populate_hub_life(parent: Node3D, hub_id: String, spec: Dictionary, 
 		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.8, 0.0); flora_sb.add_child(cs)
 	for t: Transform3D in barrel_tfs:
 		var cs := CollisionShape3D.new(); cs.shape = low_sh; cs.position = t.origin + Vector3(0.0, 0.7, 0.0); flora_sb.add_child(cs)
-	for t: Transform3D in rock_b_tfs:
-		var sp_r := SphereShape3D.new(); sp_r.radius = t.basis.get_scale().x * 0.85
-		var cs := CollisionShape3D.new(); cs.shape = sp_r; cs.position = t.origin + Vector3(0.0, sp_r.radius * 0.55, 0.0); flora_sb.add_child(cs)
-	for t: Transform3D in rock_c_tfs:
-		var sp_r := SphereShape3D.new(); sp_r.radius = t.basis.get_scale().x * 0.85
-		var cs := CollisionShape3D.new(); cs.shape = sp_r; cs.position = t.origin + Vector3(0.0, sp_r.radius * 0.55, 0.0); flora_sb.add_child(cs)
+	var rb_sh: ConvexPolygonShape3D = rb_m.create_convex_shape(true, true) if (rb_m and not rock_b_tfs.is_empty()) else null
+	var rc_sh: ConvexPolygonShape3D = rc_m.create_convex_shape(true, true) if (rc_m and not rock_c_tfs.is_empty()) else null
+	if rb_sh:
+		for t: Transform3D in rock_b_tfs:
+			var cs := CollisionShape3D.new(); cs.shape = rb_sh; cs.transform = t; flora_sb.add_child(cs)
+	if rc_sh:
+		for t: Transform3D in rock_c_tfs:
+			var cs := CollisionShape3D.new(); cs.shape = rc_sh; cs.transform = t; flora_sb.add_child(cs)
 	if flora_sb.get_child_count() > 0:
 		parent.add_child(flora_sb)
 

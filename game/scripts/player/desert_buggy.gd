@@ -44,6 +44,9 @@ var _wheel_radii: Array[float] = []
 var _steer_wheel: Node3D
 var _dust_fx: GPUParticles3D
 var _chassis_mat: StandardMaterial3D
+var _headlights_on: bool = false
+var _headlights: Array[SpotLight3D] = []
+var _headlight_lamp_mat: StandardMaterial3D
 var _blob_shadow: MeshInstance3D
 var _interact_body: StaticBody3D
 
@@ -89,11 +92,12 @@ func _build_mesh() -> void:
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	var lamp_mat := StandardMaterial3D.new()
-	lamp_mat.albedo_color = Color(1.0, 0.96, 0.82)
-	lamp_mat.emission_enabled = true
-	lamp_mat.emission = Color(1.0, 0.92, 0.68)
-	lamp_mat.emission_energy_multiplier = 2.6
+	_headlight_lamp_mat = StandardMaterial3D.new()
+	_headlight_lamp_mat.albedo_color = Color(0.76, 0.78, 0.80)
+	_headlight_lamp_mat.roughness = 0.14
+	_headlight_lamp_mat.emission_enabled = true
+	_headlight_lamp_mat.emission = Color(1.0, 0.92, 0.68)
+	_headlight_lamp_mat.emission_energy_multiplier = 0.25
 
 	var amber_mat := StandardMaterial3D.new()
 	amber_mat.albedo_color = Color(1.0, 0.56, 0.12)
@@ -138,11 +142,27 @@ func _build_mesh() -> void:
 	_add_box(_body_pivot, Vector3(0.075, 0.075, 0.045), Vector3(0.0, 0.43, -2.13), chrome)
 
 	# Recessed twin round headlights + amber turn markers in nose fascia
+	_headlights.clear()
 	for side_s: float in [-1.0, 1.0]:
 		_add_box(_body_pivot, Vector3(0.32, 0.19, 0.16), Vector3(side_s * 0.59, 0.77, -1.96), carbon)
 		_add_cyl(_body_pivot, 0.075, 0.075, 0.06, 12, chrome, Vector3(side_s * 0.52, 0.77, -2.04), Vector3(90, 0, 0))
-		_add_cyl(_body_pivot, 0.060, 0.060, 0.065, 12, lamp_mat, Vector3(side_s * 0.52, 0.77, -2.05), Vector3(90, 0, 0))
+		var lens := _add_cyl(_body_pivot, 0.060, 0.060, 0.065, 12, _headlight_lamp_mat, Vector3(side_s * 0.52, 0.77, -2.05), Vector3(90, 0, 0))
+		lens.set_meta("no_batch", true)
 		_add_cyl(_body_pivot, 0.042, 0.042, 0.05, 10, amber_mat, Vector3(side_s * 0.67, 0.77, -2.04), Vector3(90, 0, 0))
+		var beam := SpotLight3D.new()
+		beam.name = "HeadlightL" if side_s < 0.0 else "HeadlightR"
+		beam.position = Vector3(side_s * 0.52, 0.80, -2.14)
+		beam.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
+		beam.light_color = Color(1.0, 0.94, 0.78)
+		beam.light_energy = 6.5
+		beam.spot_range = 82.0
+		beam.spot_angle = 38.0
+		beam.spot_attenuation = 0.50
+		beam.spot_angle_attenuation = 0.68
+		beam.shadow_enabled = false
+		beam.visible = false
+		_body_pivot.add_child(beam)
+		_headlights.append(beam)
 
 	# 3. Sculpted faceted wedge hood with raised center ridge & 4 chrome hood pins
 	_build_wedge_hood(_chassis_mat)
@@ -516,12 +536,13 @@ func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg:
 	parent.add_child(mi)
 
 
-func _add_cyl(parent: Node3D, rt: float, rb: float, h: float, segs: int, mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> void:
+func _add_cyl(parent: Node3D, rt: float, rb: float, h: float, segs: int, mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var c := CylinderMesh.new(); c.top_radius = rt; c.bottom_radius = rb; c.height = h; c.radial_segments = segs; c.rings = 1
 	mi.mesh = c; mi.material_override = mat; mi.position = pos; mi.rotation_degrees = rot_deg
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
+	return mi
 
 
 func _add_tube(parent: Node3D, p0: Vector3, p1: Vector3, r: float, mat: Material) -> void:
@@ -565,6 +586,7 @@ func enter_vehicle() -> void:
 	_cam_yaw_off = 0.0
 	_cam_pitch_off = -0.14
 	_cam.current = true
+	_sync_headlights()
 	set_physics_process(true)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -598,6 +620,27 @@ func is_airborne() -> bool:
 	return _airborne
 
 
+func is_headlights_on() -> bool:
+	return _headlights_on
+
+
+func set_headlights_enabled(on: bool) -> void:
+	_headlights_on = on
+	_sync_headlights()
+
+
+func _sync_headlights() -> void:
+	var cast_sh := _headlights_on and int(ConfigManager.graphics.get("shadows", 1)) >= 2
+	for i in range(_headlights.size()):
+		var beam := _headlights[i]
+		if is_instance_valid(beam):
+			beam.visible = _headlights_on
+			beam.shadow_enabled = cast_sh and i == 0
+	if is_instance_valid(_headlight_lamp_mat):
+		_headlight_lamp_mat.albedo_color = Color(1.0, 0.96, 0.82) if _headlights_on else Color(0.76, 0.78, 0.80)
+		_headlight_lamp_mat.emission_energy_multiplier = 3.6 if _headlights_on else 0.25
+
+
 func _sample_y(x: float, z: float, ref_y: float = NAN) -> float:
 	if is_inside_tree() and get_world_3d():
 		var top_y := (ref_y + 4.5) if not is_nan(ref_y) else 140.0
@@ -622,6 +665,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if ConfigManager.matches_main_key(event, "camera"):
 			_hood_cam = not _hood_cam
+		elif ConfigManager.matches_main_key(event, "lantern"):
+			get_viewport().set_input_as_handled()
+			set_headlights_enabled(not _headlights_on)
 		elif ConfigManager.matches_main_key(event, "interact") or event.physical_keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
 			if Time.get_ticks_msec() < _enter_lock_ms:
@@ -630,6 +676,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		if ConfigManager.matches_joy_event(event, "main", "camera", "main"):
 			_hood_cam = not _hood_cam
+		elif ConfigManager.matches_joy_event(event, "main", "lantern", "main"):
+			get_viewport().set_input_as_handled()
+			set_headlights_enabled(not _headlights_on)
 		elif ConfigManager.matches_joy_event(event, "main", "interact", "main"):
 			get_viewport().set_input_as_handled()
 			if Time.get_ticks_msec() < _enter_lock_ms:
@@ -702,16 +751,23 @@ func _physics_process(delta: float) -> void:
 		return
 	# Solid horizontal obstacle collision (trees, cacti, cairns, posts, buildings, rocks, camels)
 	if is_inside_tree() and get_world_3d():
+		var space := get_world_3d().direct_space_state
+		var start_p := Vector3(global_position.x, global_position.y + 1.42, global_position.z)
+		var move_v := Vector3(next_p.x - global_position.x, 0.0, next_p.z - global_position.z)
 		var sq := PhysicsShapeQueryParameters3D.new()
-		var sp := SphereShape3D.new(); sp.radius = 1.18
+		var sp := SphereShape3D.new(); sp.radius = 1.28
 		sq.shape = sp
 		sq.collision_mask = 1
-		sq.transform = Transform3D(Basis.IDENTITY, Vector3(next_p.x, global_position.y + 1.65, next_p.z))
-		var hits := get_world_3d().direct_space_state.intersect_shape(sq, 4)
-		if not hits.is_empty():
-			var ri := get_world_3d().direct_space_state.get_rest_info(sq)
-			if not ri.is_empty():
-				var hn: Vector3 = ri["normal"]
+		sq.transform = Transform3D(Basis.IDENTITY, start_p)
+		if move_v.length_squared() > 0.00001:
+			sq.motion = move_v
+			var frac := space.cast_motion(sq)
+			if frac.size() >= 2 and frac[0] < 1.0:
+				var safe_f := maxf(0.0, frac[0] - 0.015)
+				sq.motion = Vector3.ZERO
+				sq.transform.origin = start_p + move_v * maxf(safe_f, frac[1])
+				var ri := space.get_rest_info(sq)
+				var hn: Vector3 = ri.get("normal", -move_v.normalized()) if not ri.is_empty() else -move_v.normalized()
 				hn.y = 0.0
 				if hn.length_squared() > 0.001:
 					hn = hn.normalized()
@@ -719,13 +775,27 @@ func _physics_process(delta: float) -> void:
 					if _vel.dot(hn) < 0.0:
 						if cur_spd > 6.0:
 							AudioSfx.play_car_bump(clampf(cur_spd / 28.0, 0.22, 0.85))
-						_vel -= hn * (_vel.dot(hn) * 1.28)
-						_vel.x *= 0.78; _vel.z *= 0.78
-					next_p.x = global_position.x + _vel.x * delta + hn.x * 0.14
-					next_p.z = global_position.z + _vel.z * delta + hn.z * 0.14
+						_vel -= hn * (_vel.dot(hn) * 1.22)
+						_vel.x *= 0.80; _vel.z *= 0.80
+					next_p.x = global_position.x + move_v.x * safe_f + hn.x * 0.08
+					next_p.z = global_position.z + move_v.z * safe_f + hn.z * 0.08
 				else:
-					next_p.x = global_position.x; next_p.z = global_position.z
+					next_p.x = global_position.x + move_v.x * safe_f
+					next_p.z = global_position.z + move_v.z * safe_f
 					_vel.x *= -0.2; _vel.z *= -0.2
+				# Verify final candidate doesn't still intersect a neighboring obstacle
+				sq.transform.origin = Vector3(next_p.x, start_p.y, next_p.z)
+				if not space.get_rest_info(sq).is_empty():
+					next_p.x = global_position.x + move_v.x * safe_f
+					next_p.z = global_position.z + move_v.z * safe_f
+		else:
+			var ri0 := space.get_rest_info(sq)
+			if not ri0.is_empty():
+				var hn0: Vector3 = ri0["normal"]; hn0.y = 0.0
+				if hn0.length_squared() > 0.001:
+					hn0 = hn0.normalized()
+					next_p.x = global_position.x + hn0.x * 0.14
+					next_p.z = global_position.z + hn0.z * 0.14
 	var r_vec := Vector2(next_p.x, next_p.z)
 	var r_len := maxf(r_vec.length(), 0.001)
 	var max_r := DesertMath.coast_radius(r_vec / r_len) + 12.0
@@ -793,12 +863,14 @@ func _physics_process(delta: float) -> void:
 
 
 func get_save_state() -> Dictionary:
-	return {"pos": global_position, "yaw": _yaw, "turbo": turbo_unlocked, "peak": _peak_speed}
+	return {"pos": global_position, "yaw": _yaw, "turbo": turbo_unlocked, "peak": _peak_speed, "headlights": _headlights_on}
 
 
 func apply_save_state(st: Dictionary) -> void:
 	if st.has("turbo"):
 		set_turbo_unlocked(bool(st["turbo"]))
 	_peak_speed = float(st.get("peak", 0.0))
+	if st.has("headlights"):
+		set_headlights_enabled(bool(st["headlights"]))
 	if st.has("pos"):
 		summon_to(st["pos"] as Vector3, float(st.get("yaw", 0.0)))

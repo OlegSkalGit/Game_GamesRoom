@@ -237,8 +237,10 @@ func _build_props_mm() -> void:
 		if mi:
 			_populate_mm(_active_root, "SouthRocks", mi, _make_matte("travertine", Color(0.82, 0.64, 0.42), Vector3(0.45, 0.45, 0.45), 0.94, true), r_tfs, 360.0, false)
 			var rock_sb := StaticBody3D.new(); rock_sb.name = "SouthRockCols"; rock_sb.collision_layer = 1; rock_sb.collision_mask = 0
-			for tf: Transform3D in r_tfs:
-				var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = tf.basis.x.length() * 1.15; cs.shape = sp; cs.position = tf.origin + Vector3(0.0, tf.basis.y.length() * 0.65, 0.0); rock_sb.add_child(cs)
+			var rock_sh: ConvexPolygonShape3D = mi.create_convex_shape(true, true)
+			if rock_sh:
+				for tf: Transform3D in r_tfs:
+					var cs := CollisionShape3D.new(); cs.shape = rock_sh; cs.transform = tf; rock_sb.add_child(cs)
 			_active_root.add_child(rock_sb)
 		tmp.queue_free()
 

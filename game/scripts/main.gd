@@ -2101,7 +2101,7 @@ func _enter_buggy() -> void:
 	_player.visible = false
 	_prompt_panel.visible = false
 	bg.enter_vehicle()
-	_show_toast(ConfigManager.t("toast_enter_buggy", "Пустельний Багі: WASD їзда, Shift нітро, V камера, E вихід."))
+	_show_toast(ConfigManager.t("toast_enter_buggy", "Пустельний Багі: WASD їзда, Shift нітро, F фари, V камера, E вихід."))
 
 
 func _exit_buggy() -> void:
