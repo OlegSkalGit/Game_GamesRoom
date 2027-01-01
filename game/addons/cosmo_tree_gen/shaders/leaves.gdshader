@@ -38,10 +38,10 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor_threshold;
 	// Keep Godot's camera-facing double-sided normal (do NOT invert backfaces -> fixes black/blue contrast flashes).
 	vec3 view_up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	NORMAL = normalize(mix(NORMAL, view_up, 0.78));
-	AO = mix(0.76, 1.0, COLOR.r);
-	AO_LIGHT_AFFECT = min(ao_light_affect, 0.25);
-	BACKLIGHT = base_col * backlight * 1.45;
-	ROUGHNESS = 0.88;
+	NORMAL = normalize(mix(NORMAL, view_up, 0.88));
+	AO = mix(0.88, 1.0, COLOR.r);
+	AO_LIGHT_AFFECT = min(ao_light_affect, 0.18);
+	BACKLIGHT = base_col * backlight * 2.15;
+	ROUGHNESS = 0.86;
 	SPECULAR = 0.08;
 }

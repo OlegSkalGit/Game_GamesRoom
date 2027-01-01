@@ -1627,11 +1627,12 @@ func _apply_shadow_settings() -> void:
 	if is_instance_valid(_road_mesh_inst):
 		_road_mesh_inst.cast_shadow = mode
 	if is_instance_valid(_rail_mesh_inst):
-		_rail_mesh_inst.cast_shadow = mode
+		# Thin guard rails double 4-cascade shadow pass cost with negligible visible ground shadow.
+		_rail_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if is_instance_valid(_pillar_mm):
 		_pillar_mm.cast_shadow = mode
 	if is_instance_valid(_cap_mm):
-		_cap_mm.cast_shadow = mode
+		_cap_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if is_instance_valid(_gantry_light):
 		_gantry_light.shadow_enabled = shadow_tier >= 3
 	for r in rivals:

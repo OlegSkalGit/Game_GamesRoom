@@ -110,7 +110,7 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 		return
 	var rd_buffers := buffers as RenderSceneBuffersRD
 	var sz := rd_buffers.get_internal_size()
-	var div := 4 if quality_tier == 1 else 2
+	var div := 4
 	var gather_sz := Vector2i(maxi(sz.x / div, 4), maxi(sz.y / div, 4))
 	if sz.x <= 8 or sz.y <= 8 or not _ensure_scratch(gather_sz):
 		return

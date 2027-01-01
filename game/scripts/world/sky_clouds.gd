@@ -2420,11 +2420,10 @@ func set_frozen(frozen: bool) -> void:
 
 
 func _update_far_sky_lod(ref_p: Vector3) -> void:
-	var r2 := ref_p.x * ref_p.x + ref_p.z * ref_p.z
 	var want_lo := _far_sky_lod
-	if r2 > 500.0 * 500.0 and ref_p.y < 120.0:
+	if ref_p.y < 120.0:
 		want_lo = true
-	elif r2 < 440.0 * 440.0 or ref_p.y >= 135.0:
+	elif ref_p.y >= 135.0:
 		want_lo = false
 	if want_lo == _far_sky_lod:
 		return

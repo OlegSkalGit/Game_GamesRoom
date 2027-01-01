@@ -98,10 +98,10 @@ void fragment() {
 	float raw_lum2 = dot(texture(sand_alb, uv_rot).rgb, vec3(0.30, 0.58, 0.12));
 	float sand_micro = mix(raw_lum, raw_lum2, 0.5);
 	// Softly modulate rich golden-amber Sahara palette (avoids pale pastel cream blowout in noon sun!)
-	vec3 sand_deep = vec3(0.56, 0.36, 0.17);
-	vec3 sand_gold = vec3(0.76, 0.54, 0.28);
+	vec3 sand_deep = vec3(0.50, 0.31, 0.14);
+	vec3 sand_gold = vec3(0.70, 0.48, 0.24);
 	vec3 s_col = mix(sand_deep, sand_gold, clamp(macro_n * 0.65 + grain * 0.28 + 0.12, 0.0, 1.0));
-	s_col *= mix(0.84, 1.12, clamp((sand_micro - 0.32) * 1.45 + 0.5, 0.0, 1.0)) * mix(1.0, 0.94, 1.0 - macro_fade);
+	s_col *= mix(0.82, 1.14, clamp((sand_micro - 0.32) * 1.45 + 0.5, 0.0, 1.0)) * mix(1.0, 0.94, 1.0 - macro_fade);
 
 	float slope_w = smoothstep(0.10, 0.36, 1.0 - clamp(wn.y, 0.0, 1.0));
 	float basalt_w = clamp(v_uv2.x, 0.0, 1.0);
@@ -110,15 +110,15 @@ void fragment() {
 
 	vec3 n_ws_pert = vec3(0.0);
 	if (detail_fade > 0.04) {
-		vec2 sn = (texture(sand_nor, uv_fine).xy * 2.0 - 1.0) * 0.08;
-		float rip_fade = (1.0 - slope_w) * (1.0 - salt_glass_w * 0.95) * (1.0 - basalt_w * 0.85) * exp(-cam_d * 0.015);
+		vec2 sn = (texture(sand_nor, uv_fine).xy * 2.0 - 1.0) * 0.22;
+		float rip_fade = (1.0 - slope_w) * (1.0 - salt_glass_w * 0.95) * (1.0 - basalt_w * 0.85) * exp(-cam_d * 0.022);
 		if (rip_fade > 0.02) {
-			// Gentle wind ripples: albedo modulation stays readable without flipping normals dark at low sun/moon
-			float warp = sin(p.x * 0.08 + p.y * 0.05) * 1.9 + cos(p.y * 0.11 - p.x * 0.06) * 1.2;
+			// Crisp Sahara wind ripples up close, fading smoothly before periodic bands show at mid-distance
+			float warp = sin(p.x * 0.08 + p.y * 0.05) * 2.4 + cos(p.y * 0.11 - p.x * 0.06) * 1.6;
 			float rp = dot(p, vec2(0.86, 0.46)) * 2.2 + warp;
 			float s_rp = sin(rp);
-			float rip_d = cos(rp) * (0.018 + 0.006 * s_rp) * rip_fade;
-			s_col *= (1.0 + s_rp * 0.045 * rip_fade);
+			float rip_d = cos(rp) * (0.044 + 0.012 * s_rp) * rip_fade;
+			s_col *= (1.0 + s_rp * 0.055 * rip_fade);
 			n_ws_pert += vec3(sn.x + rip_d, 0.0, sn.y + rip_d * 0.54) * detail_fade;
 		} else {
 			n_ws_pert += vec3(sn.x, 0.0, sn.y) * detail_fade;
@@ -172,12 +172,13 @@ void fragment() {
 		vec2 w_off = vec2(_snoise(p * 0.05), _snoise(p * 0.05 + vec2(5.2, 1.3))) * 0.35;
 		float ridge = 0.0;
 		float g_edge = 0.0;
-		if (cam_d < 1100.0) {
+		if (cam_d < 420.0) {
+			float v_fade = 1.0 - smoothstep(300.0, 420.0, cam_d);
 			if (is_obsidian_glass < 0.98) {
-				ridge = 1.0 - smoothstep(0.015, 0.085, _voronoi_edge(p * 0.14 + w_off));
+				ridge = (1.0 - smoothstep(0.015, 0.085, _voronoi_edge(p * 0.14 + w_off))) * v_fade;
 			}
 			if (is_obsidian_glass > 0.02) {
-				g_edge = 1.0 - smoothstep(0.01, 0.07, _voronoi_edge(p * 0.09 + w_off * 0.6));
+				g_edge = (1.0 - smoothstep(0.01, 0.07, _voronoi_edge(p * 0.09 + w_off * 0.6))) * v_fade;
 			}
 		}
 		// Linear-space albedos: true dark obsidian-amethyst glass (NW) & crisp sunlit Salar de Uyuni salt (S)

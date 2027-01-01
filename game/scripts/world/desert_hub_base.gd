@@ -486,18 +486,161 @@ func _build_interactives_and_beacon() -> void:
 	_build_interactives()
 
 
+static var _buggy_sign_mat: StandardMaterial3D = null
+
+
+static func _get_buggy_sign_mat() -> StandardMaterial3D:
+	if _buggy_sign_mat != null:
+		return _buggy_sign_mat
+	const W := 256
+	const H := 160
+	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var bg_top := Color(0.09, 0.13, 0.20)
+	var bg_bot := Color(0.05, 0.08, 0.13)
+	var amber := Color(1.0, 0.68, 0.14)
+	var amber_dim := Color(0.82, 0.50, 0.08)
+	var white := Color(0.96, 0.98, 1.0)
+	var glass := Color(0.42, 0.78, 0.96)
+	var tire := Color(0.11, 0.12, 0.15)
+
+	for y in range(H):
+		var c := bg_top.lerp(bg_bot, float(y) / float(H - 1))
+		for x in range(W):
+			img.set_pixel(x, y, c)
+
+	var fill_rect := func(x0: int, y0: int, x1: int, y1: int, col: Color) -> void:
+		for yy in range(maxi(0, y0), mini(H, y1)):
+			for xx in range(maxi(0, x0), mini(W, x1)):
+				img.set_pixel(xx, yy, col)
+
+	var fill_circle := func(cx: float, cy: float, r: float, col: Color) -> void:
+		var r2 := r * r
+		for yy in range(maxi(0, int(floor(cy - r))), mini(H, int(ceil(cy + r)) + 1)):
+			for xx in range(maxi(0, int(floor(cx - r))), mini(W, int(ceil(cx + r)) + 1)):
+				var dx := float(xx) - cx
+				var dy := float(yy) - cy
+				if dx * dx + dy * dy <= r2:
+					img.set_pixel(xx, yy, col)
+
+	var draw_line := func(x0: float, y0: float, x1: float, y1: float, thick: float, col: Color) -> void:
+		var steps := maxi(1, int(ceil(Vector2(x1 - x0, y1 - y0).length() * 1.5)))
+		var hr := thick * 0.5
+		for i in range(steps + 1):
+			var t := float(i) / float(steps)
+			fill_circle.call(lerpf(x0, x1, t), lerpf(y0, y1, t), hr, col)
+
+	# Double amber hazard border + ground line
+	fill_rect.call(0, 0, W, 8, amber)
+	fill_rect.call(0, H - 8, W, H, amber)
+	fill_rect.call(0, 0, 8, H, amber)
+	fill_rect.call(W - 8, 0, W, H, amber)
+	fill_rect.call(14, 14, W - 14, 17, amber_dim)
+	fill_rect.call(14, H - 17, W - 14, H - 14, amber_dim)
+	fill_rect.call(14, 14, 17, H - 14, amber_dim)
+	fill_rect.call(W - 17, 14, W - 14, H - 14, amber_dim)
+	fill_rect.call(28, 128, W - 28, 134, amber)
+
+	# Speed lines behind the buggy (left side)
+	draw_line.call(30.0, 62.0, 58.0, 62.0, 4.0, amber_dim)
+	draw_line.call(24.0, 78.0, 52.0, 78.0, 4.0, amber_dim)
+	draw_line.call(36.0, 94.0, 56.0, 94.0, 3.5, amber_dim)
+
+	# Chassis body + hood + rear spoiler
+	fill_rect.call(68, 86, 198, 102, amber)
+	draw_line.call(162.0, 82.0, 206.0, 90.0, 12.0, amber) # sloped hood
+	fill_rect.call(62, 66, 86, 73, white) # rear wing
+	draw_line.call(74.0, 70.0, 78.0, 88.0, 6.0, white)
+
+	# Tubular roll-cage & tinted windshield
+	draw_line.call(86.0, 86.0, 102.0, 44.0, 7.0, white)
+	draw_line.call(102.0, 44.0, 154.0, 44.0, 7.0, white)
+	draw_line.call(154.0, 44.0, 176.0, 86.0, 7.0, white)
+	draw_line.call(128.0, 44.0, 124.0, 86.0, 5.5, white)
+	draw_line.call(153.0, 50.0, 169.0, 80.0, 9.0, glass)
+
+	# Driver seat silhouette inside cage
+	draw_line.call(104.0, 84.0, 100.0, 62.0, 7.0, Color(0.28, 0.34, 0.44))
+
+	# Headlight beam dot & wheel arches
+	fill_circle.call(206.0, 91.0, 6.0, Color(1.0, 0.96, 0.72))
+	fill_circle.call(88.0, 104.0, 28.0, bg_bot)
+	fill_circle.call(186.0, 106.0, 24.0, bg_bot)
+
+	# Knobby rear (larger) and front dune tires with bright rims
+	fill_circle.call(88.0, 105.0, 24.0, white)
+	fill_circle.call(88.0, 105.0, 20.0, tire)
+	fill_circle.call(88.0, 105.0, 11.0, amber)
+	fill_circle.call(88.0, 105.0, 5.0, tire)
+
+	fill_circle.call(186.0, 108.0, 21.0, white)
+	fill_circle.call(186.0, 108.0, 17.0, tire)
+	fill_circle.call(186.0, 108.0, 9.0, amber)
+	fill_circle.call(186.0, 108.0, 4.0, tire)
+
+	var tex := ImageTexture.create_from_image(img)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.roughness = 0.42
+	mat.emission_enabled = true
+	mat.emission_texture = tex
+	mat.emission_energy_multiplier = 0.55
+	_buggy_sign_mat = mat
+	return mat
+
+
+static func populate_buggy_sign_post(post: Node3D) -> void:
+	var steel := _make_matte("steel_brushed", Color(0.56, 0.60, 0.66), Vector3.ONE, 0.44)
+	var dark_steel := _make_matte("steel_brushed", Color(0.24, 0.27, 0.32), Vector3.ONE, 0.55)
+	var gold := _make_gold()
+
+	var base_m := CylinderMesh.new()
+	base_m.top_radius = 0.26; base_m.bottom_radius = 0.34; base_m.height = 0.32; base_m.radial_segments = 12
+	var base_mi := MeshInstance3D.new(); base_mi.mesh = base_m; base_mi.material_override = dark_steel
+	base_mi.position = Vector3(0.0, 0.04, 0.0); post.add_child(base_mi)
+
+	var pole_m := CylinderMesh.new()
+	pole_m.top_radius = 0.07; pole_m.bottom_radius = 0.085; pole_m.height = 2.04; pole_m.radial_segments = 10
+	var pole_mi := MeshInstance3D.new(); pole_mi.mesh = pole_m; pole_mi.material_override = steel
+	pole_mi.position = Vector3(0.0, 1.02, 0.0); post.add_child(pole_mi)
+
+	var cap_mi := MeshInstance3D.new(); cap_mi.mesh = _box_mesh(Vector3(0.28, 0.10, 0.14))
+	cap_mi.material_override = dark_steel; cap_mi.position = Vector3(0.0, 1.99, 0.0); post.add_child(cap_mi)
+
+	# Double-sided framed sign board mounted cleanly above the pole (no clipping!)
+	var frame_mi := MeshInstance3D.new(); frame_mi.mesh = _box_mesh(Vector3(1.38, 0.90, 0.10))
+	frame_mi.material_override = gold; frame_mi.position = Vector3(0.0, 2.48, 0.0); post.add_child(frame_mi)
+
+	var plate_m := QuadMesh.new(); plate_m.size = Vector2(1.26, 0.78)
+	var sign_mat := _get_buggy_sign_mat()
+	for side: float in [1.0, -1.0]:
+		var pl := MeshInstance3D.new()
+		pl.mesh = plate_m
+		pl.material_override = sign_mat
+		pl.position = Vector3(0.0, 2.48, side * 0.056)
+		if side < 0.0:
+			pl.rotation.y = PI
+		post.add_child(pl)
+
+	# Subtle glowing amber top marker so the sign is easy to spot at dusk/night
+	var lamp_m := SphereMesh.new(); lamp_m.radius = 0.10; lamp_m.height = 0.16; lamp_m.radial_segments = 10; lamp_m.rings = 6
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.78, 0.24)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.68, 0.14)
+	lamp_mat.emission_energy_multiplier = 1.6
+	var lamp_mi := MeshInstance3D.new(); lamp_mi.mesh = lamp_m; lamp_mi.material_override = lamp_mat
+	lamp_mi.position = Vector3(0.0, 2.98, 0.0); post.add_child(lamp_mi)
+
+
 func _add_summon_post(pos: Vector3) -> void:
 	var gy := DesertMath.sample_desert_height(pos.x, pos.z)
 	var p := Vector3(pos.x, gy, pos.z)
 	var post := Node3D.new()
 	post.position = p
 	_active_root.add_child(post)
-	var steel := _make_matte("steel_brushed", Color(0.62, 0.64, 0.68), Vector3.ONE, 0.48)
-	var gold := _make_gold()
-	_add_mesh_part(post, _box_mesh(Vector3(0.45, 2.6, 0.45)), steel, Vector3(0.0, 0.5, 0.0))
-	_add_mesh_part(post, _box_mesh(Vector3(1.1, 0.55, 0.16)), gold, Vector3(0.0, 1.85, 0.0))
-	_add_static_box_col(post, Vector3(0.0, 0.8, 0.0), Vector3(0.58, 2.8, 0.58), 1)
-	_add_interact_box(post, Vector3(0.0, 1.1, 0.0), Vector3(1.8, 2.4, 1.8), "desert_summon_buggy_%s" % hub_id, ConfigManager.t("d_summon_buggy"))
+	populate_buggy_sign_post(post)
+	_add_static_box_col(post, Vector3(0.0, 1.0, 0.0), Vector3(0.58, 2.8, 0.58), 1)
+	_add_interact_box(post, Vector3(0.0, 1.35, 0.0), Vector3(1.8, 2.8, 1.8), "desert_summon_buggy_%s" % hub_id, ConfigManager.t("d_summon_buggy"))
 
 
 func _build_light_pool() -> void:
@@ -546,7 +689,7 @@ func _build_local_probe() -> void:
 	_probe.size = Vector3(460.0, 120.0, 460.0)
 	_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	_probe.box_projection = true
-	_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 	_probe.enable_shadows = int(ConfigManager.graphics.get("shadows", 1)) >= 3
 	_active_root.add_child(_probe)
 

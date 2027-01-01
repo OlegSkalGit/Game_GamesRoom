@@ -535,8 +535,10 @@ func _apply_visual_state(rate: float) -> void:
 					sky3d.sky.call("_update_moon_light_energy")
 		_sync_darkness_lights()
 	var in_desert_r := player_node != null and (not DesertMath.is_in_valley_box(player_node.global_position.x, player_node.global_position.z))
+	var valley_edge_d := maxf(absf(player_node.global_position.x), absf(player_node.global_position.z)) if player_node != null else 0.0
+	var desert_blend := clampf((valley_edge_d - 205.0) / 60.0, 0.0, 1.0)
 	var sun_y := get_sun_y()
-	var desert_night_k := clampf((0.12 - sun_y) / 0.18, 0.0, 1.0) if (ug_t <= 0.001 and in_desert_r) else 0.0
+	var desert_night_k := clampf((0.12 - sun_y) / 0.18, 0.0, 1.0) * desert_blend if ug_t <= 0.001 else 0.0
 	if ug_t <= 0.001:
 		var restore_env := false
 		if _ug_was_active:
@@ -678,7 +680,8 @@ func _apply_visual_state(rate: float) -> void:
 	if wb != null:
 		var rp := wb.get("_reflection_probe") as ReflectionProbe
 		if is_instance_valid(rp):
-			rp.intensity = 1.0 - ug_t
+			var rp_day := clampf((get_sun_y() + 0.04) / 0.24, 0.0, 1.0)
+			rp.intensity = (1.0 - ug_t) * lerpf(0.18, 1.0, rp_day)
 		var ocean_mat := wb.get("_ocean_mat") as ShaderMaterial
 		var ocean_op_mat := wb.get("_ocean_opaque_mat") as ShaderMaterial
 		if is_instance_valid(ocean_mat) or is_instance_valid(ocean_op_mat) or water_material:
@@ -739,7 +742,8 @@ func _apply_visual_state(rate: float) -> void:
 
 	if sky3d.environment and not ConfigManager.is_compatibility_renderer():
 		var indoors_culled := _ext_culled or (wb != null and bool(wb.get("_basement_ext_culled")))
-		var want_gi := (not indoors_culled) and (not in_desert_r) and (int(ConfigManager.graphics.get("gi_quality", 0)) > 0)
+		var near_or_in_desert := in_desert_r or valley_edge_d >= 205.0
+		var want_gi := (not indoors_culled) and (not near_or_in_desert) and (int(ConfigManager.graphics.get("gi_quality", 0)) > 0)
 		if sky3d.environment.sdfgi_enabled != want_gi:
 			sky3d.environment.sdfgi_enabled = want_gi
 		var want_vf := (not indoors_culled) and (int(ConfigManager.graphics.get("volumetric_fog", 0)) > 0)
@@ -836,6 +840,8 @@ func _update_god_rays() -> void:
 	var face_w := clampf((facing - 0.16) / 0.52, 0.0, 1.0)
 	var alt_w := clampf((sun_dir.y - 0.015) / 0.10, 0.0, 1.0) * lerpf(1.0, 0.42, clampf((sun_dir.y - 0.35) / 0.55, 0.0, 1.0))
 	var weather_w := clampf(1.0 - _rain_amount * 0.62, 0.30, 1.0) * (1.0 + clampf(_fog_dens * 55.0, 0.0, 0.35))
-	god_rays_effect.ray_strength = clampf(0.95 * face_w * alt_w * weather_w, 0.0, 1.15)
+	var p_now := cam.global_position
+	var open_desert_k := clampf((maxf(absf(p_now.x), absf(p_now.z)) - 220.0) / 80.0, 0.0, 1.0)
+	god_rays_effect.ray_strength = clampf(0.95 * face_w * alt_w * weather_w * lerpf(1.0, 0.38, open_desert_k), 0.0, 1.15)
 	var warm := clampf(1.0 - sun_dir.y * 1.4, 0.0, 1.0)
 	god_rays_effect.ray_color = Color(1.0, lerpf(0.95, 0.78, warm), lerpf(0.86, 0.48, warm), 1.0)

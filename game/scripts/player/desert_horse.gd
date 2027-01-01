@@ -225,7 +225,10 @@ func _physics_process(delta: float) -> void:
 			_step_t = 0.34
 			AudioSfx.play_step("water" if gy < wy - 0.1 else "sand")
 	var offs := Basis(Vector3.UP, _cam_yaw_off) * Vector3(0.0, 2.9 + sin(-_cam_pitch_off) * 3.0, 6.2)
-	_cam.position = offs
+	var cam_wp := global_transform * offs
+	var cam_gy := float(_height_fn.call(cam_wp.x, cam_wp.z)) if _height_fn.is_valid() else DesertMath.sample_desert_height(cam_wp.x, cam_wp.z)
+	cam_wp.y = maxf(cam_wp.y, cam_gy + 0.65)
+	_cam.global_position = cam_wp
 	_cam.look_at(global_position + Vector3(0.0, 1.9, 0.0), Vector3.UP)
 
 

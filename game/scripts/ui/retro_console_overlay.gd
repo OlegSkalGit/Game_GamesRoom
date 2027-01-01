@@ -52,6 +52,7 @@ var help_dialog: _PadHelpDialog
 var all_roms: Array[Dictionary] = []
 var filtered_roms: Array[Dictionary] = []
 var _sys_dirs: Dictionary = {"dendy": {}, "sega": {}} # lower_rel -> display_rel (relative to Dendy/ or Sega/)
+var _sys_dir_totals: Dictionary = {"dendy": {}, "sega": {}} # lower_rel -> total ROM count (recursive)
 var _cur_dir: Dictionary = {"dendy": "", "sega": ""}
 var _favorites: Dictionary = {} # normalized rel_path (lowercase) -> true
 var _dendy_match: int = 0
@@ -67,6 +68,7 @@ var paused_by_help: bool = false
 var frame_accum: float = 0.0
 var _emu_error: String = ""
 var _games_abs_root: String = ""
+var _roms_scanned: bool = false
 
 
 func _ready() -> void:
@@ -91,9 +93,7 @@ func _ready() -> void:
 
 	_load_favorites()
 	_build_ui()
-	# Scan roms once at program startup so newly added ROMs appear on restart without re-walking on every click.
-	_scan_rom_dirs()
-	_apply_filter()
+	# Defer full 23k+ ROM directory scan until the retro console is actually opened or queried.
 	_set_playing_ui(false)
 	ConfigManager.language_changed.connect(_refresh_language)
 	ConfigManager.controls_changed.connect(_refresh_controls)
@@ -410,11 +410,21 @@ func is_active() -> bool:
 	return visible
 
 
+func _ensure_roms_scanned() -> void:
+	if _roms_scanned:
+		return
+	_roms_scanned = true
+	_scan_rom_dirs()
+	_apply_filter()
+
+
 func get_rom_count() -> int:
+	_ensure_roms_scanned()
 	return all_roms.size()
 
 
 func get_system_counts() -> Dictionary:
+	_ensure_roms_scanned()
 	var dendy_cnt := 0
 	var sega_cnt := 0
 	for rom in all_roms:
@@ -426,6 +436,7 @@ func get_system_counts() -> Dictionary:
 
 
 func get_favorite_count(system: String) -> int:
+	_ensure_roms_scanned()
 	var cnt := 0
 	for rom in all_roms:
 		if rom["system"] == system and _favorites.has(_norm_key(String(rom["rel"]))):
@@ -563,6 +574,7 @@ func clear_all_rom_states() -> void:
 
 
 func open_overlay() -> void:
+	_ensure_roms_scanned()
 	visible = true
 	_set_playing_ui(_is_rom_loaded())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -727,6 +739,7 @@ func _register_dir_chain(sys: String, dir_rel: String) -> void:
 func _scan_rom_dirs() -> void:
 	all_roms.clear()
 	_sys_dirs = {"dendy": {}, "sega": {}}
+	_sys_dir_totals = {"dendy": {}, "sega": {}}
 	_games_abs_root = _resolve_games_dir()
 	if _games_abs_root.is_empty():
 		search_edit.placeholder_text = ConfigManager.t("retro_no_games_dir", "Папку roms не знайдено")
@@ -773,6 +786,12 @@ func _walk_dir(dir_path: String) -> void:
 					var folder := _parent_rel_dir(sys_rel)
 					if not folder.is_empty():
 						_register_dir_chain(sys, folder)
+						var tc := folder
+						var tmap: Dictionary = _sys_dir_totals[sys]
+						while not tc.is_empty():
+							var tk := tc.to_lower()
+							tmap[tk] = int(tmap.get(tk, 0)) + 1
+							tc = _parent_rel_dir(tc)
 					all_roms.append({"name": item, "path": full, "rel": rel, "folder": folder, "system": sys})
 		item = dir.get_next()
 	dir.list_dir_end()
@@ -833,16 +852,19 @@ func _apply_filter() -> void:
 	rom_tree.clear()
 	var root := rom_tree.create_item()
 
+	var sys_title := "Sega" if target_sys == "sega" else "Dendy"
 	if _path_lbl:
-		var sys_title := "Sega" if target_sys == "sega" else "Dendy"
 		_path_lbl.visible = browse_folders
 		if browse_folders:
 			_path_lbl.text = "📁 " + (sys_title if cur_dir.is_empty() else (sys_title + " / " + cur_dir.replace("/", " / ")))
 
 	# Top "go up" row ONLY inside nested subfolders (hidden for root Dendy / Sega folders).
 	if browse_folders and not cur_dir.is_empty():
+		var parent_rel := _parent_rel_dir(cur_dir)
+		var parent_label := sys_title if parent_rel.is_empty() else (sys_title + " / " + parent_rel.replace("/", " / "))
 		var up_ti := rom_tree.create_item(root)
-		up_ti.set_text(0, "⬆ ..")
+		up_ti.set_text(0, "⬆ " + parent_label)
+		up_ti.set_tooltip_text(0, parent_label)
 		up_ti.set_text(1, "")
 		up_ti.set_custom_color(0, Color(0.98, 0.85, 0.42))
 		up_ti.set_metadata(0, {"type": "up"})
@@ -903,6 +925,28 @@ func _apply_filter() -> void:
 			dti.set_custom_color(0, Color(0.84, 0.92, 1.0))
 			dti.set_custom_color(1, Color(0.56, 0.68, 0.80))
 			dti.set_metadata(0, {"type": "dir", "path": String(sd["rel"])})
+	elif not q.is_empty() and not only_fav:
+		var dmap: Dictionary = _sys_dirs[target_sys]
+		var tmap: Dictionary = _sys_dir_totals[target_sys]
+		var match_dirs: Array[Dictionary] = []
+		for dk_var in dmap.keys():
+			var d_disp := String(dmap[dk_var])
+			var d_name := d_disp.get_file()
+			if d_name.to_lower().contains(q):
+				var dk := String(dk_var)
+				match_dirs.append({"label": d_disp.replace("/", " / "), "rel": d_disp, "count": int(tmap.get(dk, 0))})
+		match_dirs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return String(a["label"]).nocasecmp_to(String(b["label"])) < 0
+		)
+		for md in match_dirs:
+			var dti := rom_tree.create_item(root)
+			dti.set_text(0, "📁 " + String(md["label"]))
+			dti.set_tooltip_text(0, sys_title + " / " + String(md["label"]))
+			dti.set_text(1, str(int(md["count"])))
+			dti.set_text_alignment(1, HORIZONTAL_ALIGNMENT_CENTER)
+			dti.set_custom_color(0, Color(0.84, 0.92, 1.0))
+			dti.set_custom_color(1, Color(0.56, 0.68, 0.80))
+			dti.set_metadata(0, {"type": "dir", "path": String(md["rel"])})
 
 	for rom in direct_roms:
 		var idx := filtered_roms.size()
@@ -957,6 +1001,8 @@ func _on_rom_tree_activated() -> void:
 		_navigate_up(target_sys)
 	elif mtype == "dir":
 		_cur_dir[target_sys] = String(m.get("path", ""))
+		if search_edit != null and not search_edit.text.is_empty():
+			search_edit.text = ""
 		AudioSfx.play_ui_click()
 		_apply_filter()
 		var first := rom_tree.get_root().get_first_child() if rom_tree and rom_tree.get_root() else null

@@ -23,10 +23,14 @@ var _portal_cd: float = 0.0
 
 func _build_proxy() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_proxy_cyl(st, Vector3(-1510, 40, -1510), 16.0, 22.0, 34.0, Color(0.62, 0.36, 0.90), 12)
+	var oy := DesertMath.sample_desert_height(-1510.0, -1510.0)
+	_add_proxy_cyl(st, Vector3(-1510, oy + 16.0, -1510), 16.0, 22.0, 34.0, Color(0.62, 0.36, 0.90), 12)
 	for i in range(7):
 		var a := float(i) * TAU / 7.0
-		_add_proxy_cyl(st, Vector3(-1380 + cos(a) * 140.0, 30.0, -1380 + sin(a) * 140.0), 0.8, 3.8, 28.0, Color(0.45, 0.78, 0.96), 5)
+		var sx := -1380.0 + cos(a) * 140.0
+		var sz := -1380.0 + sin(a) * 140.0
+		var sy := DesertMath.sample_desert_height(sx, sz)
+		_add_proxy_cyl(st, Vector3(sx, sy + 12.0, sz), 0.8, 3.8, 28.0, Color(0.45, 0.78, 0.96), 5)
 	_commit_proxy(st)
 
 

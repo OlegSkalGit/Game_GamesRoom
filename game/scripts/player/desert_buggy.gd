@@ -856,7 +856,20 @@ func _physics_process(delta: float) -> void:
 	else:
 		var c_yaw := _cam_yaw_off
 		var offs := Basis(Vector3.UP, c_yaw) * Vector3(0.0, 3.0 + sin(-_cam_pitch_off) * 3.8, 7.6)
-		_cam.position = offs
+		var pivot := global_position + Vector3(0.0, 1.45, 0.0)
+		var cam_wp := global_transform * offs
+		var cam_gy := _sample_y(cam_wp.x, cam_wp.z, global_position.y)
+		cam_wp.y = maxf(cam_wp.y, cam_gy + 0.72)
+		if is_inside_tree() and get_world_3d():
+			var cq := PhysicsRayQueryParameters3D.create(pivot, cam_wp, 5)
+			var chit := get_world_3d().direct_space_state.intersect_ray(cq)
+			if not chit.is_empty():
+				var hp: Vector3 = chit["position"]
+				var d_vec := cam_wp - pivot
+				if d_vec.length_squared() > 0.01:
+					cam_wp = hp - d_vec.normalized() * 0.38
+					cam_wp.y = maxf(cam_wp.y, _sample_y(cam_wp.x, cam_wp.z, global_position.y) + 0.55)
+		_cam.global_position = cam_wp
 		_cam.look_at(global_position + Vector3(0.0, 1.25, 0.0), Vector3.UP)
 
 	AudioSfx.set_race_audio_state(true, true, spd_now, absf(throttle), boost, _airborne)

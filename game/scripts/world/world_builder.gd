@@ -706,7 +706,7 @@ func _build_sky3d() -> void:
 	_reflection_probe.position = Vector3(0.0, 28.0, 0.0)
 	_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	_reflection_probe.box_projection = true
-	_reflection_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	_reflection_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 	_reflection_probe.intensity = 1.0
 	_reflection_probe.enable_shadows = int(ConfigManager.graphics.get("shadows", 3)) >= 2
 	add_child(_reflection_probe)
@@ -1105,8 +1105,6 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 
 	var st_op := SurfaceTool.new()
 	st_op.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var st_sh := SurfaceTool.new()
-	st_sh.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var verts: Array[Vector2] = []
 	var offs: PackedFloat32Array = PackedFloat32Array()
@@ -1143,23 +1141,19 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 			var mid := (verts[i00] + verts[i01] + verts[i10] + verts[i11]) * 0.25
 			if mid.distance_to(DesertMath.OASIS_CENTER) < oasis_cut_r:
 				continue
-			var min_off := minf(minf(offs[i00], offs[i01]), minf(offs[i10], offs[i11]))
-			var dst_st := st_op if min_off >= 0.21 else st_sh
-			emit_ocean_tri.call(dst_st, i00)
-			emit_ocean_tri.call(dst_st, i01)
-			emit_ocean_tri.call(dst_st, i10)
-			emit_ocean_tri.call(dst_st, i01)
-			emit_ocean_tri.call(dst_st, i11)
-			emit_ocean_tri.call(dst_st, i10)
+			# Keep entire ocean in one opaque mesh (eliminates staircase seams between opaque & blend_mix queues)
+			emit_ocean_tri.call(st_op, i00)
+			emit_ocean_tri.call(st_op, i01)
+			emit_ocean_tri.call(st_op, i10)
+			emit_ocean_tri.call(st_op, i01)
+			emit_ocean_tri.call(st_op, i11)
+			emit_ocean_tri.call(st_op, i10)
 
 	var w_rip := load("res://assets/textures/pbr_custom/water_ripples/nor.png") as Texture2D
-	_ocean_mat = ShaderMaterial.new()
-	_ocean_mat.shader = load("res://shaders/desert_water_shore.gdshader") as Shader
 	_ocean_opaque_mat = ShaderMaterial.new()
 	_ocean_opaque_mat.shader = load("res://shaders/desert_water_opaque.gdshader") as Shader
+	_ocean_mat = _ocean_opaque_mat
 	if w_rip != null:
-		_ocean_mat.set_shader_parameter("normal_tex", w_rip)
-		_ocean_mat.set_shader_parameter("use_normal_tex", true)
 		_ocean_opaque_mat.set_shader_parameter("normal_tex", w_rip)
 		_ocean_opaque_mat.set_shader_parameter("use_normal_tex", true)
 
@@ -1171,15 +1165,6 @@ func _build_ocean_horizon(ctr: Vector2) -> void:
 		_ocean_horizon.mesh = op_mesh
 	_ocean_horizon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ocean_horizon)
-
-	var sh_mesh := st_sh.commit()
-	if sh_mesh and sh_mesh.get_surface_count() > 0:
-		sh_mesh.surface_set_material(0, _ocean_mat)
-		var sh_mi := MeshInstance3D.new()
-		sh_mi.name = "OceanHorizonShore"
-		sh_mi.mesh = sh_mesh
-		sh_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_ocean_horizon.add_child(sh_mi)
 
 
 func _grade_terrain_under_track(h_arr: PackedFloat32Array, h_img: Image, c_img: Image, res: int) -> void:
@@ -1588,13 +1573,13 @@ func _build_lakes_and_rocks() -> void:
 				b_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * 0.2, rng.randf() * TAU, rng.randf() * 0.2)).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.12, wz)))
 
 	if boulder_mesh and b_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("Boulder", boulder_mesh, null, b_tfs, true, 100.0, 135.0, 6, true))
+		_rock_mms.append_array(_populate_chunked_mm("Boulder", boulder_mesh, null, b_tfs, true, 100.0, 135.0, 3, true))
 	if rock_a_mesh and ra_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("RockA", rock_a_mesh, null, ra_tfs, true, 100.0, 135.0, 6, true))
+		_rock_mms.append_array(_populate_chunked_mm("RockA", rock_a_mesh, null, ra_tfs, true, 100.0, 135.0, 3, true))
 	if rock_b_mesh and rb_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("RockB", rock_b_mesh, null, rb_tfs, true, 100.0, 135.0, 6, true))
+		_rock_mms.append_array(_populate_chunked_mm("RockB", rock_b_mesh, null, rb_tfs, true, 100.0, 135.0, 3, true))
 	if rock_c_mesh and rc_tfs.size() > 0:
-		_rock_mms.append_array(_populate_chunked_mm("RockC", rock_c_mesh, null, rc_tfs, true, 100.0, 135.0, 6, true))
+		_rock_mms.append_array(_populate_chunked_mm("RockC", rock_c_mesh, null, rc_tfs, true, 100.0, 135.0, 3, true))
 
 	# Fallen mossy dead tree trunks (weld dense vertices safely while preserving bark UVs & normals)
 	var trunk_mesh := _extract_merged_mesh("res://assets/models/generated/dead_tree_trunk.glb")
@@ -2284,21 +2269,21 @@ func _build_cosmo_forest() -> void:
 			var tfs: Array[Transform3D] = []
 			for tf in list:
 				tfs.append(tf)
-			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, false, 0.0, 240.0, 12, true))
-			var sh_list := _populate_chunked_mm("TreeSh" + str(v), _make_tree_shadow_proxy(tm0.get_aabb()), null, tfs, true, 0.0, 240.0, 12, true)
+			_tree_mms.append_array(_populate_chunked_mm("TreeV" + str(v), tm0, null, tfs, false, 0.0, 240.0, 6, true))
+			var sh_list := _populate_chunked_mm("TreeSh" + str(v), _make_tree_shadow_proxy(tm0.get_aabb()), null, tfs, true, 0.0, 240.0, 6, true)
 			var init_sh := int(ConfigManager.graphics.get("shadows", 1)) >= 1
 			for sn in sh_list:
 				sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 				sn.visible = init_sh
 			_tree_shadow_mms.append_array(sh_list)
 			if tm1:
-				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, false, 0.0, 240.0, 12, true)
+				var lod1_list := _populate_chunked_mm("TreeLOD1_" + str(v), tm1, null, tfs, false, 0.0, 240.0, 6, true)
 				for n in lod1_list:
 					n.visibility_range_begin = 32.0
 					n.visibility_range_end = 78.0
 				_tree_lod1_mms.append_array(lod1_list)
 			if tspr:
-				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 240.0, 12, true)
+				var spr_list := _populate_chunked_mm("TreeSpr_" + str(v), tspr, null, tfs, false, 0.0, 240.0, 6, true)
 				for n in spr_list:
 					n.visibility_range_begin = 76.0
 					n.visibility_range_end = 250.0
@@ -2312,10 +2297,10 @@ func _build_cosmo_forest() -> void:
 		for tf in bush_buckets[bi]:
 			btfs.append(tf)
 		if btfs.size() > 0:
-			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 92.0, 232.0, 18, true))
+			_bush_mms.append_array(_populate_chunked_mm("Bush" + str(bi), bm, null, btfs, true, 92.0, 232.0, 8, true))
 
 	if shrub_mesh and ph_tfs.size() > 0:
-		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 92.0, 230.0, 18, true))
+		_bush_mms.append_array(_populate_chunked_mm("PolyShrub", shrub_mesh, null, ph_tfs, true, 92.0, 230.0, 8, true))
 
 
 func _build_simple_grass_and_plants(player: Node3D) -> void:
@@ -2371,8 +2356,8 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var sc := rng.randf_range(0.64, 1.16)
 			var rot := rng.randf() * TAU
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), rot, rng.randf_range(-0.08, 0.08))).scaled(Vector3(1.12 * sc, 0.42 * sc, 1.12 * sc))
-			var sgx := clampi(int((wx + 224.0) / 18.667), 0, 23)
-			var sgz := clampi(int((wz + 224.0) / 18.667), 0, 23)
+			var sgx := clampi(int((wx + 224.0) / 37.334), 0, 11)
+			var sgz := clampi(int((wz + 224.0) / 37.334), 0, 11)
 			var gk := Vector2i(sgx, sgz)
 			if not grass_cells.has(gk):
 				grass_cells[gk] = [] as Array[Transform3D]
@@ -2435,7 +2420,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.50 or h > 47.0: continue
 			var sc := rng.randf_range(0.95, 1.95)
 			fern_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 18, true))
+		_fern_mms.append_array(_populate_chunked_mm("Fern_" + f_name, fmesh, null, fern_tfs, false, 64.0, 225.0, 8, true))
 
 	# 3. Diverse Meadow Flora (Poly Haven Photogrammetry Scans + Upgraded Botanical Wildflowers)
 	for fl_name: String in ["flower_gazania_b_LOD0", "flower_gazania_c_LOD0", "flower_gazania_d_LOD0", "flower_gazania_e_LOD0", "flower_gazania_f_LOD0", "flower_gazania_g_LOD0"]:
@@ -2459,7 +2444,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(0.62, 1.05)
 				fl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if fl_tfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 18, true))
+			_flower_mms.append_array(_populate_chunked_mm("Flower_" + fl_name, flm, null, fl_tfs, false, 58.0, 220.0, 6, true))
 
 	var ph_flower_specs := [
 		["dandelion_01", ["dandelion_01_a_LOD1", "dandelion_01_b_LOD1", "dandelion_01_c_LOD0", "dandelion_01_d_LOD0"], 75, 5, Vector2(1.00, 1.60)],
@@ -2494,7 +2479,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 					var sc := rng.randf_range(sr_ph.x, sr_ph.y)
 					p_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 			if p_tfs.size() > 0:
-				_flower_mms.append_array(_populate_chunked_mm("PHFlower_" + node_nm, phm, null, p_tfs, false, 58.0, 220.0, 18, true))
+				_flower_mms.append_array(_populate_chunked_mm("PHFlower_" + node_nm, phm, null, p_tfs, false, 58.0, 220.0, 6, true))
 
 	var wild_specs := [
 		["BlueLupine", 0, Color(0.44, 0.56, 1.00), 135, 6, Vector2(0.62, 1.02)],
@@ -2530,7 +2515,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := rng.randf_range(sr.x, sr.y)
 				wtfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if wtfs.size() > 0:
-			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 18, true))
+			_flower_mms.append_array(_populate_chunked_mm(w_name, wm, null, wtfs, false, 60.0, 220.0, 6, true))
 
 	# 4. Varied Poly Haven Meadow Grass Clumps + Moss Clusters
 	for cl_name: String in ["grass_medium_01_tall_a_LOD0", "grass_medium_01_tall_b_LOD0", "grass_medium_01_mid_a_LOD0", "grass_medium_01_small_a_LOD0"]:
@@ -2549,7 +2534,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			if h < WATER_LEVEL + 0.42 or h > 47.0: continue
 			var sc := rng.randf_range(1.25, 2.15)
 			cl_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 18, true))
+		_grass_clump_mms.append_array(_populate_chunked_mm("GrassClump_" + cl_name, clm, null, cl_tfs, false, 62.0, 222.0, 8, true))
 
 	if ResourceLoader.exists("res://assets/models/generated/grass_medium_02.glb"):
 		for g2_name: String in ["grass_medium_02_b", "grass_medium_02_c", "grass_medium_02_d", "grass_medium_02_e"]:
@@ -2568,7 +2553,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				if h < WATER_LEVEL + 0.42 or h > 47.0: continue
 				var sc := rng.randf_range(1.15, 2.10)
 				g2_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.02, wz)))
-			_grass_clump_mms.append_array(_populate_chunked_mm("GrassMeadow02_" + g2_name, g2m, null, g2_tfs, false, 62.0, 222.0, 18, true))
+			_grass_clump_mms.append_array(_populate_chunked_mm("GrassMeadow02_" + g2_name, g2m, null, g2_tfs, false, 62.0, 222.0, 8, true))
 
 	for extra_g: Array in [["GoldenOatGrass", Color(0.68, 0.56, 0.24), 0.72, 0, 1400], ["ForestCloverTurf", Color(0.16, 0.42, 0.18), 0.24, 1, 1500]]:
 		var eg_name := str(extra_g[0])
@@ -2591,7 +2576,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 			var sc := rng.randf_range(0.85, 1.55)
 			eg_tfs.append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(sc, sc, sc)), Vector3(wx, h - 0.01, wz)))
 		if eg_tfs.size() > 0:
-			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 18, true))
+			_grass_clump_mms.append_array(_populate_chunked_mm(eg_name, eg_mesh, null, eg_tfs, false, 58.0, 220.0, 8, true))
 
 	var moss_mesh := _build_mesh_reg(func():
 		var mm := _load_generated_flora("res://assets/models/generated/moss_01.glb", "", "res://assets/models/moss_01/moss_01.gltf", 2400, 0.03)
@@ -2615,7 +2600,7 @@ func _build_simple_grass_and_plants(player: Node3D) -> void:
 				var sc := norm_m * rng.randf_range(0.75, 1.45)
 				moss_tfs.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU, rng.randf_range(-0.1, 0.1))).scaled(Vector3(sc, sc * 0.85, sc)), Vector3(wx, h - 0.02, wz)))
 		if moss_tfs.size() > 0:
-			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 18, true))
+			_fern_mms.append_array(_populate_chunked_mm("PolyMoss", moss_mesh, null, moss_tfs, false, 58.0, 220.0, 8, true))
 
 	# 5. Floating Lake Water Lilies & Organic Marsh Reed Clusters
 	var lily_mesh: Mesh = _extract_merged_mesh("res://assets/models/generated/flora/water_lily.glb")
@@ -3085,7 +3070,7 @@ func _apply_graphics_settings() -> void:
 			tm_sh.multimesh.visible_instance_count = mini(keep, tm_sh.multimesh.instance_count) if want_tree_sh else 0
 			tm_sh.visible = (not _underground_culled) and (not _basement_ext_culled) and want_tree_sh
 			tm_sh.visibility_range_begin = 0.0
-			tm_sh.visibility_range_end = tree_lod1_end
+			tm_sh.visibility_range_end = minf(tree_lod1_end, 195.0 * dist_scale)
 			tm_sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		if ti < _tree_lod1_mms.size() and is_instance_valid(_tree_lod1_mms[ti]) and _tree_lod1_mms[ti].multimesh:
 			var tm_lod1 := _tree_lod1_mms[ti]
