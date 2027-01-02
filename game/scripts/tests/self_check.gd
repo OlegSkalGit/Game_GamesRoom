@@ -1157,6 +1157,8 @@ func _check_world_and_saves(main: Node, world: WorldBuilder, player: PlayerContr
 			var ctrl_c: Node = ch_node.get_child(1)
 			if ctrl_c == main._menu._opt_preset or ctrl_c == main._menu._opt_weather or ctrl_c == main._menu._opt_time:
 				if not _check(ctrl_c is OptionButton, "Preset, Weather & Day/Night controls must be OptionButton"): return
+			elif ctrl_c == main._menu._chk_retro_video or ctrl_c == main._menu._chk_retro_audio:
+				if not _check(ctrl_c is CheckButton, "Retro Video & Audio controls must be CheckButton"): return
 			else:
 				if not _check(ctrl_c is HSlider, "Other Settings->Graphics options must strictly use HSlider, found %s" % ctrl_c.get_class()): return
 	if not _check(main._menu._btn_apply != null and main._menu._settings_footer.visible, "Global Apply button must be visible on Graphics tab"): return

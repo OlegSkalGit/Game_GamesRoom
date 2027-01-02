@@ -226,16 +226,13 @@ const TIME_MODE_NAMES: Array[String] = [
 ]
 
 const RETRO_VIDEO_NAMES: Array[String] = [
-	"Оригінал",
-	"Чіткі",
-	"Згладжені",
-	"CRT (ТБ)"
+	"Вимкнено",
+	"Покращене"
 ]
 
 const RETRO_AUDIO_NAMES: Array[String] = [
-	"Оригінал",
-	"М'який ТВ",
-	"Об'ємний"
+	"Вимкнено",
+	"Покращене"
 ]
 
 const RESOLUTIONS: Array[Vector2i] = [

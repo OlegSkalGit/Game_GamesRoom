@@ -92,8 +92,8 @@ var _sld_fog: HSlider
 var _sld_glow: HSlider
 var _sld_god_rays: HSlider
 var _sld_clouds: HSlider
-var _sld_retro_video: HSlider
-var _sld_retro_audio: HSlider
+var _chk_retro_video: CheckButton
+var _chk_retro_audio: CheckButton
 var _sld_day_dur: HSlider
 var _sld_vol: HSlider
 var _gfx_slider_updaters: Array[Callable] = []
@@ -606,7 +606,7 @@ func _clear_tab_widget_refs() -> void:
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
 	_sld_gi = null; _sld_ssao = null; _sld_ssil = null; _sld_ssr = null; _sld_fog = null
 	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
-	_sld_retro_video = null; _sld_retro_audio = null
+	_chk_retro_video = null; _chk_retro_audio = null
 	_opt_preset = null; _opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
 	_gfx_slider_updaters.clear()
 	_rebind_target.clear()
@@ -1515,6 +1515,19 @@ func _on_gfx_slider(v: float, key: String, is_int: bool) -> void:
 	_sync_preset_combo()
 
 
+func _make_retro_toggle(label_key: String, cfg_key: String) -> CheckButton:
+	var chk := CheckButton.new()
+	var init_on := int(_pending_gfx.get(cfg_key, ConfigManager.graphics.get(cfg_key, 0))) > 0
+	chk.button_pressed = init_on
+	chk.text = ConfigManager.t("retro_enhanced", "Покращене") if init_on else ConfigManager.t("opt_off", "Вимкнено")
+	chk.toggled.connect(func(on: bool):
+		_pending_gfx[cfg_key] = 1 if on else 0
+		chk.text = ConfigManager.t("retro_enhanced", "Покращене") if on else ConfigManager.t("opt_off", "Вимкнено")
+	)
+	_add_row(ConfigManager.t(label_key), chk)
+	return chk
+
+
 func _build_graphics_panel() -> void:
 	_gfx_slider_updaters.clear()
 	var compat := ConfigManager.is_compatibility_renderer()
@@ -1568,12 +1581,8 @@ func _build_graphics_panel() -> void:
 	_sld_clouds = _make_slider("gfx_clouds", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
 		_on_gfx_slider.bind("clouds_quality", true))
-	_sld_retro_video = _make_slider("gfx_retro_video", 0.0, 3.0, 1.0,
-		func(v: float) -> String: return _fmt_list_name(v, "rv_", ConfigManager.RETRO_VIDEO_NAMES),
-		_on_gfx_slider.bind("retro_video", true))
-	_sld_retro_audio = _make_slider("gfx_retro_audio", 0.0, 2.0, 1.0,
-		func(v: float) -> String: return _fmt_list_name(v, "ra_", ConfigManager.RETRO_AUDIO_NAMES),
-		_on_gfx_slider.bind("retro_audio", true))
+	_chk_retro_video = _make_retro_toggle("gfx_retro_video", "retro_video")
+	_chk_retro_audio = _make_retro_toggle("gfx_retro_audio", "retro_audio")
 	_opt_weather = _make_combo("gfx_weather", "w_", ConfigManager.WEATHER_MODE_NAMES,
 		func(idx: int): _pending_gfx["weather_mode"] = idx)
 	_opt_time = _make_combo("gfx_time", "t_", ConfigManager.TIME_MODE_NAMES,
@@ -1621,8 +1630,14 @@ func _sync_graphics_controls() -> void:
 	_sld_glow.set_value_no_signal(float(g.get("glow_quality", 1)))
 	_sld_god_rays.set_value_no_signal(float(g.get("god_rays", 1)))
 	_sld_clouds.set_value_no_signal(float(g.get("clouds_quality", 1)))
-	_sld_retro_video.set_value_no_signal(float(g.get("retro_video", 0)))
-	_sld_retro_audio.set_value_no_signal(float(g.get("retro_audio", 0)))
+	if _chk_retro_video != null:
+		var rv_on := int(g.get("retro_video", 0)) > 0
+		_chk_retro_video.set_pressed_no_signal(rv_on)
+		_chk_retro_video.text = ConfigManager.t("retro_enhanced", "Покращене") if rv_on else ConfigManager.t("opt_off", "Вимкнено")
+	if _chk_retro_audio != null:
+		var ra_on := int(g.get("retro_audio", 0)) > 0
+		_chk_retro_audio.set_pressed_no_signal(ra_on)
+		_chk_retro_audio.text = ConfigManager.t("retro_enhanced", "Покращене") if ra_on else ConfigManager.t("opt_off", "Вимкнено")
 	_opt_weather.selected = clampi(int(g.get("weather_mode", 0)), 0, ConfigManager.WEATHER_MODE_NAMES.size() - 1)
 	_opt_time.selected = clampi(int(g.get("day_time_mode", 0)), 0, ConfigManager.TIME_MODE_NAMES.size() - 1)
 	_sld_day_dur.set_value_no_signal(float(g.get("day_duration_min", 28.0)))

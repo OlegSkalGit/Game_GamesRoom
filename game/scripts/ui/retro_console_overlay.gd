@@ -1079,22 +1079,21 @@ func _ensure_retro_audio_bus() -> void:
 
 
 func _apply_retro_enhancements() -> void:
-	var v_mode := clampi(int(ConfigManager.graphics.get("retro_video", 0)), 0, 3)
-	var a_mode := clampi(int(ConfigManager.graphics.get("retro_audio", 0)), 0, 2)
+	var v_on := int(ConfigManager.graphics.get("retro_video", 0)) > 0
+	var a_on := int(ConfigManager.graphics.get("retro_audio", 0)) > 0
 	var is_sega := (not current_rom_path.is_empty()) and (current_rom_path.get_extension().to_lower() in SEGA_EXTS)
 	if screen:
-		if v_mode <= 0:
+		if not v_on:
 			screen.material = null
 			screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		else:
 			if _screen_mat == null:
 				_screen_mat = ShaderMaterial.new()
 				_screen_mat.shader = RETRO_ENHANCE_SHADER
-			_screen_mat.set_shader_parameter("mode", v_mode)
-			_screen_mat.set_shader_parameter("dedither", 0.55 if is_sega else 0.0)
+			_screen_mat.set_shader_parameter("dedither", 0.55 if is_sega else 0.12)
 			screen.material = _screen_mat
 			screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_apply_retro_audio_mode(a_mode)
+	_apply_retro_audio_mode(1 if a_on else 0)
 	if emu != null and _is_rom_loaded():
 		_apply_retro_core_options(is_sega, current_core_path.ends_with("fceumm_libretro.dll"), true)
 
@@ -1106,41 +1105,39 @@ func _apply_retro_audio_mode(mode: int) -> void:
 	if mode <= 0:
 		return
 	var lp := AudioEffectLowPassFilter.new()
-	lp.cutoff_hz = 9500.0 if mode == 1 else 10500.0
+	lp.cutoff_hz = 10500.0
 	lp.resonance = 0.2
 	AudioServer.add_bus_effect(_retro_bus_idx, lp)
-	if mode >= 2:
-		var eq := AudioEffectEQ6.new()
-		eq.set_band_gain_db(0, 2.0)
-		eq.set_band_gain_db(1, 3.0)
-		eq.set_band_gain_db(2, 1.5)
-		eq.set_band_gain_db(3, 0.0)
-		eq.set_band_gain_db(4, -1.5)
-		eq.set_band_gain_db(5, -1.0)
-		AudioServer.add_bus_effect(_retro_bus_idx, eq)
-		var comp := AudioEffectCompressor.new()
-		comp.threshold = -14.0
-		comp.ratio = 3.0
-		comp.gain = 2.0
-		comp.attack_us = 12.0
-		comp.release_ms = 140.0
-		AudioServer.add_bus_effect(_retro_bus_idx, comp)
-		var se := AudioEffectStereoEnhance.new()
-		se.pan_pullout = 1.15
-		se.time_pullout_ms = 6.0
-		se.surround = 0.28
-		AudioServer.add_bus_effect(_retro_bus_idx, se)
+	var eq := AudioEffectEQ6.new()
+	eq.set_band_gain_db(0, 2.0)
+	eq.set_band_gain_db(1, 3.0)
+	eq.set_band_gain_db(2, 1.5)
+	eq.set_band_gain_db(3, 0.0)
+	eq.set_band_gain_db(4, -1.5)
+	eq.set_band_gain_db(5, -1.0)
+	AudioServer.add_bus_effect(_retro_bus_idx, eq)
+	var comp := AudioEffectCompressor.new()
+	comp.threshold = -14.0
+	comp.ratio = 3.0
+	comp.gain = 2.0
+	comp.attack_us = 12.0
+	comp.release_ms = 140.0
+	AudioServer.add_bus_effect(_retro_bus_idx, comp)
+	var se := AudioEffectStereoEnhance.new()
+	se.pan_pullout = 1.15
+	se.time_pullout_ms = 6.0
+	se.surround = 0.28
+	AudioServer.add_bus_effect(_retro_bus_idx, se)
 	var lim := AudioEffectLimiter.new()
 	lim.ceiling_db = -1.0
-	lim.threshold_db = -2.0 if mode == 1 else -1.5
+	lim.threshold_db = -1.5
 	AudioServer.add_bus_effect(_retro_bus_idx, lim)
 
 
 func _apply_retro_core_options(is_sega: bool, is_fceumm: bool, live_only: bool = false) -> void:
 	if emu == null or is_sega:
 		return
-	var a_mode := clampi(int(ConfigManager.graphics.get("retro_audio", 0)), 0, 2)
-	var clean_a := a_mode >= 1
+	var clean_a := int(ConfigManager.graphics.get("retro_audio", 0)) > 0
 	if is_fceumm:
 		if not live_only:
 			emu.set_core_option("fceumm_region", "Auto")
