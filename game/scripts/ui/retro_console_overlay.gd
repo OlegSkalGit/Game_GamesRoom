@@ -1091,12 +1091,12 @@ func _apply_retro_enhancements() -> void:
 				_screen_mat = ShaderMaterial.new()
 				_screen_mat.shader = RETRO_ENHANCE_SHADER
 			_screen_mat.set_shader_parameter("mode", v_mode)
-			_screen_mat.set_shader_parameter("dedither", 0.50 if is_sega else 0.0)
+			_screen_mat.set_shader_parameter("dedither", 0.55 if is_sega else 0.0)
 			screen.material = _screen_mat
 			screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_apply_retro_audio_mode(a_mode)
 	if emu != null and _is_rom_loaded():
-		_apply_retro_core_options(is_sega, current_core_path.ends_with("fceumm_libretro.dll"))
+		_apply_retro_core_options(is_sega, current_core_path.ends_with("fceumm_libretro.dll"), true)
 
 
 func _apply_retro_audio_mode(mode: int) -> void:
@@ -1136,25 +1136,25 @@ func _apply_retro_audio_mode(mode: int) -> void:
 	AudioServer.add_bus_effect(_retro_bus_idx, lim)
 
 
-func _apply_retro_core_options(is_sega: bool, is_fceumm: bool) -> void:
+func _apply_retro_core_options(is_sega: bool, is_fceumm: bool, live_only: bool = false) -> void:
 	if emu == null or is_sega:
 		return
-	var v_mode := clampi(int(ConfigManager.graphics.get("retro_video", 0)), 0, 3)
 	var a_mode := clampi(int(ConfigManager.graphics.get("retro_audio", 0)), 0, 2)
-	var clean_v := v_mode >= 2
 	var clean_a := a_mode >= 1
 	if is_fceumm:
-		emu.set_core_option("fceumm_region", "Auto")
-		emu.set_core_option("fceumm_nospritelimit", "enabled" if clean_v else "disabled")
-		emu.set_core_option("fceumm_overscan_v_top", "8" if clean_v else "0")
-		emu.set_core_option("fceumm_overscan_v_bottom", "8" if clean_v else "0")
+		if not live_only:
+			emu.set_core_option("fceumm_region", "Auto")
+			emu.set_core_option("fceumm_nospritelimit", "disabled")
+			emu.set_core_option("fceumm_overscan_v_top", "0")
+			emu.set_core_option("fceumm_overscan_v_bottom", "0")
 		emu.set_core_option("fceumm_sndlowpass", "enabled" if clean_a else "disabled")
 		emu.set_core_option("fceumm_reducedmcpopping", "enabled" if clean_a else "disabled")
 	else:
-		emu.set_core_option("mesen_region", "Auto")
-		emu.set_core_option("mesen_nospritelimit", "enabled" if clean_v else "disabled")
-		emu.set_core_option("mesen_overscan_up", "8px" if clean_v else "None")
-		emu.set_core_option("mesen_overscan_down", "8px" if clean_v else "None")
+		if not live_only:
+			emu.set_core_option("mesen_region", "Auto")
+			emu.set_core_option("mesen_nospritelimit", "disabled")
+			emu.set_core_option("mesen_overscan_up", "None")
+			emu.set_core_option("mesen_overscan_down", "None")
 		emu.set_core_option("mesen_reduce_dmc_popping", "enabled" if clean_a else "disabled")
 		emu.set_core_option("mesen_mute_triangle_ultrasonic", "enabled" if clean_a else "disabled")
 
