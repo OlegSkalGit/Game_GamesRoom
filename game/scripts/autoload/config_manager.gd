@@ -225,6 +225,19 @@ const TIME_MODE_NAMES: Array[String] = [
 	"Ніч (23:30)"
 ]
 
+const RETRO_VIDEO_NAMES: Array[String] = [
+	"Оригінал",
+	"Чіткі",
+	"Згладжені",
+	"CRT (ТБ)"
+]
+
+const RETRO_AUDIO_NAMES: Array[String] = [
+	"Оригінал",
+	"М'який ТВ",
+	"Об'ємний"
+]
+
 const RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1280, 720),
 	Vector2i(1366, 768),
@@ -251,6 +264,8 @@ var graphics: Dictionary = {
 	"glow_quality": 1,
 	"god_rays": 1,
 	"clouds_quality": 1,
+	"retro_video": 0,
+	"retro_audio": 0,
 	"weather_mode": 0,
 	"day_time_mode": 0,
 	"day_duration_min": 28.0
@@ -1306,6 +1321,8 @@ func _clamp_graphics() -> void:
 	graphics["glow_quality"] = clampi(int(graphics.get("glow_quality", 1)), 0, 2)
 	graphics["god_rays"] = clampi(int(graphics.get("god_rays", 1)), 0, 2)
 	graphics["clouds_quality"] = clampi(int(graphics.get("clouds_quality", 1)), 0, 2)
+	graphics["retro_video"] = clampi(int(graphics.get("retro_video", 0)), 0, RETRO_VIDEO_NAMES.size() - 1)
+	graphics["retro_audio"] = clampi(int(graphics.get("retro_audio", 0)), 0, RETRO_AUDIO_NAMES.size() - 1)
 	graphics["weather_mode"] = clampi(int(graphics.get("weather_mode", 0)), 0, WEATHER_MODE_NAMES.size() - 1)
 	graphics["day_time_mode"] = clampi(int(graphics.get("day_time_mode", 0)), 0, TIME_MODE_NAMES.size() - 1)
 	graphics["day_duration_min"] = clampf(float(graphics.get("day_duration_min", 28.0)), 1.0, 60.0)

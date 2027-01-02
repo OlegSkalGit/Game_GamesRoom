@@ -2,6 +2,8 @@ extends CanvasLayer
 
 signal exit_requested
 
+const RETRO_ENHANCE_SHADER := preload("res://shaders/retro_enhance.gdshader")
+const RETRO_AUDIO_BUS := &"Retro"
 const NES_EXTS := ["nes", "unf", "unif", "fds", "nsf", "nsfe"]
 const SEGA_EXTS := ["bin", "gen", "smd", "md", "mdx", "sms", "gg", "sg", "sc", "mv"]
 const CORES_DIR := "res://addons/libretro_emu/cores"
@@ -25,6 +27,12 @@ var _held_encoded: Dictionary = {}
 var emu = null # LibretroPlayer (instantiated via ClassDB so script parses safely even without GDExtension)
 var audio_player: AudioStreamPlayer
 var _root_panel: ColorRect
+var _margin: MarginContainer
+var _top_card: PanelContainer
+var _body_card: PanelContainer
+var _body_sb: StyleBoxFlat
+var _body_vbox: VBoxContainer
+var _screen_bg: ColorRect
 var _title_lbl: Label
 var _count_lbl: Label
 var _btn_close_overlay: Button
@@ -46,6 +54,8 @@ var save_btn: Button
 var load_btn: Button
 var game_help_btn: Button
 var screen: TextureRect
+var _screen_mat: ShaderMaterial
+var _retro_bus_idx: int = -1
 var status_label: Label
 var help_dialog: _PadHelpDialog
 
@@ -85,6 +95,8 @@ func _ready() -> void:
 		_emu_error = ConfigManager.t("retro_err_missing", "Аддон libretro_emu не завантажено.")
 
 	audio_player = AudioStreamPlayer.new()
+	_ensure_retro_audio_bus()
+	audio_player.bus = RETRO_AUDIO_BUS
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = 48000.0
 	gen.buffer_length = 0.12
@@ -93,11 +105,13 @@ func _ready() -> void:
 
 	_load_favorites()
 	_build_ui()
+	_apply_retro_enhancements()
 	# Defer full 23k+ ROM directory scan until the retro console is actually opened or queried.
 	_set_playing_ui(false)
 	ConfigManager.language_changed.connect(_refresh_language)
 	ConfigManager.controls_changed.connect(_refresh_controls)
 	ConfigManager.gamepad_changed.connect(_refresh_controls)
+	ConfigManager.graphics_changed.connect(_apply_retro_enhancements)
 
 
 func _refresh_controls() -> void:
@@ -112,6 +126,8 @@ func _exit_tree() -> void:
 		ConfigManager.controls_changed.disconnect(_refresh_controls)
 	if ConfigManager.gamepad_changed.is_connected(_refresh_controls):
 		ConfigManager.gamepad_changed.disconnect(_refresh_controls)
+	if ConfigManager.graphics_changed.is_connected(_apply_retro_enhancements):
+		ConfigManager.graphics_changed.disconnect(_apply_retro_enhancements)
 	if emu != null:
 		emu.unload_core()
 		emu = null
@@ -145,20 +161,20 @@ func _build_ui() -> void:
 	_root_panel.color = Color(0.025, 0.035, 0.055, 0.98)
 	add_child(_root_panel)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	_root_panel.add_child(margin)
+	_margin = MarginContainer.new()
+	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_margin.add_theme_constant_override("margin_left", 24)
+	_margin.add_theme_constant_override("margin_right", 24)
+	_margin.add_theme_constant_override("margin_top", 14)
+	_margin.add_theme_constant_override("margin_bottom", 14)
+	_root_panel.add_child(_margin)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
-	margin.add_child(root)
+	_margin.add_child(root)
 
 	# Top header bar matching MinigameHost style
-	var top_card := PanelContainer.new()
+	_top_card = PanelContainer.new()
 	var top_sb := StyleBoxFlat.new()
 	top_sb.bg_color = Color(0.06, 0.085, 0.135, 0.96)
 	top_sb.border_color = Color(0.24, 0.34, 0.50, 0.85)
@@ -168,12 +184,12 @@ func _build_ui() -> void:
 	top_sb.content_margin_right = 14
 	top_sb.content_margin_top = 8
 	top_sb.content_margin_bottom = 8
-	top_card.add_theme_stylebox_override("panel", top_sb)
-	root.add_child(top_card)
+	_top_card.add_theme_stylebox_override("panel", top_sb)
+	root.add_child(_top_card)
 
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 12)
-	top_card.add_child(top_bar)
+	_top_card.add_child(top_bar)
 
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 22)
@@ -206,29 +222,29 @@ func _build_ui() -> void:
 	top_bar.add_child(_btn_close_overlay)
 
 	# Content card
-	var body_card := PanelContainer.new()
-	body_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var body_sb := StyleBoxFlat.new()
-	body_sb.bg_color = Color(0.04, 0.055, 0.085, 0.96)
-	body_sb.border_color = Color(0.86, 0.68, 0.30, 0.88)
-	body_sb.set_border_width_all(3)
-	body_sb.set_corner_radius_all(10)
-	body_sb.content_margin_left = 12
-	body_sb.content_margin_right = 12
-	body_sb.content_margin_top = 12
-	body_sb.content_margin_bottom = 12
-	body_card.add_theme_stylebox_override("panel", body_sb)
-	root.add_child(body_card)
+	_body_card = PanelContainer.new()
+	_body_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body_sb = StyleBoxFlat.new()
+	_body_sb.bg_color = Color(0.04, 0.055, 0.085, 0.96)
+	_body_sb.border_color = Color(0.86, 0.68, 0.30, 0.88)
+	_body_sb.set_border_width_all(3)
+	_body_sb.set_corner_radius_all(10)
+	_body_sb.content_margin_left = 12
+	_body_sb.content_margin_right = 12
+	_body_sb.content_margin_top = 12
+	_body_sb.content_margin_bottom = 12
+	_body_card.add_theme_stylebox_override("panel", _body_sb)
+	root.add_child(_body_card)
 
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 8)
-	body_card.add_child(body)
+	_body_vbox = VBoxContainer.new()
+	_body_vbox.add_theme_constant_override("separation", 8)
+	_body_card.add_child(_body_vbox)
 
 	# Browser / game selector panel
 	side_panel = VBoxContainer.new()
 	side_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side_panel.add_theme_constant_override("separation", 8)
-	body.add_child(side_panel)
+	_body_vbox.add_child(side_panel)
 
 	# Single global search box above tabs filtering both Dendy & Sega simultaneously
 	search_edit = LineEdit.new()
@@ -288,19 +304,19 @@ func _build_ui() -> void:
 	play_panel = VBoxContainer.new()
 	play_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	play_panel.add_theme_constant_override("separation", 8)
-	body.add_child(play_panel)
+	_body_vbox.add_child(play_panel)
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.03, 0.05)
-	bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	play_panel.add_child(bg)
+	_screen_bg = ColorRect.new()
+	_screen_bg.color = Color(0.0, 0.0, 0.0)
+	_screen_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	play_panel.add_child(_screen_bg)
 
 	screen = TextureRect.new()
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	bg.add_child(screen)
+	_screen_bg.add_child(screen)
 
 	ctrl_row = HBoxContainer.new()
 	ctrl_row.add_theme_constant_override("separation", 8)
@@ -395,7 +411,33 @@ func _set_footer_hint() -> void:
 func _set_playing_ui(playing: bool) -> void:
 	side_panel.visible = not playing
 	play_panel.visible = playing
-	ctrl_row.visible = playing
+	ctrl_row.visible = false
+	if status_label:
+		status_label.visible = not playing
+	if _top_card:
+		_top_card.visible = not playing
+	if _margin:
+		var mx := 0 if playing else 24
+		var my := 0 if playing else 14
+		_margin.add_theme_constant_override("margin_left", mx)
+		_margin.add_theme_constant_override("margin_right", mx)
+		_margin.add_theme_constant_override("margin_top", my)
+		_margin.add_theme_constant_override("margin_bottom", my)
+	if _body_sb:
+		var pad := 0 if playing else 12
+		_body_sb.bg_color = Color.BLACK if playing else Color(0.04, 0.055, 0.085, 0.96)
+		_body_sb.set_border_width_all(0 if playing else 3)
+		_body_sb.set_corner_radius_all(0 if playing else 10)
+		_body_sb.content_margin_left = pad
+		_body_sb.content_margin_right = pad
+		_body_sb.content_margin_top = pad
+		_body_sb.content_margin_bottom = pad
+	if _body_vbox:
+		_body_vbox.add_theme_constant_override("separation", 0 if playing else 8)
+	if play_panel:
+		play_panel.add_theme_constant_override("separation", 0 if playing else 8)
+	if _root_panel:
+		_root_panel.color = Color.BLACK if playing else Color(0.025, 0.035, 0.055, 0.98)
 	if _btn_close_overlay:
 		_btn_close_overlay.text = ConfigManager.t("retro_to_list", "До списку (Esc)") if playing else ConfigManager.t("mh_exit", "Вихід (Esc)")
 	if not playing:
@@ -1027,6 +1069,96 @@ func _pick_core_for_rom(rom_path: String) -> String:
 	return ""
 
 
+func _ensure_retro_audio_bus() -> void:
+	_retro_bus_idx = AudioServer.get_bus_index(RETRO_AUDIO_BUS)
+	if _retro_bus_idx == -1:
+		AudioServer.add_bus()
+		_retro_bus_idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(_retro_bus_idx, RETRO_AUDIO_BUS)
+		AudioServer.set_bus_send(_retro_bus_idx, &"Master")
+
+
+func _apply_retro_enhancements() -> void:
+	var v_mode := clampi(int(ConfigManager.graphics.get("retro_video", 0)), 0, 3)
+	var a_mode := clampi(int(ConfigManager.graphics.get("retro_audio", 0)), 0, 2)
+	var is_sega := (not current_rom_path.is_empty()) and (current_rom_path.get_extension().to_lower() in SEGA_EXTS)
+	if screen:
+		if v_mode <= 0:
+			screen.material = null
+			screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		else:
+			if _screen_mat == null:
+				_screen_mat = ShaderMaterial.new()
+				_screen_mat.shader = RETRO_ENHANCE_SHADER
+			_screen_mat.set_shader_parameter("mode", v_mode)
+			_screen_mat.set_shader_parameter("dedither", 0.50 if is_sega else 0.0)
+			screen.material = _screen_mat
+			screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_apply_retro_audio_mode(a_mode)
+	if emu != null and _is_rom_loaded():
+		_apply_retro_core_options(is_sega, current_core_path.ends_with("fceumm_libretro.dll"))
+
+
+func _apply_retro_audio_mode(mode: int) -> void:
+	_ensure_retro_audio_bus()
+	while AudioServer.get_bus_effect_count(_retro_bus_idx) > 0:
+		AudioServer.remove_bus_effect(_retro_bus_idx, 0)
+	if mode <= 0:
+		return
+	var lp := AudioEffectLowPassFilter.new()
+	lp.cutoff_hz = 9500.0 if mode == 1 else 10500.0
+	lp.resonance = 0.2
+	AudioServer.add_bus_effect(_retro_bus_idx, lp)
+	if mode >= 2:
+		var eq := AudioEffectEQ6.new()
+		eq.set_band_gain_db(0, 2.0)
+		eq.set_band_gain_db(1, 3.0)
+		eq.set_band_gain_db(2, 1.5)
+		eq.set_band_gain_db(3, 0.0)
+		eq.set_band_gain_db(4, -1.5)
+		eq.set_band_gain_db(5, -1.0)
+		AudioServer.add_bus_effect(_retro_bus_idx, eq)
+		var comp := AudioEffectCompressor.new()
+		comp.threshold = -14.0
+		comp.ratio = 3.0
+		comp.gain = 2.0
+		comp.attack_us = 12.0
+		comp.release_ms = 140.0
+		AudioServer.add_bus_effect(_retro_bus_idx, comp)
+		var se := AudioEffectStereoEnhance.new()
+		se.pan_pullout = 1.15
+		se.time_pullout_ms = 6.0
+		se.surround = 0.28
+		AudioServer.add_bus_effect(_retro_bus_idx, se)
+	var lim := AudioEffectLimiter.new()
+	lim.ceiling_db = -1.0
+	lim.threshold_db = -2.0 if mode == 1 else -1.5
+	AudioServer.add_bus_effect(_retro_bus_idx, lim)
+
+
+func _apply_retro_core_options(is_sega: bool, is_fceumm: bool) -> void:
+	if emu == null or is_sega:
+		return
+	var v_mode := clampi(int(ConfigManager.graphics.get("retro_video", 0)), 0, 3)
+	var a_mode := clampi(int(ConfigManager.graphics.get("retro_audio", 0)), 0, 2)
+	var clean_v := v_mode >= 2
+	var clean_a := a_mode >= 1
+	if is_fceumm:
+		emu.set_core_option("fceumm_region", "Auto")
+		emu.set_core_option("fceumm_nospritelimit", "enabled" if clean_v else "disabled")
+		emu.set_core_option("fceumm_overscan_v_top", "8" if clean_v else "0")
+		emu.set_core_option("fceumm_overscan_v_bottom", "8" if clean_v else "0")
+		emu.set_core_option("fceumm_sndlowpass", "enabled" if clean_a else "disabled")
+		emu.set_core_option("fceumm_reducedmcpopping", "enabled" if clean_a else "disabled")
+	else:
+		emu.set_core_option("mesen_region", "Auto")
+		emu.set_core_option("mesen_nospritelimit", "enabled" if clean_v else "disabled")
+		emu.set_core_option("mesen_overscan_up", "8px" if clean_v else "None")
+		emu.set_core_option("mesen_overscan_down", "8px" if clean_v else "None")
+		emu.set_core_option("mesen_reduce_dmc_popping", "enabled" if clean_a else "disabled")
+		emu.set_core_option("mesen_mute_triangle_ultrasonic", "enabled" if clean_a else "disabled")
+
+
 func _show_error(msg: String) -> void:
 	side_hint.text = msg
 	status_label.text = msg
@@ -1040,9 +1172,10 @@ func _launch_rom(rom_path: String, rom_rel: String = "") -> void:
 	if core_path.is_empty():
 		_show_error("Непідтримуваний формат: " + rom_path.get_file())
 		return
+	var ext := rom_path.get_extension().to_lower()
 
-	if rom_path.get_extension().to_lower() in NES_EXTS:
-		emu.set_core_option("mesen_region", "Auto")
+	if ext in NES_EXTS:
+		_apply_retro_core_options(false, false)
 
 	if core_path != current_core_path or not emu.is_core_loaded():
 		if not emu.load_core(core_path):
@@ -1051,7 +1184,6 @@ func _launch_rom(rom_path: String, rom_rel: String = "") -> void:
 			return
 		current_core_path = core_path
 
-	var ext := rom_path.get_extension().to_lower()
 	var loaded := false
 	if ext == "mv":
 		# BlastEm rejects .mv extension directly but runs these SG-1000-compatible ROMs as .sg.
@@ -1069,6 +1201,13 @@ func _launch_rom(rom_path: String, rom_rel: String = "") -> void:
 			loaded = emu.load_rom_bytes(raw, "bin")
 	else:
 		loaded = emu.load_rom(rom_path)
+	if not loaded and ext in NES_EXTS and core_path.ends_with("mesen_libretro.dll"):
+		var fb_core := CORES_DIR.path_join("fceumm_libretro.dll")
+		if ResourceLoader.exists(fb_core) or FileAccess.file_exists(fb_core):
+			_apply_retro_core_options(false, true)
+			if emu.load_core(fb_core):
+				current_core_path = fb_core
+				loaded = emu.load_rom(rom_path)
 	if not loaded:
 		_show_error("Помилка ROM: " + emu.get_last_error())
 		return
@@ -1093,6 +1232,7 @@ func _launch_rom(rom_path: String, rom_rel: String = "") -> void:
 
 	emu.step_frame()
 	screen.texture = emu.get_texture()
+	_apply_retro_enhancements()
 	_set_playing_ui(true)
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused:

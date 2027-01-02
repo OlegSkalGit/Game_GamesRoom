@@ -92,6 +92,8 @@ var _sld_fog: HSlider
 var _sld_glow: HSlider
 var _sld_god_rays: HSlider
 var _sld_clouds: HSlider
+var _sld_retro_video: HSlider
+var _sld_retro_audio: HSlider
 var _sld_day_dur: HSlider
 var _sld_vol: HSlider
 var _gfx_slider_updaters: Array[Callable] = []
@@ -604,6 +606,7 @@ func _clear_tab_widget_refs() -> void:
 	_sld_trees = null; _sld_foliage = null; _sld_terrain_detail = null
 	_sld_gi = null; _sld_ssao = null; _sld_ssil = null; _sld_ssr = null; _sld_fog = null
 	_sld_glow = null; _sld_god_rays = null; _sld_clouds = null
+	_sld_retro_video = null; _sld_retro_audio = null
 	_opt_preset = null; _opt_weather = null; _opt_time = null; _sld_day_dur = null; _sld_vol = null
 	_gfx_slider_updaters.clear()
 	_rebind_target.clear()
@@ -1565,6 +1568,12 @@ func _build_graphics_panel() -> void:
 	_sld_clouds = _make_slider("gfx_clouds", 0.0, 2.0, 1.0,
 		func(v: float) -> String: return _fmt_list_name(v, "q2_", ConfigManager.QUALITY_2_NAMES),
 		_on_gfx_slider.bind("clouds_quality", true))
+	_sld_retro_video = _make_slider("gfx_retro_video", 0.0, 3.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "rv_", ConfigManager.RETRO_VIDEO_NAMES),
+		_on_gfx_slider.bind("retro_video", true))
+	_sld_retro_audio = _make_slider("gfx_retro_audio", 0.0, 2.0, 1.0,
+		func(v: float) -> String: return _fmt_list_name(v, "ra_", ConfigManager.RETRO_AUDIO_NAMES),
+		_on_gfx_slider.bind("retro_audio", true))
 	_opt_weather = _make_combo("gfx_weather", "w_", ConfigManager.WEATHER_MODE_NAMES,
 		func(idx: int): _pending_gfx["weather_mode"] = idx)
 	_opt_time = _make_combo("gfx_time", "t_", ConfigManager.TIME_MODE_NAMES,
@@ -1612,6 +1621,8 @@ func _sync_graphics_controls() -> void:
 	_sld_glow.set_value_no_signal(float(g.get("glow_quality", 1)))
 	_sld_god_rays.set_value_no_signal(float(g.get("god_rays", 1)))
 	_sld_clouds.set_value_no_signal(float(g.get("clouds_quality", 1)))
+	_sld_retro_video.set_value_no_signal(float(g.get("retro_video", 0)))
+	_sld_retro_audio.set_value_no_signal(float(g.get("retro_audio", 0)))
 	_opt_weather.selected = clampi(int(g.get("weather_mode", 0)), 0, ConfigManager.WEATHER_MODE_NAMES.size() - 1)
 	_opt_time.selected = clampi(int(g.get("day_time_mode", 0)), 0, ConfigManager.TIME_MODE_NAMES.size() - 1)
 	_sld_day_dur.set_value_no_signal(float(g.get("day_duration_min", 28.0)))
